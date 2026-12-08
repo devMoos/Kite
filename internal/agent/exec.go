@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"sync"
 
@@ -150,8 +151,10 @@ func (a *Agent) execOne(ctx context.Context, call llm.ToolCall) callOutcome {
 		if deny != "" {
 			a.auditOutcome(auditID, "not executed")
 			msg := "ERROR: " + deny
-			a.emit("tool_result", map[string]any{"id": call.ID, "tool": name, "ok": false, "output": msg})
-			return callOutcome{content: msg, failed: true}
+			// the gate said yes, but the call never ran: say so, or the
+			// trajectory would count it as an executed action
+			a.emit("tool_result", map[string]any{"id": call.ID, "tool": name, "ok": false, "denied": true, "output": msg})
+			return callOutcome{content: msg, failed: true, denied: true}
 		}
 		runArgs = resolved
 		if a.env.Exec != nil && len(env) > 0 {
@@ -162,7 +165,12 @@ func (a *Agent) execOne(ctx context.Context, call llm.ToolCall) callOutcome {
 
 	versionBefore := a.env.Changes.Version
 	toolErr := ""
+	var tree *tools.TreeSnap
+	if act.Kind == policy.KindExec {
+		tree = a.env.Changes.SnapshotTree()
+	}
 	out, runErr := t.Run(ctx, a.env, runArgs)
+	a.adoptCommandChanges(call.ID, tree)
 	out = a.redact.Redact(out)
 	content := out
 	ok = runErr == nil
@@ -338,4 +346,37 @@ func truncateStr(s string, n int) string {
 		return s
 	}
 	return s[:n] + "…"
+}
+
+// adoptCommandChanges records what a command changed in the workspace. A
+// command's text does not say which files it writes, so Kite compares the
+// workspace before and after. The changed files are tracked for diff and
+// undo, and reported in a command_changes event, which makes them writes of
+// that call for the run's invariants (no_write, only_write, "no change after
+// the last passing verification").
+func (a *Agent) adoptCommandChanges(id string, before *tools.TreeSnap) {
+	if before == nil {
+		return
+	}
+	if before.TooLarge {
+		a.largeTreeOnce.Do(func() {
+			a.emit("warning", map[string]any{"message": "this workspace has too many files to compare before and after each command; files changed by shell commands are not tracked for diff, undo or invariants"})
+		})
+		return
+	}
+	changed, unkept := a.env.Changes.AdoptTree(before)
+	if len(changed)+len(unkept) == 0 {
+		return
+	}
+	all := append(append([]string{}, changed...), unkept...)
+	a.emit("command_changes", map[string]any{"id": id, "paths": all, "not_undoable": unkept})
+	want := map[string]bool{}
+	for _, p := range changed {
+		want[p] = true
+	}
+	for _, ch := range a.env.Changes.Changes() {
+		if want[filepath.ToSlash(ch.Path)] {
+			a.emit("file_changed", map[string]any{"path": ch.Path, "added": ch.Added, "removed": ch.Removed, "diff": truncateStr(ch.Diff, 20000), "by": "command"})
+		}
+	}
 }

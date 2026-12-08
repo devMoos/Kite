@@ -228,7 +228,9 @@ func (a *Agent) gatedCommand(ctx context.Context, id, tool, cmd, summary string,
 		a.emit("tool_result", map[string]any{"id": id, "tool": tool, "ok": false, "denied": true, "output": msg})
 		return false, 0, msg
 	}
+	tree := a.env.Changes.SnapshotTree()
 	res, err := a.env.Exec.Run(ctx, cmd, timeout)
+	a.adoptCommandChanges(id, tree)
 	if err != nil {
 		a.auditOutcome(auditID, "error: "+truncateStr(err.Error(), 200))
 		a.emit("tool_result", map[string]any{"id": id, "tool": tool, "ok": false, "output": "ERROR: " + err.Error()})

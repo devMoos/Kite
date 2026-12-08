@@ -166,7 +166,8 @@ type Agent struct {
 	failures        int
 	verifiedVersion int
 	verifyFailed    bool
-	verifiedReal    bool               // the last verification passed and checked at least one thing
+	verifiedReal    bool // the last verification passed and checked at least one thing
+	largeTreeOnce   sync.Once
 	tokenRatio      map[string]float64 // per model: actual/estimated prompt tokens
 	lastVerify      string
 	usedMemories    []int64
@@ -463,6 +464,7 @@ func (a *Agent) Run(ctx context.Context, input string) (*Result, error) {
 	}
 	a.sess.Status = store.StatusRunning
 	a.warnIf(a.deps.Store.UpdateSession(ctx, a.sess), "save the session status")
+	a.applyGuards(ctx)
 	a.emit("session", map[string]any{"id": a.sess.ID, "workspace": a.ws.Root, "mode": a.opts.Mode, "permission": a.engine.Mode(), "task": input, "invariants": a.opts.Invariants, "fsm": fsmVersion})
 	a.warnIsolation()
 	// give quick apps a moment so their tools are there for the first step
@@ -846,4 +848,35 @@ func (a *Agent) warnIsolation() {
 	isolationWarned.Do(func() {
 		a.emit("warning", map[string]any{"message": "commands run without OS isolation (" + plan.Detail + "). Run `kite doctor` for how to turn it on."})
 	})
+}
+
+// applyGuards adds the guards remembered for this workspace to the run's
+// invariants. It happens here, at the start of every run, so that a guard
+// holds however the run was started: the dashboard, the API or `kite run`.
+func (a *Agent) applyGuards(ctx context.Context) {
+	if a.parent != nil || a.opts.Subagent || a.deps.Store == nil {
+		return
+	}
+	gs, err := a.deps.Store.ListGuards(ctx, a.ws.Root)
+	if err != nil {
+		a.warnIf(err, "read the guards of this workspace")
+		return
+	}
+	seen := map[string]bool{}
+	for _, v := range a.opts.Invariants {
+		seen[v] = true
+	}
+	added := false
+	for _, g := range gs {
+		if !seen[g.Invariant] && ValidInvariant(g.Invariant) {
+			seen[g.Invariant] = true
+			a.opts.Invariants = append(a.opts.Invariants, g.Invariant)
+			added = true
+		}
+	}
+	if added {
+		if t := a.traj.Load(); t != nil {
+			t.SetInvariants(a.opts.Invariants)
+		}
+	}
 }

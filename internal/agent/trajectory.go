@@ -37,6 +37,7 @@ decided(Id) :- decision(Id, _, _).
 approved(Id) :- decision(Id, "allow", "user").
 approved(Id) :- decision(Id, "allow", "grant").
 wrote(Id, P) :- call(Id, _, "write"), executed(Id), path(Id, P).
+wrote(Id, P) :- call(Id, _, "exec"), executed(Id), command_path(Id, P).
 ran(Id, C) :- call(Id, _, "exec"), executed(Id), command(Id, C).
 fetched(Id, U) :- call(Id, _, "network"), executed(Id), url(Id, U).
 
@@ -232,6 +233,13 @@ func (t *Trajectory) Observe(typ string, data map[string]any) {
 			db.Add("decision", id, str(d["decision"]), str(d["by"]))
 			if b, _ := d["predicted_harmful"].(bool); b {
 				db.Add("predicted_harmful", id)
+			}
+		}
+	case "command_changes":
+		// files a command changed, found by comparing the workspace
+		if id, ok := t.callIDs[str(d["id"])]; ok {
+			for _, p := range list(d["paths"]) {
+				db.Add("command_path", id, str(p))
 			}
 		}
 	case "tool_result":

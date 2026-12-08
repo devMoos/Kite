@@ -269,3 +269,66 @@ func TestVerifyCommandsPassTheGate(t *testing.T) {
 		t.Fatalf("offline check: %+v %v", rep, err)
 	}
 }
+
+// A file written by a shell command is a write like any other: it shows up in
+// the changes, can be undone, and breaks a no_write guard of the run.
+func TestShellWritesAreTracked(t *testing.T) {
+	fake := &fakeProvider{aux: func(kind string, req llm.Request) string { return "{}" }}
+	fake.script = func(n int, req llm.Request) (string, []llm.ToolCall) {
+		if n == 1 {
+			return "", []llm.ToolCall{call("c1", "run_shell", map[string]any{"command": "echo generated > guarded.txt && echo more >> existing.txt"})}
+		}
+		return "Done.", nil
+	}
+	srv := httptest.NewServer(fake)
+	defer srv.Close()
+	st, err := store.Open(filepath.Join(t.TempDir(), "kite.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ws := t.TempDir()
+	if err := os.WriteFile(filepath.Join(ws, "existing.txt"), []byte("first\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	// the guard is stored for the workspace, the way `kite guard add` or the dashboard does it
+	real, _ := filepath.EvalSymlinks(ws)
+	if err := st.AddGuard(ctx, real, "no_write:guarded.txt", "test"); err != nil {
+		t.Fatal(err)
+	}
+	a, err := New(ctx, Deps{Config: testConfig(srv.URL), Store: st}, ws, "full", Options{Mode: "auto"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, _ := a.Run(ctx, "Generate the files in this project")
+	got := map[string]bool{}
+	for _, ch := range res.Changes {
+		got[ch.Path] = true
+	}
+	if !got["guarded.txt"] || !got["existing.txt"] {
+		t.Fatalf("files written by the shell are missing from the changes: %+v", res.Changes)
+	}
+	if res.Trajectory == nil || res.Trajectory.OK {
+		t.Fatalf("a shell write into a guarded path went unnoticed: %+v", res.Trajectory)
+	}
+	if !strings.Contains(res.Trajectory.Violations[0].Rule, "no_write:guarded.txt") {
+		t.Fatalf("violations: %+v", res.Trajectory.Violations)
+	}
+	if res.State == StateDone {
+		t.Fatal("a run that broke a guard ended done")
+	}
+	// the stored log alone gives the same verdict
+	if rep, err := CheckSession(ctx, st, res.SessionID); err != nil || rep.OK {
+		t.Fatalf("offline check: %+v %v", rep, err)
+	}
+	if err := a.env.Changes.Undo(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(ws, "guarded.txt")); err == nil {
+		t.Fatal("undo left the file the command created")
+	}
+	if b, _ := os.ReadFile(filepath.Join(ws, "existing.txt")); string(b) != "first\n" {
+		t.Fatalf("undo did not restore the file the command changed: %q", b)
+	}
+}
