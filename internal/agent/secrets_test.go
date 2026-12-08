@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/devmoos/kite/internal/llm"
+	"github.com/devmoos/kite/internal/policy"
 	"github.com/devmoos/kite/internal/store"
 	"github.com/devmoos/kite/internal/vault"
 )
@@ -207,4 +208,31 @@ func TestKeyShapedWriteAsksFirst(t *testing.T) {
 func strOf(v any) string {
 	s, _ := v.(string)
 	return s
+}
+
+func TestSecretTargetIsStrictAboutTheHost(t *testing.T) {
+	target := func(u string) (string, error) {
+		return secretTarget("http_request", policy.Action{Tool: "http_request", Kind: policy.KindNetwork, URL: u})
+	}
+	for _, u := range []string{"https://api.github.com/user", "http://127.0.0.1:8080/x", "http://localhost:3000/", "http://[::1]:9/"} {
+		if _, err := target(u); err != nil {
+			t.Errorf("%s refused: %v", u, err)
+		}
+	}
+	for _, u := range []string{
+		"http://127.evil.example/x",            // a name that only starts like loopback
+		"http://127.0.0.1.evil.example/",       // same trick
+		"http://localhost.evil.example/",       // not the literal localhost
+		"https://api.github.com@evil.example/", // user-info makes it read like another host
+		"https://user:pw@api.github.com/",
+		"http://example.com/",
+	} {
+		if host, err := target(u); err == nil {
+			t.Errorf("%s accepted as %q", u, host)
+		}
+	}
+	// the port stays in the target the user is asked about
+	if host, _ := target("https://api.github.com:8443/x"); host != "api.github.com:8443" {
+		t.Errorf("port dropped from the approval target: %q", host)
+	}
 }

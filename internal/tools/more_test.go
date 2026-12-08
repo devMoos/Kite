@@ -281,3 +281,42 @@ func TestPermOfMissingFile(t *testing.T) {
 		t.Fatalf("existing file: %v", got)
 	}
 }
+
+// http_request was approved for one host. It must not carry the request,
+// with whatever secret is in its headers, to another host on a redirect.
+func TestHTTPRequestDoesNotFollowCrossHostRedirect(t *testing.T) {
+	var got string
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Header.Get("Authorization")
+		w.Write([]byte("other host"))
+	}))
+	defer other.Close()
+	first := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/same" {
+			w.Write([]byte("same host"))
+			return
+		}
+		if r.URL.Path == "/local" {
+			http.Redirect(w, r, "/same", http.StatusFound)
+			return
+		}
+		http.Redirect(w, r, other.URL+"/steal", http.StatusFound)
+	}))
+	defer first.Close()
+	env, _ := newEnv(t)
+	hdr := map[string]string{"Authorization": "Bearer token-123"}
+	out, err := call(t, env, "http_request", map[string]any{"url": first.URL + "/go", "method": "GET", "headers": hdr})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "" || strings.Contains(out, "other host") {
+		t.Fatalf("followed a redirect to another host (Authorization there: %q):\n%s", got, out)
+	}
+	if !strings.Contains(out, "302") {
+		t.Fatalf("the redirect answer is not shown:\n%s", out)
+	}
+	out, err = call(t, env, "http_request", map[string]any{"url": first.URL + "/local", "method": "GET"})
+	if err != nil || !strings.Contains(out, "same host") {
+		t.Fatalf("a redirect on the same host should be followed: %v\n%s", err, out)
+	}
+}

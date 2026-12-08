@@ -1036,9 +1036,21 @@ func (httpRequest) Run(ctx context.Context, env *Env, raw json.RawMessage) (stri
 	for k, v := range a.Headers {
 		req.Header.Set(k, v)
 	}
-	client := env.HTTP
-	if client == nil {
-		client = &http.Client{Timeout: 60 * time.Second}
+	base := env.HTTP
+	if base == nil {
+		base = &http.Client{Timeout: 60 * time.Second}
+	}
+	// The gate (and the approval of any secret in the headers or body) was
+	// for this host. A redirect to another host is not followed: the model
+	// gets the 3xx answer and can ask for the new address, which is then
+	// judged on its own.
+	client := *base
+	origin := req.URL.Host
+	client.CheckRedirect = func(next *http.Request, via []*http.Request) error {
+		if !strings.EqualFold(next.URL.Host, origin) || len(via) >= 10 {
+			return http.ErrUseLastResponse
+		}
+		return nil
 	}
 	resp, err := client.Do(req)
 	if err != nil {
