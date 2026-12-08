@@ -87,6 +87,11 @@ type Policy struct {
 	// NetworkAllow is a domain allowlist for the fetch tool when network is enabled.
 	// Empty means any domain.
 	NetworkAllow []string `yaml:"network_allow"`
+	// AllowBuildScripts lets commands that run scripts written in the project
+	// (make, cmake, npm run, pnpm run, yarn run, gradle, mvn) run without
+	// asking. Off by default: such a script can do anything, and the model
+	// can edit it first.
+	AllowBuildScripts bool `yaml:"allow_build_scripts"`
 	// ProtectedPaths are glob patterns that always require approval to read or write.
 	ProtectedPaths []string `yaml:"protected_paths"`
 	// CommandTimeoutSec bounds every shell command.

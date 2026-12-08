@@ -59,7 +59,8 @@ func TestExecPolicy(t *testing.T) {
 	}{
 		{"go test ./...", Allow},
 		{"git status && git diff", Allow},
-		{"npm run build", Allow},
+		{"npm run build", Ask}, // a project script: asks unless policy.allow_build_scripts is on
+		{"npm test", Allow},
 		{"sudo rm -rf /", Deny},
 		{"rm -fr /", Deny},
 		{"rm -r -f ~", Deny},
@@ -215,5 +216,84 @@ func TestShellCannotReachProtectedPaths(t *testing.T) {
 		if v := e.Evaluate(Action{Kind: KindExec, Command: cmd}); v.Decision != Allow {
 			t.Errorf("%q: got %s (%s), want allow", cmd, v.Decision, v.Reason)
 		}
+	}
+}
+
+// Kite does not expand variables, so a word that holds one names an unknown path.
+func TestVariablePathsAsk(t *testing.T) {
+	e, _ := newEngine(t, "workspace-write")
+	for _, cmd := range []string{
+		"echo x > $HOME/f", "echo x > ${HOME}/f", "echo x > %APPDATA%\\f", `cp a "$DEST"`, "cat $SECRET_FILE",
+		"find . -name x -exec rm {} ;", "find . -type f -delete", "find . -execdir sh -c id ;", "find . -fprint out.txt",
+		"go run ./cmd/tool", "make test", "cmake --build .", "pnpm run lint", "yarn run build", "./gradlew test", "mvn test",
+	} {
+		if v := e.Evaluate(Action{Kind: KindExec, Command: cmd}); v.Decision != Ask {
+			t.Errorf("%q: got %s (%s), want ask", cmd, v.Decision, v.Reason)
+		}
+	}
+	for _, cmd := range []string{"find . -name '*.go'", "echo hello > out.txt", "go test ./...", "pytest -q", "cargo test"} {
+		if v := e.Evaluate(Action{Kind: KindExec, Command: cmd}); v.Decision != Allow {
+			t.Errorf("%q: got %s (%s), want allow", cmd, v.Decision, v.Reason)
+		}
+	}
+	// the placeholder for a stored secret is Kite's own and is not a shell variable
+	if w := variableWord(Segment{Words: []string{"curl", "-H", "Authorization: {{secret:API_KEY}}"}}); w != "" {
+		t.Errorf("secret placeholder treated as a variable: %q", w)
+	}
+
+	cfg := config.Default().Policy
+	cfg.AllowBuildScripts = true
+	ws, _ := sandbox.NewWorkspace(t.TempDir())
+	on, err := New("workspace-write", cfg, ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := on.Evaluate(Action{Kind: KindExec, Command: "make test"}); v.Decision != Allow {
+		t.Errorf("allow_build_scripts on: make test got %s (%s)", v.Decision, v.Reason)
+	}
+}
+
+// "Always allow" covers what was approved and nothing wider.
+func TestGrantsAreScoped(t *testing.T) {
+	e, root := newEngine(t, "ask")
+	ask := func(a Action) Decision { return e.Evaluate(a).Decision }
+
+	py := Action{Kind: KindExec, Command: "pytest tests"}
+	if ask(py) != Ask {
+		t.Fatal("ask mode should ask for pytest")
+	}
+	e.Grant(py)
+	if ask(py) != Allow || ask(Action{Kind: KindExec, Command: "pytest tests -q"}) != Allow {
+		t.Error("the granted command is not covered")
+	}
+	for _, cmd := range []string{"pytest tests ; sh -c id", "pytest tests && rm -r build", "pytest tests > $HOME/kite_test", "pytest tests > /tmp/out"} {
+		if d := ask(Action{Kind: KindExec, Command: cmd}); d != Ask {
+			t.Errorf("%q rode on the pytest grant: %s", cmd, d)
+		}
+	}
+	// a command Kite cannot read fully is granted as exactly that text
+	odd := Action{Kind: KindExec, Command: "cat $CONFIG"}
+	e.Grant(odd)
+	if ask(odd) != Allow {
+		t.Error("exact grant not honoured")
+	}
+	if ask(Action{Kind: KindExec, Command: "cat $OTHER"}) != Ask {
+		t.Error("an exact grant covered a different command")
+	}
+
+	src := Action{Kind: KindWrite, Paths: []string{filepath.Join(root, "src", "a.go")}}
+	e.Grant(src)
+	if ask(Action{Kind: KindWrite, Paths: []string{filepath.Join(root, "src", "b.go")}}) != Allow {
+		t.Error("a write grant should cover the same directory")
+	}
+	for _, p := range []string{filepath.Join(root, ".env"), filepath.Join(root, "docs", "x.md"), filepath.Join(filepath.Dir(root), "outside.txt")} {
+		if d := ask(Action{Kind: KindWrite, Paths: []string{p}}); d == Allow {
+			t.Errorf("write to %s rode on the grant for src/", p)
+		}
+	}
+	env := Action{Kind: KindWrite, Paths: []string{filepath.Join(root, ".env")}}
+	e.Grant(env)
+	if ask(env) != Allow || ask(Action{Kind: KindWrite, Paths: []string{filepath.Join(root, ".env.local")}}) == Allow {
+		t.Error("a grant for one protected file must cover that file only")
 	}
 }

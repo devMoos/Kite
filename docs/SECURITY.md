@@ -25,7 +25,9 @@ Limit: a shell command that reads the whole tree without naming the file (`grep 
 
 **Commands.** The command line is tokenised by a shell parser that understands quotes, pipes, `&&`, `;`, redirects and subshells. Each segment is checked on its own:
 - **deny** rules match in any argument order and through flag clusters (`rm -fr /` and `rm -r -f /` are both caught). No level overrides them: `sudo`, `su`, `rm -rf /` and `~`, `mkfs`, `dd if=`, `shutdown`, fork bombs, `git push --force`, `diskpart`, `reg delete`, `bcdedit` and others.
-- **allow** rules are prefixes (`go test`, `npm run`, `pytest`, `git status`, …) that run without asking in `workspace-write`.
+- **allow** rules are prefixes (`go test`, `npm test`, `pytest`, `git status`, …) that run without asking in `workspace-write`.
+- Commands that run scripts written in the project (`make`, `cmake`, `npm run`, `pnpm run`, `yarn run`, `gradle`, `mvn`) ask, because the model can edit such a script first. Set `policy.allow_build_scripts: true` to let them run. `go run` asks too.
+- A word that holds a shell variable (`$HOME/f`, `${DIR}`, `%APPDATA%`) asks: Kite does not expand variables, so it cannot tell which file is meant. `find` asks when it carries `-exec`, `-execdir`, `-ok`, `-delete` or `-fprint`.
 - **ask** rules are commands like `rm`, `mv`, `git reset`, `docker` and interpreters (`python`, `node`, `bash`, `powershell`).
 - **network** rules are commands that reach the network (`curl`, `git push`, `npm install`, `pip install`, `Invoke-WebRequest`, …). They need network permission.
 - Commands that are on no list ask first.
@@ -40,7 +42,7 @@ Limit: a shell command that reads the whole tree without naming the file (`grep 
 - Network access and secrets are declared in the manifest (`permissions: [network, secrets:github_token]`). The secrets are injected as environment variables only for that plugin.
 
 **Approvals and grants.**
-- "Always allow" grants the exact command prefix or tool for the rest of the session.
+- "Always allow" lasts for the session and covers only what was approved. A command is covered part by part (program and its first word), so approving `pytest` does not approve `pytest ; sh -c id`. A command with a variable, a path outside the workspace, a protected file or network use is covered only as exactly the same text. A write is covered for its directory; a protected file or a file outside the workspace only as that one file.
 - A grant can only turn *ask* into *allow*. It can never override *deny*.
 - Without a TTY and without `--yes`, `ask` becomes deny.
 - Subagents are read-only and can never ask.

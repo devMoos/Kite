@@ -102,16 +102,16 @@ func Default() *Config {
 				"git status", "git diff", "git log", "git show", "git branch", "git add", "git commit", "git checkout -b",
 				"git switch -c", "git stash", "git restore", "git rev-parse", "git ls-files",
 				// build / test / lint
-				"go build", "go test", "go vet", "go fmt", "gofmt", "go run", "go mod tidy", "golangci-lint",
-				"npm test", "npm run", "pnpm test", "pnpm run", "yarn test", "yarn run", "npx tsc", "npx eslint", "npx prettier", "npx vitest", "npx jest", "tsc", "eslint", "prettier",
+				"go build", "go test", "go vet", "go fmt", "gofmt", "go mod tidy", "golangci-lint",
+				"npm test", "pnpm test", "yarn test", "npx tsc", "npx eslint", "npx prettier", "npx vitest", "npx jest", "tsc", "eslint", "prettier",
 				"pytest", "python -m pytest", "python3 -m pytest", "ruff", "mypy", "black", "python -m unittest", "python3 -m unittest",
 				"cargo build", "cargo test", "cargo check", "cargo clippy", "cargo fmt",
-				"make", "cmake", "mvn test", "gradle test", "./gradlew test", "dotnet build", "dotnet test",
+				"dotnet build", "dotnet test",
 			},
 			AskCommands: []string{
 				"rm", "del", "rmdir", "mv", "move", "cp", "copy", "chmod", "chown", "git reset", "git clean",
 				"git rebase", "git merge", "git checkout", "git switch", "kill", "taskkill", "docker", "kubectl",
-				"python", "python3", "node", "bash", "sh", "powershell", "pwsh", "cmd",
+				"python", "python3", "node", "bash", "sh", "powershell", "pwsh", "cmd", "go run",
 			},
 			DenyCommands: []string{
 				"sudo", "su", "doas", "rm -rf /", "rm -rf ~", "rm -rf /*", "mkfs", "dd if=", "shutdown", "reboot",

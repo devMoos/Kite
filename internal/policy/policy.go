@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/url"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 
@@ -102,45 +103,127 @@ func (e *Engine) ReadOnlyCopy() *Engine {
 func (e *Engine) Grant(a Action) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	e.grants[GrantKey(a)] = true
+	for _, k := range e.grantKeys(a) {
+		e.grants[k] = true
+	}
 }
 
-// GrantKey groups similar actions for "always allow" answers.
-func GrantKey(a Action) string {
+// granted reports whether every part of a is covered by an earlier grant.
+func (e *Engine) granted(a Action) bool {
+	keys := e.grantKeys(a)
+	if len(keys) == 0 {
+		return false
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, k := range keys {
+		if !e.grants[k] {
+			return false
+		}
+	}
+	return true
+}
+
+// grantKeys says what an "always allow" answer for a covers. A grant is as
+// narrow as the thing that was approved:
+//
+//   - a command is covered segment by segment (program plus its first word),
+//     so approving "pytest" does not approve "pytest ; sh -c id";
+//   - a command Kite cannot read fully (a variable, a path outside the
+//     workspace or onto a protected file, a network command, substitution) is
+//     covered only as exactly the same text;
+//   - a write is covered per directory; a protected file or a path outside
+//     the workspace only as exactly that file.
+func (e *Engine) grantKeys(a Action) []string {
 	switch a.Kind {
 	case KindExec:
+		exact := []string{"exec=" + strings.TrimSpace(a.Command)}
 		info := ParseShell(a.Command)
-		if len(info.Segments) > 0 && len(info.Segments[0].Words) > 0 {
-			w := info.Segments[0].Words
-			key := CommandName(w[0])
-			if len(w) > 1 && !strings.HasPrefix(w[1], "-") {
-				key += " " + w[1]
-			}
-			return "exec:" + key
+		if info.Complex || len(info.Segments) == 0 {
+			return exact
 		}
-		return "exec:" + a.Command
+		var keys []string
+		for _, seg := range info.Segments {
+			if len(seg.Words) == 0 {
+				continue
+			}
+			if variableWord(seg) != "" || e.outsidePath(seg) != "" || e.protectedArg(seg) != "" || findRuns(seg) != "" {
+				return exact
+			}
+			for _, rule := range e.cfg.NetworkCommands {
+				if matchPrefix(seg.Words, rule) {
+					return exact
+				}
+			}
+			key := CommandName(seg.Words[0])
+			if len(seg.Words) > 1 && !strings.HasPrefix(seg.Words[1], "-") {
+				key += " " + seg.Words[1]
+			}
+			keys = append(keys, "exec:"+key)
+		}
+		if len(keys) == 0 {
+			return exact
+		}
+		return keys
 	case KindWrite:
-		return "write"
+		var keys []string
+		for _, p := range a.Paths {
+			if _, inside, err := e.ws.Resolve(p); err != nil || !inside || e.protected(p) {
+				keys = append(keys, "write="+p)
+				continue
+			}
+			keys = append(keys, "write:"+filepath.ToSlash(filepath.Dir(e.ws.Rel(p))))
+		}
+		return keys
 	case KindNetwork:
 		if u, err := url.Parse(a.URL); err == nil {
-			return "net:" + u.Hostname()
+			return []string{"net:" + u.Hostname()}
 		}
-		return "net:" + a.URL
+		return []string{"net:" + a.URL}
 	case KindPlugin:
-		return "plugin:" + a.Plugin + "/" + a.PluginTool
+		return []string{"plugin:" + a.Plugin + "/" + a.PluginTool}
 	default:
-		return string(a.Kind) + ":" + strings.Join(a.Paths, ",")
+		return []string{string(a.Kind) + ":" + strings.Join(a.Paths, ",")}
 	}
+}
+
+// buildScripts run scripts that live in the project.
+var buildScripts = []string{"make", "gmake", "cmake", "npm run", "pnpm run", "yarn run", "gradle", "./gradlew", "gradlew", "mvn", "./mvnw", "mvnw"}
+
+var variableRE = regexp.MustCompile(`\$[A-Za-z_{]|%[A-Za-z_][A-Za-z0-9_()]*%`)
+
+// variableWord returns the first word or redirect target of seg that holds a
+// shell variable. Kite does not expand variables, so it cannot tell which
+// file such a word names. Its own {{secret:NAME}} placeholder is not one.
+func variableWord(seg Segment) string {
+	for _, w := range append(append([]string(nil), seg.Words...), seg.Redirects...) {
+		if variableRE.MatchString(w) {
+			return w
+		}
+	}
+	return ""
+}
+
+// findRuns returns the flag that makes a find command run programs, delete
+// or write files. Plain find only lists.
+func findRuns(seg Segment) string {
+	if len(seg.Words) == 0 || CommandName(seg.Words[0]) != "find" {
+		return ""
+	}
+	for _, w := range seg.Words[1:] {
+		switch w {
+		case "-exec", "-execdir", "-ok", "-okdir", "-delete", "-fprint", "-fprint0", "-fprintf", "-fls":
+			return w
+		}
+	}
+	return ""
 }
 
 // Evaluate decides whether an action may run.
 func (e *Engine) Evaluate(a Action) Verdict {
 	v := e.evaluate(a)
 	if v.Decision == Ask {
-		e.mu.Lock()
-		granted := e.grants[GrantKey(a)]
-		e.mu.Unlock()
-		if granted {
+		if e.granted(a) {
 			return Verdict{Decision: Allow, Reason: GrantedPrefix + v.Reason}
 		}
 	}
@@ -255,8 +338,14 @@ func (e *Engine) evalExec(command string) Verdict {
 				allAllowed = false
 			}
 		}
+		if w := variableWord(seg); w != "" {
+			return ask("cannot tell which path " + w + " names: it contains a variable")
+		}
 		if p := e.outsidePath(seg); p != "" {
 			return ask("command touches a path outside the workspace: " + p)
+		}
+		if f := findRuns(seg); f != "" {
+			return ask("find " + f + " runs programs or changes files")
 		}
 		if p := e.protectedArg(seg); p != "" {
 			return ask("command touches a protected path: " + p)
@@ -268,7 +357,20 @@ func (e *Engine) evalExec(command string) Verdict {
 				break
 			}
 		}
-		if !allowed {
+		script := false
+		for _, rule := range buildScripts {
+			if matchPrefix(seg.Words, rule) {
+				script = true
+				break
+			}
+		}
+		switch {
+		case script && e.cfg.AllowBuildScripts:
+			// allowed by policy.allow_build_scripts
+		case script:
+			allAllowed = false
+			reasons = append(reasons, fmt.Sprintf("%q runs scripts defined in the project (policy.allow_build_scripts is off)", CommandName(seg.Words[0])))
+		case !allowed:
 			allAllowed = false
 			reasons = append(reasons, fmt.Sprintf("%q is not on the allow list", CommandName(seg.Words[0])))
 		}
