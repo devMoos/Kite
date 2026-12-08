@@ -189,7 +189,6 @@ A TypeScript SDK (no dependencies, Node 18+ and browsers) is in [`sdk/typescript
 - [docs/TOOLS.md](docs/TOOLS.md): every tool with its permission kind, plus skills, hooks and apps
 - [docs/SECRETS.md](docs/SECRETS.md): the local vault and how tasks use a secret without the model seeing it
 - [docs/AGENT-OS.md](docs/AGENT-OS.md): the "Agent OS" vision, item by item, and what is implemented
-- [docs/INVENTION.md](docs/INVENTION.md): invention disclosure mapped to the code
 
 ## Status
 
