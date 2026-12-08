@@ -333,3 +333,12 @@ func (p *Plan) Open() []PlanStep {
 	}
 	return out
 }
+
+// permOf is the permission bits of an existing file, or 0644 when it cannot
+// be read (it was removed meanwhile, or never existed).
+func permOf(abs string) os.FileMode {
+	if st, err := os.Stat(abs); err == nil {
+		return st.Mode().Perm()
+	}
+	return 0o644
+}

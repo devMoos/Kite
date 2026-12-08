@@ -474,8 +474,8 @@ func (editFile) Run(ctx context.Context, env *Env, raw json.RawMessage) (string,
 	} else {
 		content = strings.Replace(content, old, a.NewString, 1)
 	}
-	st, _ := os.Stat(abs)
-	if err := os.WriteFile(abs, []byte(content), st.Mode().Perm()); err != nil {
+	// the file can vanish between the read above and this write
+	if err := os.WriteFile(abs, []byte(content), permOf(abs)); err != nil {
 		return "", err
 	}
 	return fmt.Sprintf("edited %s (%d replacement(s))", env.WS.Rel(abs), map[bool]int{true: count, false: 1}[a.ReplaceAll]), nil

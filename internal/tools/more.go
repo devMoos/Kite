@@ -474,8 +474,7 @@ func (multiEdit) Run(ctx context.Context, env *Env, raw json.RawMessage) (string
 		text = strings.ReplaceAll(text, e.Old, e.New)
 	}
 	env.Changes.Before(abs)
-	st, _ := os.Stat(abs)
-	if err := os.WriteFile(abs, []byte(text), st.Mode().Perm()); err != nil {
+	if err := os.WriteFile(abs, []byte(text), permOf(abs)); err != nil {
 		return "", err
 	}
 	return fmt.Sprintf("applied %d edits to %s", len(a.Edits), env.WS.Rel(abs)), nil

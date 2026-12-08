@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -262,5 +263,21 @@ func TestMatchGlob(t *testing.T) {
 		if got := MatchGlob(c.p, c.n); got != c.want {
 			t.Errorf("MatchGlob(%q, %q) = %v", c.p, c.n, got)
 		}
+	}
+}
+
+// The permission lookup used by the edit tools must not assume the file is
+// still there: it can be removed between the read and the write.
+func TestPermOfMissingFile(t *testing.T) {
+	_, root := newEnv(t)
+	if got := permOf(filepath.Join(root, "gone.txt")); got != 0o644 {
+		t.Fatalf("missing file: %v", got)
+	}
+	p := filepath.Join(root, "x.sh")
+	if err := os.WriteFile(p, []byte("x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got := permOf(p); runtime.GOOS != "windows" && got != 0o755 {
+		t.Fatalf("existing file: %v", got)
 	}
 }
