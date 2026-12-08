@@ -166,7 +166,7 @@ function showLogin(msg) {
   $("#login-error").textContent = msg || "";
   view().replaceChildren();
   $("#logout").hidden = true;
-  $("#nav").hidden = true;
+  $("#sidebar").hidden = true;
   setTimeout(() => $("#key-input").focus(), 50);
 }
 $("#login-form").addEventListener("submit", (e) => {
@@ -181,6 +181,7 @@ $("#logout").addEventListener("click", () => { localStorage.removeItem("kite_key
 
 const NAV_ICONS = { home: "list", cost: "wallet", audit: "shieldCheck", models: "cpu", plugins: "box", keys: "key" };
 document.querySelectorAll("#nav a").forEach(a => a.prepend(icon(NAV_ICONS[a.dataset.view] || "spark")));
+$("#new-task").append(icon("plus"), "New task");
 
 const THEMES = ["system", "light", "dark"];
 function paintTheme() {
@@ -196,16 +197,33 @@ $("#theme").addEventListener("click", () => {
 });
 paintTheme();
 
+// The active nav row has a highlight that slides between rows.
 function moveIndicator() {
-  const nav = $("#nav"), a = nav.querySelector("a.active"), ind = nav.querySelector(".seg-ind");
-  if (!a || nav.hidden) { ind.style.width = "0"; return; }
+  const nav = $("#nav"), a = nav.querySelector("a.active"), ind = nav.querySelector(".nav-ind");
+  if (!a || $("#sidebar").hidden) { ind.style.opacity = "0"; return; }
+  ind.style.opacity = "1";
+  ind.style.height = a.offsetHeight + "px";
   ind.style.width = a.offsetWidth + "px";
-  ind.style.transform = `translateX(${a.offsetLeft}px)`;
+  ind.style.transform = `translate(${a.offsetLeft}px, ${a.offsetTop}px)`;
 }
 addEventListener("resize", debounce(moveIndicator, 80));
 
+// Sidebar: the latest top-level tasks, so any page is one click from them.
+async function paintRecent(activeId) {
+  try {
+    const list = (await api("/sessions?limit=40")).filter(s => !s.parent_id).slice(0, 8);
+    $("#side-recent-wrap").hidden = !list.length;
+    $("#side-recent").replaceChildren(...list.map(s => {
+      const st = statusOf(s);
+      return h("a", { href: "#/session/" + s.id, class: "side-item" + (s.id === activeId ? " active" : ""), "data-tip": st + " · " + rel(s.updated_at) },
+        agentIcon(s.id, 16), h("span", { class: "ell" }, s.title || "(untitled)"),
+        st === "running" || st === "failed" ? h("span", { class: "sdot " + st }) : null);
+    }));
+  } catch { /* the page itself reports errors */ }
+}
+
 window.addEventListener("hashchange", route);
-$("#brand-word").replaceChildren(mark(22), wordmark());
+$("#brand-word").replaceChildren(mark(20), wordmark());
 $("#login-mark").replaceChildren(mark(44));
 fetch("/api/health").then(r => r.json()).then(j => { $("#version").textContent = "v" + j.version; }).catch(() => {});
 
@@ -215,12 +233,13 @@ async function route() {
   if (!state.key) return showLogin();
   $("#login").hidden = true;
   $("#logout").hidden = false;
-  $("#nav").hidden = false;
+  $("#sidebar").hidden = false;
   const parts = (location.hash.slice(2) || "").split("/");
   const name = parts[0] || "home";
   const navName = name === "session" || name === "sessions" ? "home" : name;
   document.querySelectorAll("#nav a").forEach(a => a.classList.toggle("active", a.dataset.view === navName));
   moveIndicator();
+  paintRecent(name === "session" ? parts[1] : "");
   const views = { home: renderHome, sessions: renderHome, new: renderHome, session: renderSession, cost: renderCost, audit: renderAudit, models: renderModels, plugins: renderPlugins, keys: renderKeys };
   try {
     await (views[name] || renderHome)(parts[1]);
@@ -715,6 +734,7 @@ async function renderHome() {
   const cards = h("div", { class: "cards" }, ...sessions.map((s, i) => sessionCard(s, i)));
   view().replaceChildren(
     h("div", { class: "hero stagger" },
+      h("div", { class: "hero-agents", "aria-hidden": "true" }, ...[leadIcon(26), agentIcon({ shape: 0, color: AGENT_COLORS[1] }, 26), agentIcon({ shape: 3, color: AGENT_COLORS[2] }, 26), agentIcon({ shape: 2, color: AGENT_COLORS[3] }, 26), agentIcon({ shape: 5, color: AGENT_COLORS[4] }, 26)].map((x, i) => h("span", { style: `--i:${i}` }, x))),
       h("h1", {}, "What should Kite do?"),
       pb.el),
     h("div", { class: "section-head rise", style: "--i:3" }, h("h2", {}, sessions.length ? "Recent tasks" : "How a task runs"), h("span", { class: "muted" }, sessions.length ? String(sessions.length) : "hover a card")),
@@ -737,7 +757,7 @@ function sessionCard(s, i) {
   const st = statusOf(s);
   const r = ring(st === "done" || st === "failed" ? 1 : st === "running" ? .3 : 0, st);
   if (st === "running" && !reduced) r.style.animation = "spin 1.4s linear infinite";
-  const bodyInner = h("div", {}, h("p", { class: "muted", style: "margin:0;font-size:12.5px" }, "Loading…"));
+  const bodyInner = h("div", {}, h("p", { class: "muted", style: "margin:0;font-size:12px" }, "Loading…"));
   const body = fold(bodyInner, false);
   body.classList.add("scard-body");
   const open = () => { location.hash = "#/session/" + s.id; };
@@ -776,7 +796,7 @@ function sessionCard(s, i) {
       const n = sum.steps.length;
       const counter = h("span", { class: "muted tab", style: "font-size:12px" });
       bodyInner.replaceChildren(
-        n ? h("div", {}, h("h3", { style: "margin:2px 0 4px" }, sum.label), list) : h("p", { class: "muted", style: "margin:0 0 6px;font-size:12.5px;border-top:1px solid var(--line);padding-top:10px" }, sum.task || "No plan recorded for this task."),
+        n ? h("div", {}, h("h3", { style: "margin:2px 0 4px" }, sum.label), list) : h("p", { class: "muted", style: "margin:0 0 6px;font-size:12px;border-top:1px solid var(--line);padding-top:10px" }, sum.task || "No plan recorded for this task."),
         n ? h("div", { class: "progress", style: "margin-top:6px" }, bar) : null,
         h("div", { class: "checklist-foot" },
           n ? counter : null,
@@ -895,7 +915,7 @@ async function renderSession(id) {
   const planBar = h("i");
   const planCount = h("span", { class: "muted tab", style: "font-size:12px" }, "");
   const planLabel = h("h3", {}, "Plan");
-  const planEmpty = h("p", { class: "muted", style: "margin:0;font-size:12.5px" }, "The plan appears once Kite starts working.");
+  const planEmpty = h("p", { class: "muted", style: "margin:0;font-size:12px" }, "The plan appears once Kite starts working.");
   let planSteps = [], planFromSpec = false;
   const paintPlan = (allDone) => {
     planEmpty.hidden = planSteps.length > 0;
@@ -914,7 +934,7 @@ async function renderSession(id) {
   railSvg.setAttribute("class", "rail");
   railSvg.setAttribute("aria-hidden", "true");
   railSvg.append(railBase, railHot);
-  const leadDot = h("span", { class: "lead-dot" }, icon("bot"));
+  const leadDot = h("span", { class: "lead-dot" }, leadIcon(24));
   const tree = h("div", { class: "atree" }, railSvg,
     h("div", { class: "lead-row" }, leadDot, h("span", { class: "t" }, h("b", {}, "Lead agent"), h("span", {}, "Splits the work and merges the results"))),
     agentsList);
@@ -968,6 +988,7 @@ async function renderSession(id) {
   view().replaceChildren(
     h("div", { class: "s-head rise" },
       h("button", { class: "icon-btn back", "aria-label": "Back", onclick: () => { location.hash = "#/"; } }, icon("back")),
+      agentIcon(s.id, 28),
       h("div", { style: "flex:1;min-width:0" },
         h("h1", {}, s.title || s.id),
         h("div", { class: "s-meta" },
@@ -1015,8 +1036,8 @@ async function renderSession(id) {
     const box = h("div", { class: "approval" + (high ? " high" : "") },
       h("div", { class: "a-title" }, icon("alert"), "Approval needed", h("span", { class: "spacer" }), h("span", { class: "a-count" })),
       h("div", {}, h("code", {}, (data.action && data.action.summary) || "")),
-      h("div", { class: "muted", style: "margin-top:6px;font-size:12.5px" }, data.reason),
-      p ? h("div", { class: "muted", style: "margin-top:4px;font-size:12.5px" }, "Predicted: ", p.predicted_outcome || p.outcome || "", " ", tag("risk " + p.risk, high ? "bad" : p.risk === "medium" ? "warn" : "ok")) : null);
+      h("div", { class: "muted", style: "margin-top:6px;font-size:12px" }, data.reason),
+      p ? h("div", { class: "muted", style: "margin-top:4px;font-size:12px" }, "Predicted: ", p.predicted_outcome || p.outcome || "", " ", tag("risk " + p.risk, high ? "bad" : p.risk === "medium" ? "warn" : "ok")) : null);
     const answer = async (d) => {
       try { await api(`/sessions/${s.id}/approvals/${data.id}`, { method: "POST", body: JSON.stringify({ decision: d }) }); dropApproval(data.id); }
       catch (ex) { toast(ex.message, true); }
@@ -1138,7 +1159,9 @@ async function renderSession(id) {
         agentsCard.hidden = false;
         let a = agents.get(data.subagent);
         if (!a) {
-          const ind = h("span", { class: "spinner" });
+          const ico = agentIcon(data.subagent, 22);
+          ico.classList.add("busy");
+          const ind = h("span", { class: "ag-wrap" }, ico, h("span", { class: "ag-badge" }, icon("check")));
           const title = h("b", {}, data.task);
           const sub = h("span", { class: "working" }, "Working…");
           const resPre = h("pre", {});
@@ -1153,9 +1176,9 @@ async function renderSession(id) {
         if (data.event === "result") {
           a.done = true;
           const ok = data.ok !== false;
-          const doneIco = h("span", { class: "agent-done" + (ok ? "" : " bad") }, icon(ok ? "check" : "x"));
-          a.ind.replaceWith(doneIco);
-          a.ind = doneIco;
+          a.ind.querySelector(".agent-ico").classList.remove("busy");
+          a.ind.querySelector(".ag-badge").replaceChildren(icon(ok ? "check" : "x"));
+          a.ind.classList.add(ok ? "done" : "bad");
           a.sub.className = "";
           a.sub.textContent = ok ? `Done · ${data.steps || 0} steps · ${usd(data.cost_usd)} · tap to read` : "Failed · tap to read";
           a.resPre.textContent = data.result || "";

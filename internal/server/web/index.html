@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Kite</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%2317150f'/%3E%3Crect x='18' y='7' width='7' height='7' rx='1.3' fill='%23f6f5f2'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%23161618'/%3E%3Crect x='18' y='7' width='7' height='7' rx='1.3' fill='%23fbfbfb'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="style.css">
 <script>
   // apply the saved theme before first paint
@@ -13,12 +13,12 @@
 </script>
 </head>
 <body>
-<header class="top">
-  <a class="brand" href="#/" aria-label="Kite home">
-    <span id="brand-word" class="brand-word"></span><span class="ver" id="version"></span>
-  </a>
-  <nav id="nav" class="seg" hidden>
-    <span class="seg-ind" aria-hidden="true"></span>
+<div class="shell">
+<aside class="sidebar" id="sidebar" hidden>
+  <a class="brand" href="#/" aria-label="Kite home"><span id="brand-word" class="brand-word"></span></a>
+  <a class="new-task" href="#/" id="new-task"></a>
+  <nav id="nav" class="side-nav">
+    <span class="nav-ind" aria-hidden="true"></span>
     <a href="#/" data-view="home">Tasks</a>
     <a href="#/cost" data-view="cost">Cost</a>
     <a href="#/audit" data-view="audit">Permissions</a>
@@ -26,11 +26,17 @@
     <a href="#/plugins" data-view="plugins">Apps</a>
     <a href="#/keys" data-view="keys">Keys</a>
   </nav>
-  <div class="top-right">
+  <div class="side-group" id="side-recent-wrap" hidden>
+    <div class="side-label">Recent</div>
+    <div id="side-recent" class="side-recent"></div>
+  </div>
+  <div class="side-foot">
+    <span class="ver" id="version"></span>
+    <span class="spacer"></span>
     <button id="theme" class="icon-btn" title="Theme" aria-label="Toggle theme"></button>
     <button id="logout" class="icon-btn" title="Sign out" aria-label="Sign out" hidden></button>
   </div>
-</header>
+</aside>
 
 <main id="app">
   <section id="login" class="login" hidden>
@@ -47,6 +53,7 @@
   </section>
   <section id="view"></section>
 </main>
+</div>
 <div id="toasts" aria-live="polite"></div>
 <script src="kit.js"></script>
 <script src="brand.js"></script>

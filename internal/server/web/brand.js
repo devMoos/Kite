@@ -179,3 +179,39 @@ function emptyScene(scene, text) {
   n.tabIndex = 0;
   return n;
 }
+
+// ---------- agent icons ----------
+// Small agent characters: a soft shape in one colour with two dot eyes.
+// The shape and colour come from a seed (a task or sub-agent ID), so the same
+// agent always looks the same. Eyes blink on hover and glance while it works.
+const AGENT_COLORS = ["#7c5cff", "#ec4899", "#16a34a", "#0ea5e9", "#f97316", "#14b8a6", "#6366f1", "#e11d48"];
+const AGENT_SHAPES = [
+  '<circle cx="12" cy="12.5" r="8.6"/>',
+  '<rect x="3.6" y="4" width="16.8" height="16.8" rx="5.6"/>',
+  '<path d="M12 2.9c1 0 1.9.4 2.6 1.1l5.4 5.4a3.7 3.7 0 0 1 0 5.2L14.6 20a3.7 3.7 0 0 1-5.2 0L4 14.6a3.7 3.7 0 0 1 0-5.2L9.4 4A3.7 3.7 0 0 1 12 2.9Z"/>',
+  '<path d="M9.6 3.4a4.8 4.8 0 0 1 4.8 0l4.3 2.5a4.8 4.8 0 0 1 2.4 4.2v4.9a4.8 4.8 0 0 1-2.4 4.1l-4.3 2.5a4.8 4.8 0 0 1-4.8 0L5.3 19a4.8 4.8 0 0 1-2.4-4.1V10a4.8 4.8 0 0 1 2.4-4.2Z"/>',
+  '<rect x="5.4" y="2.8" width="13.2" height="18.6" rx="6.6"/>',
+  '<path d="M14.68 5.93A2.73 2.73 0 0 1 18.47 9.72A2.73 2.73 0 0 1 18.47 15.08A2.73 2.73 0 0 1 14.68 18.87A2.73 2.73 0 0 1 9.32 18.87A2.73 2.73 0 0 1 5.53 15.08A2.73 2.73 0 0 1 5.53 9.72A2.73 2.73 0 0 1 9.32 5.93A2.73 2.73 0 0 1 14.68 5.93Z"/>',
+  '<path d="M10.1 4.5a2.2 2.2 0 0 1 3.8 0l6.6 11.6a2.6 2.6 0 0 1-2.3 3.9H5.8a2.6 2.6 0 0 1-2.3-3.9Z"/>',
+];
+function seedOf(s) {
+  let x = 2166136261;
+  for (const c of String(s)) { x ^= c.charCodeAt(0); x = Math.imul(x, 16777619); }
+  return x >>> 0;
+}
+// agentIcon(seed, size) or agentIcon({shape, color}, size) for a fixed look.
+function agentIcon(seed, size = 20) {
+  const n = seedOf(typeof seed === "object" ? "" : seed);
+  const shape = typeof seed === "object" ? seed.shape : n % AGENT_SHAPES.length;
+  const color = typeof seed === "object" ? seed.color : AGENT_COLORS[(n >>> 8) % AGENT_COLORS.length];
+  const ey = shape === 6 ? 14.6 : shape === 4 ? 11 : 12.2;
+  const el = document.createElement("span");
+  el.className = "agent-ico";
+  el.style.width = el.style.height = size + "px";
+  el.style.setProperty("--ac", color);
+  el.setAttribute("aria-hidden", "true");
+  el.innerHTML = `<svg viewBox="0 0 24 24"><g class="ab">${AGENT_SHAPES[shape]}</g><g class="ae"><circle cx="9.6" cy="${ey}" r="1.35"/><circle cx="14.4" cy="${ey}" r="1.35"/></g></svg>`;
+  return el;
+}
+// The lead agent: always the ink square, so it reads as "Kite itself".
+function leadIcon(size = 20) { return agentIcon({ shape: 1, color: "var(--ink)" }, size); }
