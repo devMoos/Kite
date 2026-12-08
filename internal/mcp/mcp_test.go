@@ -241,3 +241,20 @@ func TestCrashedPluginIsRestartedOnce(t *testing.T) {
 		t.Fatalf("after the restart budget: %v", err)
 	}
 }
+
+func TestLongToolNamesDoNotCollide(t *testing.T) {
+	long := strings.Repeat("very_long_tool_name_", 4)
+	a, b := toolName("server", long+"alpha"), toolName("server", long+"beta")
+	if len(a) > 64 || len(b) > 64 {
+		t.Fatalf("too long: %d %d", len(a), len(b))
+	}
+	if a == b {
+		t.Fatalf("two different tools got the same name %q", a)
+	}
+	if toolName("server", long+"alpha") != a {
+		t.Fatal("the name is not stable")
+	}
+	if got := toolName("gh", "list issues"); got != "mcp__gh__list_issues" {
+		t.Fatalf("short names must not change: %q", got)
+	}
+}

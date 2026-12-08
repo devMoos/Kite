@@ -206,4 +206,8 @@ go test -race ./...
 GOOS=windows go vet ./...
 ```
 
-No license has been chosen yet. Until one is added, all rights are reserved by the author.
+## License
+
+Kite is licensed under the [Apache License 2.0](LICENSE). Copyright 2026 devMoos.
+
+The app logos in the dashboard are trademarks of their owners; the icon files come from Simple Icons and SVG Logos (CC0) and LobeHub Icons (MIT).

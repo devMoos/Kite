@@ -2,6 +2,8 @@ package mcp
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -216,6 +218,9 @@ func (m *Manager) client(ctx context.Context, name string) (*Client, error) {
 	m.restarts[name]++
 	delete(m.clients, name)
 	m.mu.Unlock()
+	if c != nil {
+		c.Close() // reap the exited process and close its pipes
+	}
 	sctx, done := context.WithTimeout(ctx, m.timeout)
 	defer done()
 	if _, err := m.start(sctx, man, m.ws, m.secrets); err != nil {
@@ -359,10 +364,22 @@ func (m *Manager) start(ctx context.Context, man *Manifest, ws *sandbox.Workspac
 		return nil, err
 	}
 	m.mu.Lock()
+	old := m.clients[man.Name]
 	m.clients[man.Name] = c
 	m.mu.Unlock()
+	if old != nil && old != c {
+		old.Close()
+	}
 	list, err := c.ListTools(ctx)
 	if err != nil {
+		// a server that cannot list its tools is of no use: do not leave it
+		// running, and do not leave it registered as if it were
+		m.mu.Lock()
+		if m.clients[man.Name] == c {
+			delete(m.clients, man.Name)
+		}
+		m.mu.Unlock()
+		c.Close()
 		return nil, fmt.Errorf("plugin %s: list tools: %w", man.Name, err)
 	}
 	allowed := map[string]bool{}
@@ -425,11 +442,7 @@ type pluginTool struct {
 }
 
 func (p *pluginTool) Name() string {
-	n := "mcp__" + p.plugin + "__" + toolNameSanitizer.ReplaceAllString(p.tool.Name, "_")
-	if len(n) > 64 {
-		n = n[:64]
-	}
-	return n
+	return toolName(p.plugin, p.tool.Name)
 }
 
 func (p *pluginTool) Def() llm.ToolDef {
@@ -481,4 +494,16 @@ func compact(raw json.RawMessage, max int) string {
 		s = s[:max] + "…"
 	}
 	return s
+}
+
+// toolName is the name an app's tool has for the model. Providers cap tool
+// names at 64 characters. A longer name is shortened and ends in a hash of
+// the full name, so two long names with the same beginning stay different.
+func toolName(plugin, tool string) string {
+	n := "mcp__" + plugin + "__" + toolNameSanitizer.ReplaceAllString(tool, "_")
+	if len(n) <= 64 {
+		return n
+	}
+	sum := sha256.Sum256([]byte(plugin + "\x00" + tool))
+	return n[:55] + "_" + hex.EncodeToString(sum[:4])
 }
