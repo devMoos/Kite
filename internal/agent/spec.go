@@ -184,8 +184,16 @@ func (a *Agent) compileSpec(ctx context.Context, task string, class router.Class
 	}
 	var spec Spec
 	if err := decodeJSONObject(resp, &spec); err != nil || strings.TrimSpace(spec.Goal) == "" {
-		a.emit("warning", map[string]any{"message": "intent compiler returned invalid JSON, using heuristic spec"})
-		return base
+		// One more try with the mistake named. A spec built from keywords
+		// has no real postconditions, so it is the last resort, not the first.
+		retry, rerr := a.auxCall(ctx, "compile", []llm.Message{{Role: "system", Content: compilerPrompt}, {Role: "user", Content: user},
+			{Role: "assistant", Content: truncateStr(resp, 2000)},
+			{Role: "user", Content: "That was not a valid JSON object with a non-empty \"goal\". Answer again with the JSON object only: no prose, no code fence."}}, 1200)
+		spec = Spec{}
+		if rerr != nil || decodeJSONObject(retry, &spec) != nil || strings.TrimSpace(spec.Goal) == "" {
+			a.emit("warning", map[string]any{"message": "the intent compiler did not return a usable spec, twice; continuing with a spec built from the task text, which has no postconditions of its own"})
+			return base
+		}
 	}
 	spec.Kind = string(class.Kind)
 	spec.Critical = spec.Critical || class.Critical

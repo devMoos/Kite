@@ -132,11 +132,11 @@ func (a *Agent) verify(ctx context.Context) VerifyReport {
 
 // checkPreconditions evaluates the spec's preconditions before any edit and
 // returns a note for the model (empty when there is nothing to report).
-// A failing precondition does not stop the run: it tells the agent that the
-// premise of the task may be wrong, which it must confirm or report.
-func (a *Agent) checkPreconditions(ctx context.Context) string {
+// failedPre lists the preconditions that do not hold; the caller decides
+// whether the run may go on (see preconditionsBlock).
+func (a *Agent) checkPreconditions(ctx context.Context) (note string, failedPre []string) {
 	if a.spec == nil || len(a.spec.Preconditions) == 0 {
-		return ""
+		return "", nil
 	}
 	var lines []string
 	failed := 0
@@ -163,18 +163,43 @@ func (a *Agent) checkPreconditions(ctx context.Context) string {
 		}
 		if !ok {
 			failed++
+			failedPre = append(failedPre, c.Predicate())
 		}
 		results = append(results, checkResult{c.Predicate(), ok})
 		lines = append(lines, formatCheck(ok, c.Predicate(), detail))
 	}
 	if len(results) == 0 {
-		return ""
+		return "", nil
 	}
 	a.emit("precheck", map[string]any{"ok": failed == 0, "checks": results})
 	if failed == 0 {
-		return "## Preconditions (checked by Kite before you start)\nAll hold.\n" + strings.Join(lines, "\n")
+		return "## Preconditions (checked by Kite before you start)\nAll hold.\n" + strings.Join(lines, "\n"), nil
 	}
-	return "## Preconditions (checked by Kite before you start)\n" + fmt.Sprintf("%d FAILED. The premise of the task may be wrong: confirm it before editing, and if it cannot hold, explain that to the user instead of guessing.\n", failed) + strings.Join(lines, "\n")
+	return "## Preconditions (checked by Kite before you start)\n" + fmt.Sprintf("%d FAILED. The premise of the task may be wrong: confirm it before editing, and if it cannot hold, explain that to the user instead of guessing.\n", failed) + strings.Join(lines, "\n"), failedPre
+}
+
+// preconditionsBlock decides what a failed precondition means for the run.
+// Where someone can answer, they are asked before the first edit. With
+// nobody there, a critical task stops; any other goes on with the failure
+// stated to the model, since a precondition is the model's own reading of
+// the task and can be wrong.
+func (a *Agent) preconditionsBlock(ctx context.Context, failedPre []string) (stop bool, why string) {
+	if len(failedPre) == 0 {
+		return false, ""
+	}
+	why = "a precondition of the task does not hold: " + strings.Join(failedPre, "; ")
+	if a.deps.Approver != nil && !a.opts.Subagent {
+		const stopOpt, goOpt = "Stop", "Continue anyway"
+		ans, err := a.askUser(ctx, "Before changing anything, Kite checked what the task assumes, and this does not hold: "+strings.Join(failedPre, "; ")+". Continue anyway?", []string{stopOpt, goOpt})
+		if err != nil || ans != goOpt {
+			return true, why + " (stopped before any change)"
+		}
+		return false, ""
+	}
+	if a.spec != nil && a.spec.Critical {
+		return true, why + " (critical task, nobody to ask: stopped before any change)"
+	}
+	return false, ""
 }
 
 func formatCheck(ok bool, what, detail string) string {

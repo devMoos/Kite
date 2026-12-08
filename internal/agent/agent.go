@@ -612,7 +612,12 @@ func (a *Agent) run(ctx context.Context, input string) (*Result, error) {
 	if a.spec.Compiled || len(a.spec.Postconditions) > 0 || len(a.spec.Invariants) > 0 {
 		userMsg.WriteString("\n\n" + a.spec.Markdown())
 	}
-	if pre := a.checkPreconditions(ctx); pre != "" {
+	pre, failedPre := a.checkPreconditions(ctx)
+	if stop, why := a.preconditionsBlock(ctx, failedPre); stop {
+		_ = a.fsm.To(StateFailed, why)
+		return res, errors.New(why)
+	}
+	if pre != "" {
 		userMsg.WriteString("\n\n" + pre)
 	}
 	if plan.Workflow == WorkflowParallelEdit {

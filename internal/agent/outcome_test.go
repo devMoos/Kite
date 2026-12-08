@@ -375,3 +375,68 @@ func TestMergeRefusesFilesOutsideTheWritersScope(t *testing.T) {
 		t.Fatal("ownedBy")
 	}
 }
+
+type firstOptionApprover struct{ questions []string }
+
+func (f *firstOptionApprover) Approve(ctx context.Context, req ApprovalRequest) (Approval, error) {
+	if req.Question != "" {
+		f.questions = append(f.questions, req.Question)
+		return Answer(req.Options[0]), nil
+	}
+	return ApproveOnce, nil
+}
+
+// The compiler gets a second chance after bad JSON, and a failed precondition
+// is put to the user before anything is changed.
+func TestCompilerRetryAndBlockingPreconditions(t *testing.T) {
+	compiles := 0
+	fake := &fakeProvider{aux: func(kind string, req llm.Request) string {
+		if kind != "compile" {
+			return "{}"
+		}
+		compiles++
+		if compiles == 1 {
+			return "Sure! Here is the spec you asked for."
+		}
+		return `{"goal":"extend the config","preconditions":[{"description":"config exists","check":"file_exists:config.yaml"}],
+		  "postconditions":[{"description":"written","check":"file_exists:out.txt"}]}`
+	}}
+	wrote := false
+	fake.script = func(n int, req llm.Request) (string, []llm.ToolCall) {
+		if n == 1 {
+			wrote = true
+			return "", []llm.ToolCall{call("c1", "write_file", map[string]any{"path": "out.txt", "content": "x\n"})}
+		}
+		return "Done.", nil
+	}
+	srv := httptest.NewServer(fake)
+	defer srv.Close()
+	st, err := store.Open(filepath.Join(t.TempDir(), "kite.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ctx := context.Background()
+	appr := &firstOptionApprover{}
+	ws := t.TempDir()
+	a, err := New(ctx, Deps{Config: testConfig(srv.URL), Store: st, Approver: appr}, ws, "workspace-write", Options{Mode: "auto"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := a.Run(ctx, "Extend config.yaml in this project and write out.txt")
+	if compiles != 2 {
+		t.Fatalf("compiler called %d times, want a retry after bad JSON", compiles)
+	}
+	if res.Spec == nil || !res.Spec.Compiled || len(res.Spec.Preconditions) != 1 {
+		t.Fatalf("the retried spec was not used: %+v", res.Spec)
+	}
+	if len(appr.questions) != 1 || !strings.Contains(appr.questions[0], "config.yaml") {
+		t.Fatalf("the user was not asked about the failed precondition: %v", appr.questions)
+	}
+	if err == nil || res.State != StateFailed || wrote {
+		t.Fatalf("the run went on after the user said stop: state=%s wrote=%v err=%v", res.State, wrote, err)
+	}
+	if _, statErr := os.Stat(filepath.Join(ws, "out.txt")); statErr == nil {
+		t.Fatal("a file was written although the precondition failed and the user stopped")
+	}
+}
