@@ -409,6 +409,10 @@ export interface Receipt {
   violations: Array<Record<string, unknown>>;
   issued_at: string;
   kite: string;
+  /** Identifies the installation's local receipt key. */
+  key_id?: string;
+  /** HMAC-SHA256 over the other fields; checked by `kite receipt --verify` on the issuing machine. */
+  signature?: string;
 }
 
 export interface SecretInfo {

@@ -155,7 +155,8 @@ kite models [--check]     models, prices, tiers, availability
 kite plugin add github    MCP plugins: add | list | catalog | remove | permissions | tools | enable | disable
 kite secrets              local vault: set | list | remove | lock | unlock | passwd | export | import
 kite skills               instructions loaded on demand: list | new <name> | show <name>
-kite receipt <session>    signed-off summary of a run (--verify <file>)
+kite receipt <session>    signed summary of a run (--verify <file>)
+kite security [path]      security review by the built-in SecurityBot (--mode triage|audit|diff|threat-model)
 kite update               check for a newer release
 kite serve                HTTP API + dashboard
 kite keys create <name>   API keys for the HTTP API
@@ -187,6 +188,7 @@ A TypeScript SDK (no dependencies, Node 18+ and browsers) is in [`sdk/typescript
 - [docs/SECURITY.md](docs/SECURITY.md): threat model and policy gate
 - [docs/API.md](docs/API.md): HTTP API
 - [docs/TOOLS.md](docs/TOOLS.md): every tool with its permission kind, plus skills, hooks and apps
+- [docs/SECURITYBOT.md](docs/SECURITYBOT.md): the built-in security-review agent and `kite security`
 - [docs/SECRETS.md](docs/SECRETS.md): the local vault and how tasks use a secret without the model seeing it
 - [docs/AGENT-OS.md](docs/AGENT-OS.md): the "Agent OS" vision, item by item, and what is implemented
 

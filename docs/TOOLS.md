@@ -91,7 +91,7 @@ The denylist, invariants and protected paths apply in every mode. Exact rules: [
 
 | Tool | Kind | What it does |
 |---|---|---|
-| `use_skill` | meta | Loads a skill's full instructions. Present when the project or the user has skills. |
+| `use_skill` | meta | Loads a skill's full instructions. Always present: the built-in `securitybot` skill ships with Kite. |
 | `find_tools` | meta | Searches app tools by what they do and makes the matches callable. Present when apps bring more than 25 tools. |
 | `mcp__<app>__<tool>` | plugin | A tool of a connected app (MCP server). |
 
@@ -114,7 +114,9 @@ A skill is a folder with a `SKILL.md`: front matter with `name` and `description
 ~/.kite/skills/my-style/SKILL.md        for all your projects
 ```
 
-The agent sees one line per skill and reads the rest with `use_skill` only when a task calls for it. A project skill hides a user skill of the same name. `kite skills list | new <name> | show <name>`, or the Skills page of the dashboard.
+The agent sees one line per skill and reads the rest with `use_skill` only when a task calls for it. A project skill hides a user skill of the same name, and either hides a built-in one.
+
+**Built-in skills** ship inside the binary and are there in every project. There is one: `securitybot`, a security review with proven, prioritised findings ([docs/SECURITYBOT.md](SECURITYBOT.md)). `kite skills list | new <name> | show <name>`, or the Skills page of the dashboard.
 
 ## Hooks
 

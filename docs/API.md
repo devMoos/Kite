@@ -80,7 +80,8 @@ Cancels the running task. Returns `{"cancelled": true|false}`.
 | `approval_request` | `id, action, reason, prediction`: answer it (see below) |
 | `approval` | `id, decision, reason` |
 | `tool_result` | `id, tool, ok, output` (redacted), `denied`, `exit` |
-| `file_changed` | `path, added, removed, diff` |
+| `file_changed` | `path, added, removed, diff`; `by: "command"` when a command, not a file tool, made the change |
+| `command_changes` | `id, tool, paths[]`: files a command created, changed or deleted, found by comparing the tree before and after it |
 | `plan` | `steps[{id, title, status}]`, `note` |
 | `subagent` | `subagent, task, role` (`research` or `writer`), `event` (start, tool_call, done, result), forwarded `data`; results add `result, ok, cost_usd, steps` (writers: `files`) |
 | `merge` | `wave, merged[{path, writer, deleted}], conflicts[{path, writers, reason}], refused[{path, writer, reason}]`: parallel writers' files merged into the workspace through the policy gate |
@@ -96,7 +97,9 @@ Cancels the running task. Returns `{"cancelled": true|false}`.
 | `skill` | `name, source, description`: the agent loaded a skill |
 | `tools_found` | `query, tools[]`: app tools made callable by `find_tools` |
 | `hook` | `when` (`after_write`), `command, ok, exit, output`; or `skipped, reason` when the gate refused it |
-| `deferred` | `until, wait_s, model, reason`: an `off_peak` run waits for the discounted price window |
+| `deferred` | `until, wait_s, model, reason`: an `off_peak` run waits for the discounted price window of the model it will use |
+| `foresight` | `action, prediction, filtered`; or `action, failed` when no usable prediction came back |
+| `resumed` | `from_state, steps, plan_steps, open_calls[]`: the session's previous run never finished (the process died) and was picked up from its last checkpoint |
 | `done` | `state` (`done`, `unverified`, `failed`, `cancelled`), `claimed` (the state before the final trajectory check; differs from `state` when that check turned a `done` into `failed`), `cost_usd, steps, repairs, verified, unverified, error, files_changed, invariants_hold`; always the last event of a run |
 
 ## Approvals
@@ -158,7 +161,7 @@ Changing apps or creating skills runs commands or writes files on the Kite machi
 | `DELETE /guards` | body `{"workspace", "invariant"}` |
 | `POST /sessions/{id}/trajectory` | what-if: body `{"invariants": [...]}`; replays the finished run against extra rules and returns `would_block[]` |
 | `POST /sessions/{id}/revert` | undoes the file changes of the session's last task: `{"reverted": n}` |
-| `GET /sessions/{id}/receipt` | a hash-chained summary of the run (`head`, `events`, `invariants_hold`, `violations`), verifiable with `kite receipt --verify` |
+| `GET /sessions/{id}/receipt` | a hash-chained summary of the run (`head`, `events`, `invariants_hold`, `violations`) with `key_id` and `signature` (HMAC-SHA256 under the server's local receipt key), verifiable with `kite receipt --verify` on that machine |
 
 ## Results and accounting
 
