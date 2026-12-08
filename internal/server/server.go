@@ -1,0 +1,728 @@
+// Package server is Kite's local HTTP API and web dashboard.
+//
+// The CLI is one client; the dashboard and any SDK are others. Everything is
+// authenticated with API keys created by `kite keys create` (only hashes are stored).
+package server
+
+import (
+	"context"
+	"embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"net/http"
+	"os"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/devmoos/kite/internal/agent"
+	"github.com/devmoos/kite/internal/config"
+	"github.com/devmoos/kite/internal/cost"
+	"github.com/devmoos/kite/internal/mcp"
+	"github.com/devmoos/kite/internal/store"
+	"github.com/devmoos/kite/internal/vault"
+	"github.com/devmoos/kite/internal/version"
+)
+
+//go:embed web
+var webFS embed.FS
+
+// Server serves the API.
+type Server struct {
+	deps    agent.Deps
+	mu      sync.Mutex
+	runs    map[string]*run
+	broker  *broker
+	limiter *limiter
+	mux     *http.ServeMux
+}
+
+type run struct {
+	mu        sync.Mutex
+	agent     *agent.Agent
+	cancel    context.CancelFunc
+	busy      bool
+	approvals map[string]chan agent.Approval
+	pending   map[string]agent.ApprovalRequest
+}
+
+// New creates a server. deps.Sink and deps.Approver are set by the server.
+func New(deps agent.Deps) *Server {
+	s := &Server{deps: deps, runs: map[string]*run{}, broker: newBroker(), limiter: newLimiter(deps.Config.Server.RatePerMinute)}
+	s.routes()
+	return s
+}
+
+// Handler returns the HTTP handler.
+func (s *Server) Handler() http.Handler { return s.mux }
+
+func (s *Server) routes() {
+	m := http.NewServeMux()
+	sub, _ := fs.Sub(webFS, "web")
+	m.Handle("GET /", http.FileServer(http.FS(sub)))
+	m.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, map[string]any{"ok": true, "version": version.Version})
+	})
+	api := func(pattern string, h http.HandlerFunc) {
+		m.Handle(pattern, s.auth(h))
+	}
+	api("POST /sessions", s.createSession)
+	api("GET /sessions", s.listSessions)
+	api("GET /sessions/{id}", s.getSession)
+	api("POST /sessions/{id}/messages", s.postMessage)
+	api("GET /sessions/{id}/events", s.events)
+	api("GET /sessions/{id}/cost", s.sessionCost)
+	api("GET /sessions/{id}/diff", s.sessionDiff)
+	api("GET /sessions/{id}/audit", s.sessionAudit)
+	api("GET /sessions/{id}/approvals", s.listApprovals)
+	api("POST /sessions/{id}/approvals/{aid}", s.answerApproval)
+	api("POST /sessions/{id}/cancel", s.cancel)
+	api("GET /cost", s.globalCost)
+	api("GET /audit", s.globalAudit)
+	api("GET /models", s.models)
+	api("GET /plugins", s.plugins)
+	api("GET /keys", s.keys)
+	api("GET /memory", s.memoryList)
+	s.mux = m
+}
+
+type ctxKey int
+
+const keyCtx ctxKey = 1
+
+func (s *Server) auth(next http.HandlerFunc) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if token == "" && r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/events") {
+			token = r.URL.Query().Get("token") // EventSource cannot set headers
+		}
+		if token == "" {
+			writeErr(w, 401, "missing API key: send Authorization: Bearer <key> (create one with `kite keys create`)")
+			return
+		}
+		k, err := s.deps.Store.VerifyAPIKey(r.Context(), token)
+		if err != nil {
+			writeErr(w, 401, "invalid or revoked API key")
+			return
+		}
+		if !s.limiter.allow(k.ID) {
+			w.Header().Set("Retry-After", "10")
+			writeErr(w, 429, "rate limit exceeded")
+			return
+		}
+		next(w, r.WithContext(context.WithValue(r.Context(), keyCtx, k)))
+	})
+}
+
+func apiKey(r *http.Request) *store.APIKey {
+	k, _ := r.Context().Value(keyCtx).(*store.APIKey)
+	return k
+}
+
+type createReq struct {
+	Workspace  string  `json:"workspace"`
+	Task       string  `json:"task"`
+	Mode       string  `json:"mode"`
+	Permission string  `json:"permission"`
+	Model      string  `json:"model"`
+	BudgetUSD  float64 `json:"budget_usd"`
+	NoVerify   bool    `json:"no_verify"`
+}
+
+func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
+	var req createReq
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
+		writeErr(w, 400, "invalid JSON: "+err.Error())
+		return
+	}
+	if req.Workspace == "" {
+		writeErr(w, 400, "workspace is required (absolute path to a project directory)")
+		return
+	}
+	if st, err := os.Stat(req.Workspace); err != nil || !st.IsDir() {
+		writeErr(w, 400, "workspace does not exist or is not a directory")
+		return
+	}
+	cfg := s.deps.Config
+	if req.Permission == "" {
+		req.Permission = cfg.Policy.Permission
+	}
+	if config.PermissionRank(req.Permission) < 0 {
+		writeErr(w, 400, fmt.Sprintf("permission must be one of %v", config.Permissions))
+		return
+	}
+	if config.PermissionRank(req.Permission) > config.PermissionRank(cfg.Server.MaxPermission) {
+		writeErr(w, 403, fmt.Sprintf("permission %q exceeds server.max_permission %q", req.Permission, cfg.Server.MaxPermission))
+		return
+	}
+	if req.Mode != "" && !validMode(req.Mode) {
+		writeErr(w, 400, fmt.Sprintf("mode must be one of %v", config.Modes))
+		return
+	}
+	rn := &run{approvals: map[string]chan agent.Approval{}, pending: map[string]agent.ApprovalRequest{}}
+	deps := s.deps
+	deps.Approver = &apiApprover{run: rn}
+	deps.Sink = s.broker.publish
+	a, err := agent.New(r.Context(), deps, req.Workspace, req.Permission, agent.Options{
+		Mode: req.Mode, Pin: req.Model, BudgetUSD: req.BudgetUSD, NoVerify: req.NoVerify, APIKeyID: apiKey(r).ID,
+	})
+	if err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	rn.agent = a
+	s.mu.Lock()
+	s.runs[a.Session().ID] = rn
+	s.mu.Unlock()
+	snapshot := *a.Session() // the run goroutine mutates the live session
+	if req.Task != "" {
+		s.start(rn, req.Task)
+	}
+	writeJSON(w, 201, snapshot)
+}
+
+func validMode(m string) bool {
+	for _, x := range config.Modes {
+		if x == m {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Server) start(rn *run, task string) bool {
+	rn.mu.Lock()
+	if rn.busy {
+		rn.mu.Unlock()
+		return false
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	rn.busy, rn.cancel = true, cancel
+	rn.mu.Unlock()
+	go func() {
+		defer func() {
+			rn.mu.Lock()
+			rn.busy, rn.cancel = false, nil
+			rn.mu.Unlock()
+			cancel()
+		}()
+		_, _ = rn.agent.Run(ctx, task)
+	}()
+	return true
+}
+
+func (s *Server) getRun(ctx context.Context, id string) (*run, error) {
+	sess, err := s.deps.Store.GetSession(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if rn, ok := s.runs[sess.ID]; ok {
+		return rn, nil
+	}
+	rn := &run{approvals: map[string]chan agent.Approval{}, pending: map[string]agent.ApprovalRequest{}}
+	deps := s.deps
+	deps.Approver = &apiApprover{run: rn}
+	deps.Sink = s.broker.publish
+	a, err := agent.Resume(ctx, deps, sess.ID, agent.Options{})
+	if err != nil {
+		return nil, err
+	}
+	rn.agent = a
+	s.runs[sess.ID] = rn
+	return rn, nil
+}
+
+func (s *Server) postMessage(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Content string `json:"content"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil || strings.TrimSpace(req.Content) == "" {
+		writeErr(w, 400, `body must be {"content": "..."}`)
+		return
+	}
+	rn, err := s.getRun(r.Context(), r.PathValue("id"))
+	if err != nil {
+		notFoundOr(w, err)
+		return
+	}
+	if !s.start(rn, req.Content) {
+		writeErr(w, 409, "session is busy; wait for the current task or cancel it")
+		return
+	}
+	writeJSON(w, 202, map[string]any{"accepted": true, "session_id": rn.agent.Session().ID})
+}
+
+func (s *Server) cancel(w http.ResponseWriter, r *http.Request) {
+	sess, err := s.deps.Store.GetSession(r.Context(), r.PathValue("id"))
+	if err != nil {
+		notFoundOr(w, err)
+		return
+	}
+	s.mu.Lock()
+	rn := s.runs[sess.ID]
+	s.mu.Unlock()
+	cancelled := false
+	if rn != nil {
+		rn.mu.Lock()
+		if rn.cancel != nil {
+			rn.cancel()
+			cancelled = true
+		}
+		rn.mu.Unlock()
+	}
+	writeJSON(w, 200, map[string]any{"cancelled": cancelled})
+}
+
+func (s *Server) listSessions(w http.ResponseWriter, r *http.Request) {
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	list, err := s.deps.Store.ListSessions(r.Context(), limit, "")
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	if list == nil {
+		list = []*store.Session{}
+	}
+	writeJSON(w, 200, list)
+}
+
+func (s *Server) getSession(w http.ResponseWriter, r *http.Request) {
+	sess, err := s.deps.Store.GetSession(r.Context(), r.PathValue("id"))
+	if err != nil {
+		notFoundOr(w, err)
+		return
+	}
+	s.mu.Lock()
+	rn := s.runs[sess.ID]
+	s.mu.Unlock()
+	busy := false
+	if rn != nil {
+		rn.mu.Lock()
+		busy = rn.busy
+		rn.mu.Unlock()
+	}
+	writeJSON(w, 200, map[string]any{"session": sess, "busy": busy})
+}
+
+// events streams Server-Sent Events, replaying stored events after ?after=<seq>.
+// With ?format=json (or without an event-stream Accept header) it returns stored events as JSON.
+func (s *Server) events(w http.ResponseWriter, r *http.Request) {
+	sess, err := s.deps.Store.GetSession(r.Context(), r.PathValue("id"))
+	if err != nil {
+		notFoundOr(w, err)
+		return
+	}
+	after, _ := strconv.ParseInt(r.URL.Query().Get("after"), 10, 64)
+	if r.URL.Query().Get("format") == "json" || !strings.Contains(r.Header.Get("Accept"), "text/event-stream") {
+		evs, err := s.deps.Store.ListEvents(r.Context(), sess.ID, after, 5000)
+		if err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		if evs == nil {
+			evs = []*store.Event{}
+		}
+		writeJSON(w, 200, evs)
+		return
+	}
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		writeErr(w, 500, "streaming unsupported")
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("X-Accel-Buffering", "no")
+	ch, unsub := s.broker.subscribe(sess.ID)
+	defer unsub()
+	evs, err := s.deps.Store.ListEvents(r.Context(), sess.ID, after, 5000)
+	if err != nil {
+		return
+	}
+	last := after
+	for _, e := range evs {
+		writeSSE(w, e.Seq, e.Type, map[string]any{"seq": e.Seq, "type": e.Type, "time": e.Time, "data": e.Data})
+		last = e.Seq
+	}
+	flusher.Flush()
+	ping := time.NewTicker(15 * time.Second)
+	defer ping.Stop()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-ping.C:
+			fmt.Fprint(w, ": ping\n\n")
+			flusher.Flush()
+		case ev := <-ch:
+			if ev.Seq != 0 && ev.Seq <= last {
+				continue
+			}
+			if ev.Seq != 0 {
+				last = ev.Seq
+			}
+			writeSSE(w, ev.Seq, ev.Type, ev)
+			flusher.Flush()
+		}
+	}
+}
+
+func writeSSE(w http.ResponseWriter, seq int64, typ string, v any) {
+	data, _ := json.Marshal(v)
+	if seq > 0 {
+		fmt.Fprintf(w, "id: %d\n", seq)
+	}
+	fmt.Fprintf(w, "event: %s\ndata: %s\n\n", typ, data)
+}
+
+func (s *Server) sessionCost(w http.ResponseWriter, r *http.Request) {
+	sess, err := s.deps.Store.GetSession(r.Context(), r.PathValue("id"))
+	if err != nil {
+		notFoundOr(w, err)
+		return
+	}
+	f := store.CostFilter{SessionID: sess.ID}
+	total, _ := s.deps.Store.CostBy(r.Context(), "total", f)
+	byModel, _ := s.deps.Store.CostBy(r.Context(), "model", f)
+	out := map[string]any{"session_id": sess.ID, "by_model": nonNil(byModel)}
+	if len(total) > 0 {
+		out["total"] = total[0]
+		out["cache_hit_rate"] = total[0].CacheHitRate()
+		out["formatted"] = cost.Format(total[0].CostUSD)
+	}
+	writeJSON(w, 200, out)
+}
+
+func (s *Server) sessionDiff(w http.ResponseWriter, r *http.Request) {
+	sess, err := s.deps.Store.GetSession(r.Context(), r.PathValue("id"))
+	if err != nil {
+		notFoundOr(w, err)
+		return
+	}
+	evs, err := s.deps.Store.ListEvents(r.Context(), sess.ID, 0, 100000)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	var latest json.RawMessage
+	for _, e := range evs {
+		if e.Type == "changes" {
+			latest = e.Data
+		}
+	}
+	if latest == nil {
+		latest = json.RawMessage(`{"files":[]}`)
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write(latest)
+}
+
+func (s *Server) sessionAudit(w http.ResponseWriter, r *http.Request) {
+	sess, err := s.deps.Store.GetSession(r.Context(), r.PathValue("id"))
+	if err != nil {
+		notFoundOr(w, err)
+		return
+	}
+	recs, err := s.deps.Store.ListAudit(r.Context(), sess.ID, 1000)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, nonNil(recs))
+}
+
+func (s *Server) globalAudit(w http.ResponseWriter, r *http.Request) {
+	recs, err := s.deps.Store.ListAudit(r.Context(), "", 500)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, nonNil(recs))
+}
+
+func (s *Server) globalCost(w http.ResponseWriter, r *http.Request) {
+	days, _ := strconv.Atoi(r.URL.Query().Get("days"))
+	if days <= 0 {
+		days = 30
+	}
+	f := store.CostFilter{Since: time.Now().AddDate(0, 0, -days)}
+	if r.URL.Query().Get("mine") == "1" {
+		f.APIKeyID = apiKey(r).ID
+	}
+	out := map[string]any{"days": days}
+	for _, g := range []string{"total", "model", "provider", "day", "session"} {
+		rows, err := s.deps.Store.CostBy(r.Context(), g, f)
+		if err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		out[g] = nonNil(rows)
+	}
+	writeJSON(w, 200, out)
+}
+
+func (s *Server) models(w http.ResponseWriter, r *http.Request) {
+	cfg := s.deps.Config
+	creds := vault.NewCredentials(cfg, s.deps.Vault)
+	type row struct {
+		Name      string       `json:"name"`
+		Provider  string       `json:"provider"`
+		ID        string       `json:"id"`
+		Context   int          `json:"context_window"`
+		Price     config.Price `json:"price"`
+		Available bool         `json:"available"`
+		Tiers     []string     `json:"tiers"`
+	}
+	var out []row
+	for _, n := range cfg.ModelNames() {
+		m := cfg.Models[n]
+		var tiers []string
+		for t, names := range cfg.Tiers {
+			for _, x := range names {
+				if x == n {
+					tiers = append(tiers, t)
+				}
+			}
+		}
+		out = append(out, row{n, m.Provider, m.ID, m.ContextWindow, m.Price, creds.Has(m.Provider), tiers})
+	}
+	writeJSON(w, 200, map[string]any{"models": out, "tiers": cfg.Tiers, "default_mode": cfg.DefaultMode})
+}
+
+func (s *Server) plugins(w http.ResponseWriter, r *http.Request) {
+	ms, err := mcp.LoadManifests(s.deps.KiteDir)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]any{"installed": nonNil(ms), "catalog": mcp.CatalogNames()})
+}
+
+func (s *Server) keys(w http.ResponseWriter, r *http.Request) {
+	ks, err := s.deps.Store.ListAPIKeys(r.Context())
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, nonNil(ks))
+}
+
+func (s *Server) memoryList(w http.ResponseWriter, r *http.Request) {
+	ws := r.URL.Query().Get("workspace")
+	if ws == "" {
+		writeErr(w, 400, "workspace query parameter is required")
+		return
+	}
+	ms, err := s.deps.Store.ListMemories(r.Context(), ws, nil, 500)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, nonNil(ms))
+}
+
+func (s *Server) listApprovals(w http.ResponseWriter, r *http.Request) {
+	sess, err := s.deps.Store.GetSession(r.Context(), r.PathValue("id"))
+	if err != nil {
+		notFoundOr(w, err)
+		return
+	}
+	s.mu.Lock()
+	rn := s.runs[sess.ID]
+	s.mu.Unlock()
+	out := []agent.ApprovalRequest{}
+	if rn != nil {
+		rn.mu.Lock()
+		for _, p := range rn.pending {
+			out = append(out, p)
+		}
+		rn.mu.Unlock()
+	}
+	writeJSON(w, 200, out)
+}
+
+func (s *Server) answerApproval(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Decision string `json:"decision"` // allow, always, deny
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
+		writeErr(w, 400, "invalid JSON")
+		return
+	}
+	ans := agent.Approval(req.Decision)
+	if ans != agent.ApproveOnce && ans != agent.ApproveAlways && ans != agent.ApproveDeny {
+		writeErr(w, 400, `decision must be "allow", "always" or "deny"`)
+		return
+	}
+	sess, err := s.deps.Store.GetSession(r.Context(), r.PathValue("id"))
+	if err != nil {
+		notFoundOr(w, err)
+		return
+	}
+	s.mu.Lock()
+	rn := s.runs[sess.ID]
+	s.mu.Unlock()
+	if rn == nil {
+		writeErr(w, 404, "no pending approval")
+		return
+	}
+	rn.mu.Lock()
+	ch, ok := rn.approvals[r.PathValue("aid")]
+	if ok {
+		delete(rn.approvals, r.PathValue("aid"))
+		delete(rn.pending, r.PathValue("aid"))
+	}
+	rn.mu.Unlock()
+	if !ok {
+		writeErr(w, 404, "no pending approval with that id")
+		return
+	}
+	ch <- ans
+	writeJSON(w, 200, map[string]any{"ok": true})
+}
+
+// apiApprover waits for an answer posted to /sessions/{id}/approvals/{aid}.
+type apiApprover struct{ run *run }
+
+func (a *apiApprover) Approve(ctx context.Context, req agent.ApprovalRequest) (agent.Approval, error) {
+	ch := make(chan agent.Approval, 1)
+	a.run.mu.Lock()
+	a.run.approvals[req.ID] = ch
+	a.run.pending[req.ID] = req
+	a.run.mu.Unlock()
+	defer func() {
+		a.run.mu.Lock()
+		delete(a.run.approvals, req.ID)
+		delete(a.run.pending, req.ID)
+		a.run.mu.Unlock()
+	}()
+	select {
+	case ans := <-ch:
+		return ans, nil
+	case <-ctx.Done():
+		return agent.ApproveDeny, ctx.Err()
+	case <-time.After(15 * time.Minute):
+		return agent.ApproveDeny, errors.New("approval timed out")
+	}
+}
+
+// broker fans out live events to SSE subscribers.
+type broker struct {
+	mu   sync.Mutex
+	subs map[string]map[chan agent.Event]bool
+}
+
+func newBroker() *broker { return &broker{subs: map[string]map[chan agent.Event]bool{}} }
+
+func (b *broker) subscribe(id string) (chan agent.Event, func()) {
+	ch := make(chan agent.Event, 512)
+	b.mu.Lock()
+	if b.subs[id] == nil {
+		b.subs[id] = map[chan agent.Event]bool{}
+	}
+	b.subs[id][ch] = true
+	b.mu.Unlock()
+	return ch, func() {
+		b.mu.Lock()
+		delete(b.subs[id], ch)
+		b.mu.Unlock()
+	}
+}
+
+func (b *broker) publish(ev agent.Event) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for ch := range b.subs[ev.SessionID] {
+		select {
+		case ch <- ev:
+		default: // slow client: drop (it can replay stored events with ?after=)
+		}
+	}
+}
+
+// limiter is a per-key token bucket.
+type limiter struct {
+	mu      sync.Mutex
+	rate    float64 // tokens per second
+	burst   float64
+	buckets map[string]*bucket
+}
+
+type bucket struct {
+	tokens float64
+	last   time.Time
+}
+
+func newLimiter(perMinute int) *limiter {
+	if perMinute <= 0 {
+		perMinute = 120
+	}
+	return &limiter{rate: float64(perMinute) / 60, burst: float64(perMinute), buckets: map[string]*bucket{}}
+}
+
+func (l *limiter) allow(key string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := time.Now()
+	b := l.buckets[key]
+	if b == nil {
+		b = &bucket{tokens: l.burst, last: now}
+		l.buckets[key] = b
+	}
+	b.tokens += now.Sub(b.last).Seconds() * l.rate
+	if b.tokens > l.burst {
+		b.tokens = l.burst
+	}
+	b.last = now
+	if b.tokens < 1 {
+		return false
+	}
+	b.tokens--
+	return true
+}
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	_ = enc.Encode(v)
+}
+
+func writeErr(w http.ResponseWriter, code int, msg string) {
+	writeJSON(w, code, map[string]any{"error": msg})
+}
+
+func notFoundOr(w http.ResponseWriter, err error) {
+	if errors.Is(err, store.ErrNotFound) {
+		writeErr(w, 404, "session not found")
+		return
+	}
+	writeErr(w, 400, err.Error())
+}
+
+func nonNil[T any](s []T) []T {
+	if s == nil {
+		return []T{}
+	}
+	return s
+}
+
+// Shutdown cancels all running tasks and stops plugins.
+func (s *Server) Shutdown() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, rn := range s.runs {
+		rn.mu.Lock()
+		if rn.cancel != nil {
+			rn.cancel()
+		}
+		rn.mu.Unlock()
+		rn.agent.Close()
+	}
+}

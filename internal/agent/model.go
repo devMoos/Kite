@@ -39,9 +39,15 @@ func (a *Agent) budgetUsed() float64 {
 	return b.UsedFraction()
 }
 
+func (a *Agent) stickyModel() string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.lastModel
+}
+
 // callModel routes, calls with retry and fallback, and records usage.
 func (a *Agent) callModel(ctx context.Context, class router.Class) (*llm.Response, error) {
-	dec, err := a.router.Route(router.Input{Mode: a.opts.Mode, Class: class, Failures: a.failures, Used: a.budgetUsed(), Pin: a.opts.Pin})
+	dec, err := a.router.Route(router.Input{Mode: a.opts.Mode, Class: class, Failures: a.failures, Used: a.budgetUsed(), Pin: a.opts.Pin, Sticky: a.stickyModel()})
 	if err != nil {
 		return nil, err
 	}
@@ -69,7 +75,11 @@ func (a *Agent) callModel(ctx context.Context, class router.Class) (*llm.Respons
 		}
 		for attempt := 0; attempt < 3; attempt++ {
 			start := time.Now()
+			var firstToken time.Duration
 			resp, err := c.Chat(ctx, req, func(d llm.Delta) {
+				if firstToken == 0 {
+					firstToken = time.Since(start)
+				}
 				if d.Content != "" {
 					a.emit("delta", map[string]any{"text": d.Content})
 				}
@@ -79,9 +89,14 @@ func (a *Agent) callModel(ctx context.Context, class router.Class) (*llm.Respons
 			})
 			if err == nil {
 				a.router.Health().Success(m.Provider)
+				if firstToken == 0 {
+					firstToken = time.Since(start)
+				}
+				a.router.Health().Observe(m.Provider, firstToken)
 				a.recordUsage(ctx, name, m, resp.Usage, time.Since(start))
 				a.mu.Lock()
 				a.lastWindow = m.ContextWindow
+				a.lastModel = name
 				a.mu.Unlock()
 				return resp, nil
 			}

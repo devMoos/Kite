@@ -105,13 +105,15 @@ type Sandbox struct {
 
 // Agent tunes the orchestrator loop.
 type Agent struct {
-	MaxSteps      int  `yaml:"max_steps"`
-	MaxRepairs    int  `yaml:"max_repairs"`
-	AutoVerify    bool `yaml:"auto_verify"`
+	MaxSteps      int     `yaml:"max_steps"`
+	MaxRepairs    int     `yaml:"max_repairs"`
+	AutoVerify    bool    `yaml:"auto_verify"`
 	CompactAtFrac float64 `yaml:"compact_at_frac"`
 	Temperature   float64 `yaml:"temperature"`
 	// EscalateAfter consecutive failures the router moves to a stronger tier.
 	EscalateAfter int `yaml:"escalate_after"`
+	// SlowTTFTMs demotes a provider whose p95 time-to-first-token exceeds it (0 = 20s default).
+	SlowTTFTMs int `yaml:"slow_ttft_ms,omitempty"`
 }
 
 // Server configures the HTTP API.

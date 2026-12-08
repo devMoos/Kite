@@ -7,9 +7,9 @@ import "sort"
 var Catalog = map[string]Manifest{
 	"github": {
 		Name: "github", Version: "1.0.0", Description: "GitHub issues, pull requests and repositories (official github-mcp-server)",
-		Command: "docker",
-		Args:    []string{"run", "-i", "--rm", "-e", "GITHUB_PERSONAL_ACCESS_TOKEN", "ghcr.io/github/github-mcp-server"},
-		Env:     map[string]string{"GITHUB_PERSONAL_ACCESS_TOKEN": "secret:github_token"},
+		Command:     "docker",
+		Args:        []string{"run", "-i", "--rm", "-e", "GITHUB_PERSONAL_ACCESS_TOKEN", "ghcr.io/github/github-mcp-server"},
+		Env:         map[string]string{"GITHUB_PERSONAL_ACCESS_TOKEN": "secret:github_token"},
 		Permissions: []string{"network", "secrets:github_token"},
 		ReadOnlyTools: []string{"get_me", "get_issue", "list_issues", "search_issues", "get_pull_request", "list_pull_requests",
 			"get_file_contents", "search_repositories", "search_code", "list_commits", "list_branches", "get_pull_request_diff",
@@ -54,7 +54,7 @@ var Catalog = map[string]Manifest{
 		Command: "npx", Args: []string{"-y", "@modelcontextprotocol/server-postgres", "${POSTGRES_URL}"},
 		Env:         map[string]string{"POSTGRES_URL": "secret:postgres_url"},
 		Permissions: []string{"network", "secrets:postgres_url"}, ReadOnlyTools: []string{"query"},
-		Setup:       "Needs Node.js and a connection string: kite secrets set postgres_url.",
+		Setup: "Needs Node.js and a connection string: kite secrets set postgres_url.",
 	},
 	"slack": {
 		Name: "slack", Version: "1.0.0", Description: "Slack channels and messages",

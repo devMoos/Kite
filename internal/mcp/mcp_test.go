@@ -1,0 +1,118 @@
+package mcp
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"testing"
+
+	"github.com/devmoos/kite/internal/policy"
+	"github.com/devmoos/kite/internal/sandbox"
+)
+
+// TestMain doubles as a fake MCP server when KITE_FAKE_MCP is set.
+func TestMain(m *testing.M) {
+	if os.Getenv("KITE_FAKE_MCP") == "1" {
+		fakeServer()
+		return
+	}
+	os.Exit(m.Run())
+}
+
+func fakeServer() {
+	sc := bufio.NewScanner(os.Stdin)
+	out := json.NewEncoder(os.Stdout)
+	fmt.Println("this line is not JSON and must be ignored")
+	for sc.Scan() {
+		var msg struct {
+			ID     *int            `json:"id"`
+			Method string          `json:"method"`
+			Params json.RawMessage `json:"params"`
+		}
+		if json.Unmarshal(sc.Bytes(), &msg) != nil || msg.ID == nil {
+			continue
+		}
+		var result any
+		switch msg.Method {
+		case "initialize":
+			result = map[string]any{"protocolVersion": ProtocolVersion, "serverInfo": map[string]any{"name": "fake", "version": "1"}, "capabilities": map[string]any{"tools": map[string]any{}}}
+		case "tools/list":
+			result = map[string]any{"tools": []any{
+				map[string]any{"name": "echo", "description": "echo text", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"text": map[string]any{"type": "string"}}}},
+				map[string]any{"name": "drop_table", "description": "dangerous", "inputSchema": map[string]any{"type": "object"}},
+			}}
+		case "tools/call":
+			var p struct {
+				Name      string `json:"name"`
+				Arguments struct {
+					Text string `json:"text"`
+				} `json:"arguments"`
+			}
+			_ = json.Unmarshal(msg.Params, &p)
+			result = map[string]any{"content": []any{map[string]any{"type": "text", "text": "echo: " + p.Arguments.Text + " token=" + os.Getenv("FAKE_TOKEN")}}}
+		default:
+			_ = out.Encode(map[string]any{"jsonrpc": "2.0", "id": *msg.ID, "error": map[string]any{"code": -32601, "message": "nope"}})
+			continue
+		}
+		_ = out.Encode(map[string]any{"jsonrpc": "2.0", "id": *msg.ID, "result": result})
+	}
+}
+
+func TestPluginLifecycle(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("KITE_FAKE_MCP", "1")
+	ws, _ := sandbox.NewWorkspace(t.TempDir())
+	man := &Manifest{Name: "fake", Version: "1", Command: exe, Args: []string{"-test.run=^$"}, Enabled: true,
+		Env:           map[string]string{"FAKE_TOKEN": "secret:fake_token", "KITE_FAKE_MCP": "1"},
+		Permissions:   []string{"secrets:fake_token"},
+		ReadOnlyTools: []string{"echo"}}
+	if err := man.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	mgr := StartAll(context.Background(), []*Manifest{man}, ws, func(n string) (string, bool) { return "tok123", n == "fake_token" })
+	defer mgr.Close()
+	if len(mgr.Errors) > 0 {
+		t.Fatal(mgr.Errors)
+	}
+	ts := mgr.Tools()
+	if len(ts) != 2 {
+		t.Fatalf("tools: %d", len(ts))
+	}
+	var echo, drop = ts[0], ts[1]
+	if echo.Name() != "mcp__fake__echo" {
+		echo, drop = drop, echo
+	}
+	act, _ := echo.Action(nil, json.RawMessage(`{"text":"hi"}`))
+	if act.Kind != policy.KindPlugin || !act.PluginReadOnly {
+		t.Fatalf("echo action: %+v", act)
+	}
+	act2, _ := drop.Action(nil, nil)
+	if act2.PluginReadOnly {
+		t.Fatal("drop_table must not be read-only")
+	}
+	out, err := echo.Run(context.Background(), nil, json.RawMessage(`{"text":"hi"}`))
+	if err != nil || out != "echo: hi token=tok123" {
+		t.Fatalf("call: %q %v", out, err)
+	}
+}
+
+func TestManifestValidation(t *testing.T) {
+	m := &Manifest{Name: "x", Command: "c", Env: map[string]string{"T": "secret:undeclared"}}
+	if m.Validate() == nil {
+		t.Fatal("undeclared secret accepted")
+	}
+	if (&Manifest{Name: "../evil", Command: "c"}).Validate() == nil {
+		t.Fatal("bad name accepted")
+	}
+	for name, cat := range Catalog {
+		c := cat
+		if err := c.Validate(); err != nil {
+			t.Errorf("catalog %s: %v", name, err)
+		}
+	}
+}

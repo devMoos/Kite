@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kite — Agent Dashboard</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="logo">◆</span> Kite <span class="muted" id="version"></span></div>
+  <nav id="nav">
+    <a href="#/sessions" data-view="sessions">Sessions</a>
+    <a href="#/new" data-view="new">New task</a>
+    <a href="#/cost" data-view="cost">Cost</a>
+    <a href="#/audit" data-view="audit">Permission log</a>
+    <a href="#/models" data-view="models">Models</a>
+    <a href="#/plugins" data-view="plugins">Plugins</a>
+    <a href="#/keys" data-view="keys">API keys</a>
+  </nav>
+  <button id="logout" class="ghost" hidden>Sign out</button>
+</header>
+
+<main id="app">
+  <section id="login" class="card narrow" hidden>
+    <h2>Connect to your local Kite</h2>
+    <p class="muted">Paste an API key. Create one with <code>kite keys create dashboard</code>. The key stays in this browser only.</p>
+    <form id="login-form">
+      <input id="key-input" type="password" placeholder="kite_…" autocomplete="off" required>
+      <button type="submit">Connect</button>
+    </form>
+    <p id="login-error" class="error"></p>
+  </section>
+  <section id="view"></section>
+</main>
+
+<template id="tpl-empty"><p class="muted empty">Nothing here yet.</p></template>
+<script src="app.js"></script>
+</body>
+</html>

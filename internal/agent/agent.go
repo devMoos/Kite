@@ -67,16 +67,16 @@ type Approver interface {
 
 // Options configure a run.
 type Options struct {
-	Mode       string  // router mode
-	Pin        string  // force a model alias
-	BudgetUSD  float64 // per-task budget override (0 = config)
-	NoVerify   bool
-	NoCompile  bool
-	NoPlugins  bool
-	MaxSteps   int
-	Foresight  string // off, risky, all (default from config: risky)
-	Subagent   bool
-	APIKeyID   string
+	Mode      string  // router mode
+	Pin       string  // force a model alias
+	BudgetUSD float64 // per-task budget override (0 = config)
+	NoVerify  bool
+	NoCompile bool
+	NoPlugins bool
+	MaxSteps  int
+	Foresight string // off, risky, all (default from config: risky)
+	Subagent  bool
+	APIKeyID  string
 }
 
 // Deps are the shared services an agent needs.
@@ -146,6 +146,7 @@ type Agent struct {
 	foresightMode   string
 	parent          *Agent
 	lastWindow      int
+	lastModel       string // cache affinity for the router
 }
 
 type sharedBudget struct {

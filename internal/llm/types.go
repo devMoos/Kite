@@ -75,12 +75,12 @@ type Usage struct {
 
 // rawUsage covers the different ways providers report cache hits.
 type rawUsage struct {
-	PromptTokens          int `json:"prompt_tokens"`
-	CompletionTokens      int `json:"completion_tokens"`
-	TotalTokens           int `json:"total_tokens"`
-	PromptCacheHitTokens  int `json:"prompt_cache_hit_tokens"` // DeepSeek
-	CachedTokensTop       int `json:"cached_tokens"`           // Kimi
-	PromptTokensDetails   *struct {
+	PromptTokens         int `json:"prompt_tokens"`
+	CompletionTokens     int `json:"completion_tokens"`
+	TotalTokens          int `json:"total_tokens"`
+	PromptCacheHitTokens int `json:"prompt_cache_hit_tokens"` // DeepSeek
+	CachedTokensTop      int `json:"cached_tokens"`           // Kimi
+	PromptTokensDetails  *struct {
 		CachedTokens int `json:"cached_tokens"`
 	} `json:"prompt_tokens_details"` // OpenAI style (Qwen, GLM, OpenRouter)
 }

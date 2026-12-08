@@ -1,0 +1,181 @@
+// Package client is the Go SDK for the Kite HTTP API (`kite serve`).
+//
+//	c := client.New("http://127.0.0.1:7878", os.Getenv("KITE_API_KEY"))
+//	s, _ := c.CreateSession(ctx, client.CreateSession{Workspace: "/path/to/repo", Task: "fix the failing test"})
+//	_ = c.Stream(ctx, s.ID, 0, func(e client.Event) bool {
+//	    fmt.Println(e.Type)
+//	    return e.Type != "done"
+//	})
+package client
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+)
+
+// Client talks to a Kite server.
+type Client struct {
+	BaseURL string
+	Key     string
+	HTTP    *http.Client
+}
+
+// New creates a client.
+func New(baseURL, key string) *Client {
+	return &Client{BaseURL: strings.TrimRight(baseURL, "/"), Key: key, HTTP: &http.Client{}}
+}
+
+// Session mirrors the server's session record.
+type Session struct {
+	ID         string    `json:"id"`
+	ParentID   string    `json:"parent_id,omitempty"`
+	Title      string    `json:"title"`
+	Workspace  string    `json:"workspace"`
+	Mode       string    `json:"mode"`
+	Permission string    `json:"permission"`
+	Status     string    `json:"status"`
+	State      string    `json:"state"`
+	CreatedAt  time.Time `json:"created_at"`
+	UpdatedAt  time.Time `json:"updated_at"`
+	CostUSD    float64   `json:"cost_usd"`
+}
+
+// CreateSession is the request body for POST /sessions.
+type CreateSession struct {
+	Workspace  string  `json:"workspace"`
+	Task       string  `json:"task,omitempty"`
+	Mode       string  `json:"mode,omitempty"`
+	Permission string  `json:"permission,omitempty"`
+	Model      string  `json:"model,omitempty"`
+	BudgetUSD  float64 `json:"budget_usd,omitempty"`
+	NoVerify   bool    `json:"no_verify,omitempty"`
+}
+
+// Event is a session event.
+type Event struct {
+	Seq  int64           `json:"seq"`
+	Type string          `json:"type"`
+	Time time.Time       `json:"time"`
+	Data json.RawMessage `json:"data"`
+}
+
+// Error is a non-2xx API answer.
+type Error struct {
+	Status  int
+	Message string
+}
+
+func (e *Error) Error() string { return fmt.Sprintf("kite API %d: %s", e.Status, e.Message) }
+
+func (c *Client) do(ctx context.Context, method, path string, body, out any) error {
+	var r io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			return err
+		}
+		r = bytes.NewReader(b)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.BaseURL+path, r)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.Key)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode/100 != 2 {
+		var e struct {
+			Error string `json:"error"`
+		}
+		_ = json.NewDecoder(resp.Body).Decode(&e)
+		return &Error{Status: resp.StatusCode, Message: e.Error}
+	}
+	if out == nil {
+		return nil
+	}
+	return json.NewDecoder(resp.Body).Decode(out)
+}
+
+// CreateSession starts a session (and runs Task if set).
+func (c *Client) CreateSession(ctx context.Context, req CreateSession) (*Session, error) {
+	var s Session
+	return &s, c.do(ctx, http.MethodPost, "/sessions", req, &s)
+}
+
+// Send posts a follow-up message to a session.
+func (c *Client) Send(ctx context.Context, sessionID, content string) error {
+	return c.do(ctx, http.MethodPost, "/sessions/"+sessionID+"/messages", map[string]string{"content": content}, nil)
+}
+
+// Sessions lists recent sessions.
+func (c *Client) Sessions(ctx context.Context) ([]Session, error) {
+	var out []Session
+	return out, c.do(ctx, http.MethodGet, "/sessions", nil, &out)
+}
+
+// Events returns stored events after seq.
+func (c *Client) Events(ctx context.Context, sessionID string, after int64) ([]Event, error) {
+	var out []Event
+	return out, c.do(ctx, http.MethodGet, fmt.Sprintf("/sessions/%s/events?format=json&after=%d", sessionID, after), nil, &out)
+}
+
+// Cost returns the cost breakdown of a session.
+func (c *Client) Cost(ctx context.Context, sessionID string) (map[string]any, error) {
+	var out map[string]any
+	return out, c.do(ctx, http.MethodGet, "/sessions/"+sessionID+"/cost", nil, &out)
+}
+
+// Cancel stops the running task.
+func (c *Client) Cancel(ctx context.Context, sessionID string) error {
+	return c.do(ctx, http.MethodPost, "/sessions/"+sessionID+"/cancel", nil, nil)
+}
+
+// Approve answers an approval request: "allow", "always" or "deny".
+func (c *Client) Approve(ctx context.Context, sessionID, approvalID, decision string) error {
+	return c.do(ctx, http.MethodPost, "/sessions/"+sessionID+"/approvals/"+approvalID, map[string]string{"decision": decision}, nil)
+}
+
+// Stream follows live events (Server-Sent Events) until fn returns false or ctx ends.
+func (c *Client) Stream(ctx context.Context, sessionID string, after int64, fn func(Event) bool) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("%s/sessions/%s/events?after=%d", c.BaseURL, sessionID, after), nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.Key)
+	req.Header.Set("Accept", "text/event-stream")
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return &Error{Status: resp.StatusCode, Message: "cannot stream events"}
+	}
+	sc := bufio.NewScanner(resp.Body)
+	sc.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
+	for sc.Scan() {
+		line := sc.Text()
+		if !strings.HasPrefix(line, "data: ") {
+			continue
+		}
+		var ev Event
+		if err := json.Unmarshal([]byte(line[6:]), &ev); err != nil {
+			continue
+		}
+		if !fn(ev) {
+			return nil
+		}
+	}
+	return sc.Err()
+}
