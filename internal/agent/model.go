@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -73,6 +74,13 @@ func (a *Agent) callModel(ctx context.Context, class router.Class) (*llm.Respons
 		if !m.NoTools {
 			req.Tools = defs
 		}
+		// Token prediction: do not send a prompt that is predicted not to fit
+		// when another candidate can take it.
+		predicted := a.predictPromptTokens(name, req)
+		if m.ContextWindow > 0 && predicted > m.ContextWindow-m.MaxOutput && i < len(dec.Candidates)-1 {
+			lastErr = fmt.Errorf("predicted prompt of %d tokens does not fit %s (window %d)", predicted, name, m.ContextWindow)
+			continue
+		}
 		if a.cfg.Agent.Temperature > 0 {
 			t := a.cfg.Agent.Temperature
 			req.Temperature = &t
@@ -107,6 +115,7 @@ func (a *Agent) callModel(ctx context.Context, class router.Class) (*llm.Respons
 					firstToken = time.Since(start)
 				}
 				a.router.Health().Observe(m.Provider, firstToken)
+				a.calibrateTokens(name, predicted, resp.Usage)
 				a.recordUsage(ctx, name, m, resp.Usage, time.Since(start))
 				a.mu.Lock()
 				a.lastWindow = m.ContextWindow
@@ -211,6 +220,66 @@ func (a *Agent) recordUsage(ctx context.Context, alias string, m config.Model, u
 		"cache_hit_rate": hit, "cost_usd": usd, "task_cost_usd": b.SpentTask, "latency_ms": latency.Milliseconds(),
 		"off_peak": offPeak, "estimated": u.Estimated,
 	})
+}
+
+// predictPromptTokens estimates the prompt size of a request for a model. The
+// rough character-based estimate is corrected by the ratio observed on that
+// model's earlier calls (tokenisers differ between providers).
+func (a *Agent) predictPromptTokens(alias string, req llm.Request) int {
+	est := llm.EstimateMessages(req.Messages)
+	if len(req.Tools) > 0 {
+		b, _ := json.Marshal(req.Tools)
+		est += llm.EstimateTokens(string(b))
+	}
+	a.mu.Lock()
+	ratio := a.tokenRatio[alias]
+	a.mu.Unlock()
+	if ratio <= 0 {
+		ratio = 1
+	}
+	return int(float64(est) * ratio)
+}
+
+// calibrateTokens updates a model's prediction ratio from a real usage report.
+func (a *Agent) calibrateTokens(alias string, predicted int, u llm.Usage) {
+	if predicted <= 0 || u.PromptTokens <= 0 || u.Estimated {
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.tokenRatio == nil {
+		a.tokenRatio = map[string]float64{}
+	}
+	old := a.tokenRatio[alias]
+	if old <= 0 {
+		old = 1
+	}
+	seen := float64(u.PromptTokens) / float64(predicted) * old
+	if seen < 0.25 {
+		seen = 0.25
+	} else if seen > 4 {
+		seen = 4
+	}
+	a.tokenRatio[alias] = 0.7*old + 0.3*seen
+}
+
+// prefetch warms the connection to the provider the main loop will use,
+// while the intent compiler and memory lookup are still running.
+func (a *Agent) prefetch(ctx context.Context, class router.Class) {
+	if a.opts.Subagent {
+		return
+	}
+	dec, err := a.router.Route(router.Input{Mode: a.opts.Mode, Class: class, Used: a.budgetUsed(), Pin: a.opts.Pin, Sticky: a.stickyModel()})
+	if err != nil || len(dec.Candidates) == 0 {
+		return
+	}
+	c, err := a.client(a.cfg.Models[dec.Primary()].Provider)
+	if err != nil {
+		return
+	}
+	if w, ok := c.(interface{ Warm(context.Context) }); ok {
+		go w.Warm(ctx)
+	}
 }
 
 // recordMerged reports a response shared with an identical in-flight request:

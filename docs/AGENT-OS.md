@@ -8,20 +8,22 @@ The upgrade document describes Kite as an *Agent OS*: a compiler, runtime and ve
 | 2 | Verified state machine | **Implemented** | `internal/agent/fsm.go` |
 | 3 | World-model planning (predict before acting) | **Implemented** (risky actions) | `internal/agent/foresight.go`, `exec.go` |
 | 4 | Persistent memory + self-improvement | **Implemented** | `internal/memory`, `internal/store/memory.go`, `verify.go` (`learn`) |
-| 5 | Dynamic scheduler | **Implemented** (3 workflows) | `internal/agent/scheduler.go` |
-| 6 | Formal verification (RefineAct / Prolog KB) | **Partial**: checkable postconditions, no theorem prover | `spec.go`, `verify.go` |
+| 5 | Dynamic scheduler | **Implemented** (4 workflows) | `internal/agent/scheduler.go` |
+| 6 | Formal verification: structural, semantic, runtime trajectory | **Implemented** for the controller, the spec and the run's trajectory (a Datalog engine); generated code is checked by execution, not proven | `fsm.go`, `spec.go`, `internal/logic`, `trajectory.go` |
 | 7 | Context engine (compaction, masking, prefix caching) | **Implemented** | `internal/agent/context.go` |
-| 8 | Cache-aware router | **Implemented** | `internal/router` |
-| 9 | Parallel subagents | **Implemented** (read-only research) | `scheduler.go`, `exec.go` |
+| 8 | Cache-aware router (prefix cache, request merging, off-peak) | **Implemented** | `internal/router`, `internal/agent/merge.go` |
+| 9 | Parallel subagents (isolated contexts, merge step, critical path) | **Implemented**: read-only researchers and writers in isolated workspace copies | `scheduler.go`, `parallel.go` |
 | 10 | Speculative decoding | **Delegated** to the inference server | — |
-| 11 | Verifier + eval loop | **Implemented** (verify/repair); no offline eval suite yet | `verify.go` |
-| 12 | Inference-aware orchestrator | **Implemented** | `router.Health`, `model.go` |
+| 11 | Verifier + eval loop | **Implemented** | `verify.go`, `eval.go` (`kite eval`) |
+| 12 | Inference-aware orchestrator (token prediction, prefetch, load balancing, p95) | **Implemented** | `router.Health`, `model.go` |
 | 13 | Local-first | **Implemented** | `--mode local`, Ollama/vLLM providers |
 
 ## Details
 
 **1. Intent compiler.** A fast model turns the task into a JSON `Spec`:
-- goal, deliverables, preconditions, postconditions, constraints, risky actions, acceptance criteria, parallel subtasks, and a critical flag.
+- goal, deliverables, preconditions, postconditions, constraints, invariants, risky actions, acceptance criteria, parallel subtasks, parallel edits, and a critical flag.
+
+Preconditions are checked before any edit (`precheck` event); a failing one is reported to the agent as "the premise may be wrong". Invariants (`no_write:<glob>`, `only_write:<glob>`, `no_command:<text>`, `no_network`) come from the compiler and from plain phrases in the task ("do not touch the tests"); they are enforced at run time, see item 6.
 
 Postconditions use a small, machine-checkable language: `command:`, `file_exists:`, `file_absent:`, `file_contains:`, `file_not_contains:` and `manual:`. The verifier executes them. Malformed conditions are dropped. If the model fails, a heuristic spec is built from the task and the project's verify commands. `Spec.Formal()` renders the spec as Prolog-style clauses so a person can read it.
 
@@ -45,9 +47,22 @@ This is *structural* verification of the controller. It does not prove the model
 - `kite feedback` adds a lesson by hand with a high score.
 - Project notes (`KITE.md`, `AGENTS.md`, `.kite/memory.md`) are read into the prompt.
 
-**5. Scheduler.** Picks `direct` for questions (no verification), `single` (one agent with verification) or `parallel`. `parallel` is chosen when the compiled spec has two or more independent subtasks: read-only subagents investigate first, then one agent implements. Mode `cheap` never fans out.
+**5. Scheduler.** Picks one of four workflows:
+- `direct` for questions (no verification);
+- `single`: one agent with verification;
+- `parallel`: the spec has two or more independent investigations, so read-only subagents research first and one agent implements;
+- `parallel_edit`: the spec has two or more independent edits with separate file sets, so writer subagents implement them at once (item 9).
 
-**6. Formal verification: what is missing.** The upgrade document mentions a Prolog knowledge base and RefineAct-style proofs. Kite does **not** run a logic engine or prove properties of the generated code. A prover over arbitrary repositories would need a domain model that does not exist for general coding tasks. Instead, Kite makes acceptance **executable**: postconditions and project commands are run, and their results gate the `done` state. A Datalog/Prolog checker for postconditions would fit behind the same `Condition` interface and is a reasonable next step.
+Mode `cheap` never fans out. `--off-peak` defers the whole run to the next discounted price window.
+
+**6. Formal verification.** Three layers, each a real check:
+- **Structural**: `ValidateGraph` proves properties of the controller graph (item 2).
+- **Semantic**: the spec is a set of executable predicates. Postconditions gate `done`; preconditions are checked before the first edit.
+- **Runtime trajectory**: `internal/logic` is a small Datalog engine (Horn rules, stratified negation, safety checks, built-ins such as `glob` and `lt`). Every event of a run becomes a fact (`call`, `decision`, `executed`, `path`, `transition`, `verify_ok`, ...). Invariants are rules that derive `violation(Rule, Subject)`. Kite's own rules say, for example: no tool ran without a policy decision; nothing ran that the gate did not allow; no write left the workspace outside `full` mode; no protected path was written without approval; the controller took only legal transitions; the run did not finish `done` with edits after the last passing verification, or after a verification that never passed. The spec's invariants are added as rules.
+
+The rules are evaluated in three places: **before every side-effecting action** (the action is added hypothetically; if a violation would follow, the action is denied with `by: invariant`, and no approval can override it), **in the verifier**, and **at the end of the run**. `kite check <session>` and `GET /sessions/{id}/trajectory` rebuild the facts from the stored event log and re-run the proof offline, so a third party can audit a run.
+
+What this is not: a proof that the code the model wrote is correct. That is checked by executing tests and postconditions. The proof covers the *behaviour of the agent*: what it was allowed to do and did.
 
 **7. Context engine.**
 - Old tool outputs beyond the six most recent are masked with a stable placeholder. Because the masking is deterministic, the same history yields byte-identical prompts, which keeps the provider's prefix cache valid.
@@ -56,11 +71,14 @@ This is *structural* verification of the controller. It does not prove the model
 **8. Cache-aware router.**
 - Every usage record stores cached tokens. The cache-hit rate is reported per call, per session and globally.
 - The router keeps a session on the model that served its previous call (*cache affinity*) unless that model is unhealthy, slow or not in the chosen tier.
-- Off-peak price windows are supported in the price table.
+- Off-peak price windows are supported in the price table. `kite run --off-peak` (API: `"off_peak": true`) waits for the nearest window among the configured models before starting (`deferred` event).
+- **Request merging**: identical requests in flight at the same time (same provider, model, messages, tools and parameters) are sent once; the other callers share the response, which is reported as `merged` usage and not billed again. This happens with parallel subagents and with repeated tasks in eval runs.
 
-What is not done: batching deferred work into off-peak windows.
+**9. Parallel subagents.** Two kinds, both with their own child session and context, no approval channel and a step cap:
+- **Researchers** (up to four): a read-only copy of the policy engine and read-only tools.
+- **Writers**: the compiler's `parallel_edits` give each edit a task, the file globs it owns and the edits it must wait for. Each writer works in **its own copy of the workspace** (VCS data and caches are skipped, dependency directories are linked) and carries an `only_write` invariant for its files, so the trajectory check refuses writes elsewhere. Edits run in dependency **waves**; the number of waves is the critical path. After each wave the **merge step** compares each copy with the snapshot it started from and applies the changed files to the real workspace one at a time **through the policy gate**: each merge is audited, checked against the run's invariants, tracked for diff and undo, and recorded in the trajectory. A file changed by two writers, or changed in the workspace meanwhile, is a **conflict**: it is not applied, and the lead agent gets both diffs to reconcile before verification.
 
-**9. Parallel subagents.** Up to four read-only subagents run at once. Each has its own child session and context, a read-only copy of the policy engine, no approvals and a 15-step cap. Read-only tool calls inside one step also run concurrently. Parallel *writers* are not implemented: concurrent edits to one workspace need merge semantics that are out of scope for the MVP.
+Read-only tool calls inside one step also run concurrently.
 
 **10. Speculative decoding.** This is a property of the inference engine. A draft model proposes tokens and the target model verifies them inside the server's forward pass. An API client like Kite cannot do it over an HTTP API. Kite's `local` tier points at vLLM, which supports speculative decoding through its own server flags, so users who run vLLM get it there. Kite does not claim it as its own feature.
 
@@ -69,11 +87,15 @@ What is not done: batching deferred work into off-peak windows.
 - project commands through the policy gate;
 - an LLM review of the diff against the spec.
 
-Failures feed a bounded repair loop. An offline eval harness (task suites, pass@k, cost per solved task) is not built yet. The event log and usage tables hold the data it would need.
+Failures feed a bounded repair loop. A failed verification is never waved through: if the model answers "done" again without changing anything, the checks run again and the run ends `failed` when the repair budget is spent.
+
+**Eval loop.** `kite eval suite.yaml` runs a suite of tasks. Each task gets a fresh copy of its starting workspace and is graded by the suite's own checks (file predicates and commands), which the agent never sees, so a pass does not depend on the agent's claim. The report gives pass rate, cost per solved task, time, and the number of "false done" runs (reported done and verified, failed by the grader). Reports are saved and compared with the previous run of the same suite. `evals/basic.yaml` is a small example.
 
 **12. Inference-aware orchestration.**
 - Per-provider circuit breaker: three consecutive failures open it for a minute.
-- Retries with backoff for retryable errors, and fallback down the tier's chain.
+- Retries with backoff for retryable errors, and fallback down the tier's chain. A provider that refuses the connection is not retried; the call fails over at once.
+- **Token prediction**: the prompt size is predicted before each call (a character estimate corrected per model by the ratio seen in real usage reports). A prompt predicted not to fit a model goes to the next candidate without a failed request.
+- **Prefetch**: the connection to the provider the main loop will use is opened while the intent compiler and memory lookup run.
 - p95 time-to-first-token per provider (last 50 samples). Providers over the limit (`agent.slow_ttft_ms`, default 20 s) move behind faster ones.
 - p95 latency is also reported in `kite cost` and the dashboard.
 
@@ -82,5 +104,5 @@ Failures feed a bounded repair loop. An offline eval harness (task suites, pass@
 ## Claims we avoid
 
 - **"Correct by construction."** Only the controller graph is verified. Generated code is verified by execution, which can miss things.
-- **"Formally verified agent."** See item 6.
+- **"Formally verified code."** The agent's behaviour is checked against rules (item 6); the code it writes is tested, not proven.
 - **Fixed prices or speedups.** Prices come from your config. Speed depends on providers and hardware.

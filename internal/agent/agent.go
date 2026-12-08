@@ -150,6 +150,7 @@ type Agent struct {
 	failures        int
 	verifiedVersion int
 	verifyFailed    bool
+	tokenRatio      map[string]float64 // per model: actual/estimated prompt tokens
 	lastVerify      string
 	usedMemories    []int64
 	denials         int
@@ -502,6 +503,7 @@ func (a *Agent) run(ctx context.Context, input string) (*Result, error) {
 
 	// 1. Intent compiler.
 	class := router.Classify(input)
+	a.prefetch(ctx, class)
 	a.spec = a.compileSpec(ctx, input, class)
 	if a.spec.Critical {
 		class.Critical = true

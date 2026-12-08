@@ -37,6 +37,27 @@ func NewClient(baseURL, apiKey string, headers map[string]string, timeout time.D
 	}
 }
 
+// Warm opens (and keeps alive) a connection to the provider by listing its
+// models, so the first real request skips DNS, TCP and TLS setup. Errors are
+// ignored: it is only an optimisation.
+func (c *Client) Warm(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+"/models", nil)
+	if err != nil {
+		return
+	}
+	if c.APIKey != "" {
+		req.Header.Set("Authorization", "Bearer "+c.APIKey)
+	}
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return
+	}
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
+	resp.Body.Close()
+}
+
 // Chat sends a streaming chat completion and assembles the full answer.
 // onDelta, if not nil, receives text as it arrives.
 func (c *Client) Chat(ctx context.Context, req Request, onDelta func(Delta)) (*Response, error) {

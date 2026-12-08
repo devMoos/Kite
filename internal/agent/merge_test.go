@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -138,5 +139,43 @@ func TestOffPeakRunIsDeferredAndCancellable(t *testing.T) {
 	fake.mu.Unlock()
 	if n != 0 {
 		t.Fatalf("model was called %d times before the window opened", n)
+	}
+}
+
+// Token prediction: a prompt predicted not to fit the first candidate goes to
+// the next one without a failed request, and the prediction is calibrated
+// from the provider's real usage numbers.
+func TestTokenPredictionSkipsModelThatCannotFit(t *testing.T) {
+	fake := &fakeProvider{script: func(n int, req llm.Request) (string, []llm.ToolCall) { return "ok " + req.Model, nil }, aux: func(string, llm.Request) string { return "{}" }}
+	srv := httptest.NewServer(fake)
+	defer srv.Close()
+	cfg := testConfig(srv.URL)
+	cfg.Models["tiny"] = config.Model{Provider: "fake", ID: "tiny-1", ContextWindow: 300, MaxOutput: 100, Price: config.Price{Input: 1, Output: 1}}
+	for tier := range cfg.Tiers {
+		cfg.Tiers[tier] = []string{"tiny", "fake"}
+	}
+	st, err := store.Open(filepath.Join(t.TempDir(), "kite.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	sink := &recordingSink{}
+	ctx := context.Background()
+	a, err := New(ctx, Deps{Config: cfg, Store: st, Sink: sink.add}, t.TempDir(), "read-only", Options{Mode: "auto", NoCompile: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := a.Run(ctx, "what is this project?")
+	if err != nil || res.Final != "ok fake-1" {
+		t.Fatalf("final %q err %v", res.Final, err)
+	}
+	if sink.types()["model_error"] != 0 {
+		t.Fatal("the oversized prompt was sent to the small model")
+	}
+	req := llm.Request{Messages: []llm.Message{{Role: "user", Content: strings.Repeat("x", 4000)}}}
+	before := a.predictPromptTokens("fake", req)
+	a.calibrateTokens("fake", before, llm.Usage{PromptTokens: before * 2})
+	if after := a.predictPromptTokens("fake", req); after <= before {
+		t.Fatalf("prediction not calibrated upward: %d → %d", before, after)
 	}
 }

@@ -118,9 +118,11 @@ No level lifts the command denylist: `sudo`, `rm -rf /`, `git push --force`, `mk
 
 ```
 kite                      interactive session in the current directory
-kite run "<task>"         run a task to completion (--mode --permission --model --budget --yes --json --foresight)
+kite run "<task>"         run a task to completion (--mode --permission --model --budget --yes --json --foresight --off-peak)
 kite resume [id]          continue a session (with full history and memory)
 kite sessions | show | diff | cost | audit
+kite check <session>      re-verify a run against its invariants, offline, from the event log
+kite eval <suite.yaml>    run a task suite: pass rate, cost per solved task, time
 kite auth set|list|remove <provider>
 kite models [--check]     models, prices, tiers, availability
 kite plugin add github    MCP plugins: add | list | catalog | remove | permissions | tools | enable | disable
