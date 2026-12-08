@@ -57,7 +57,16 @@ Limit: a shell command that reads the whole tree without naming the file (`grep 
 - On Unix the whole process group is killed on cancel. On Windows Kite runs `taskkill /T /F`.
 - The child environment is scrubbed. Variables that look like secrets (`*KEY*`, `*TOKEN*`, `*SECRET*`, `*PASSWORD*`, `AWS_*`, `KITE_*`, …) are removed, `KITE_AGENT=1` is set, and git prompts are disabled.
 - Every secret in the vault is redacted from tool output, events and the audit log before it reaches the model, the UI or disk.
-- **Optional OS isolation (Linux).** With `sandbox.isolation: bwrap`, commands run under bubblewrap. The root filesystem is read-only, the workspace is writable, and the network namespace is unshared unless network is allowed.
+- **OS isolation.** The gate decides *whether* a command runs. OS isolation decides *what a running command can reach*, whatever its text says. It is the layer that still holds when the gate misreads a command line. `sandbox.isolation` is `auto` by default:
+
+  | Platform | `auto` uses | What it enforces |
+  |---|---|---|
+  | Linux | bubblewrap, if installed and usable | filesystem read-only outside the workspace, `/tmp` and build caches; `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.kube`, `~/.docker`, `~/.config/gcloud`, `~/.netrc`, `~/.npmrc`, Kite's own data and similar are replaced by empty mounts; no network unless the policy allows it |
+  | macOS | `sandbox-exec` | writes only in the workspace, temp and build caches; the same credential places cannot be read; no network unless allowed |
+  | Windows | a job object | every process a command starts ends with it. Files are **not** restricted. `sandbox.isolation: strict` adds a low-integrity token so commands cannot write outside the workspace; it labels the workspace low-integrity once and is opt-in |
+
+  When `auto` finds nothing usable, commands run without OS isolation, the first task of the process says so in a `warning` event, and `kite doctor` reports it. `none` switches isolation off. A mode asked for by name (`bwrap`, `seatbelt`, `job`, `strict`) that cannot work is an error instead of a silent fallback. `sandbox.writable` adds directories commands may write. The git tools and `run_command` run under the same isolation as `run_shell`.
+- **`run_command`** runs one program with a list of arguments and no shell. Nothing is expanded, redirected or chained, so the gate judges exactly what runs. `run_shell` remains for when shell syntax is needed.
 
 ## Secrets at rest
 
@@ -82,7 +91,8 @@ Limit: a shell command that reads the whole tree without naming the file (`grep 
 
 ## Known limits
 
-- On Windows and macOS there is no OS-level sandbox yet. The policy gate is the boundary, and an allowed interpreter (`python script.py`) can do anything the script does. That is why interpreters are on the ask list.
+- Where OS isolation is not active (no bubblewrap on Linux, the default `job` mode on Windows, `sandbox.isolation: none`), the policy gate is the only boundary for files. An allowed interpreter (`python script.py`) can then do anything the script does, which is why interpreters are on the ask list.
+- The macOS and Windows isolation code is compiled and vetted in CI but was written without a machine of that kind to run it on. Treat it as new until you have seen `kite doctor` report it and a command fail to read `~/.ssh`.
 - The shell parser is conservative but it is not a full POSIX or PowerShell parser. Anything it cannot understand is escalated to ask, never allowed.
 - Prompt injection can still make the model *propose* harmful actions. Kite's job is to make sure those proposals are visible, gated and logged.
 

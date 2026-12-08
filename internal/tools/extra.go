@@ -252,20 +252,39 @@ func (findSymbol) Run(ctx context.Context, env *Env, raw json.RawMessage) (strin
 // ---------- git ----------
 
 func git(ctx context.Context, env *Env, args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-c", "core.quotepath=off", "--no-pager"}, args...)...)
-	cmd.Dir = env.WS.Root
-	cmd.Env = append(sandbox.ScrubEnv(os.Environ()), "GIT_TERMINAL_PROMPT=0", "GIT_EDITOR=true")
-	out, err := cmd.CombinedOutput()
-	s := strings.TrimSpace(string(out))
-	if err != nil {
-		if s == "" {
+	out, code, err := runGit(ctx, env, append([]string{"-c", "core.quotepath=off", "--no-pager"}, args...))
+	s := strings.TrimSpace(out)
+	if err != nil || code != 0 {
+		if s == "" && err != nil {
 			s = err.Error()
 		}
 		return s, fmt.Errorf("git %s failed", args[0])
 	}
 	return s, nil
+}
+
+// runGit runs git through the session's executor, so it gets the same OS
+// isolation, scrubbed environment and output limits as any other command. No
+// shell is involved: the arguments reach git as they are.
+func runGit(ctx context.Context, env *Env, args []string) (out string, exit int, err error) {
+	gitEnv := []string{"GIT_TERMINAL_PROMPT=0", "GIT_EDITOR=true"}
+	if env.Exec == nil {
+		cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(cctx, "git", args...)
+		cmd.Dir = env.WS.Root
+		cmd.Env = append(sandbox.ScrubEnv(os.Environ()), gitEnv...)
+		b, runErr := cmd.CombinedOutput()
+		if ee := (*exec.ExitError)(nil); errors.As(runErr, &ee) {
+			return string(b), ee.ExitCode(), nil
+		}
+		return string(b), 0, runErr
+	}
+	res, err := env.Exec.RunArgv(ctx, append([]string{"git"}, args...), 30*time.Second, gitEnv...)
+	if err != nil {
+		return "", 0, err
+	}
+	return res.Output, res.ExitCode, nil
 }
 
 var gitRev = regexp.MustCompile(`^[A-Za-z0-9_./@^~\-]{1,120}$`)

@@ -298,7 +298,7 @@ func build(ctx context.Context, deps Deps, sess *store.Session, ws *sandbox.Work
 		WS: ws,
 		Exec: &sandbox.Executor{Workspace: ws, Timeout: time.Duration(cfg.Policy.CommandTimeoutSec) * time.Second,
 			MaxOutput: cfg.Policy.MaxOutputBytes, Isolation: cfg.Sandbox.Isolation, Writable: cfg.Sandbox.Writable,
-			AllowNetwork: engine.NetworkEnabled(), Redactor: a.redact},
+			AllowNetwork: engine.NetworkEnabled(), Redactor: a.redact, Hidden: []string{deps.KiteDir}},
 		Changes:   tools.NewChangeTracker(ws),
 		Plan:      &tools.Plan{},
 		Memory:    a.mem,
@@ -464,6 +464,7 @@ func (a *Agent) Run(ctx context.Context, input string) (*Result, error) {
 	a.sess.Status = store.StatusRunning
 	a.warnIf(a.deps.Store.UpdateSession(ctx, a.sess), "save the session status")
 	a.emit("session", map[string]any{"id": a.sess.ID, "workspace": a.ws.Root, "mode": a.opts.Mode, "permission": a.engine.Mode(), "task": input, "invariants": a.opts.Invariants, "fsm": fsmVersion})
+	a.warnIsolation()
 	// give quick apps a moment so their tools are there for the first step
 	a.plugins.WaitReady(2 * time.Second)
 	// the compile state is the machine's initial state; record it as a transition too
@@ -826,4 +827,23 @@ func titleFrom(s string) string {
 func startOfDay(t time.Time) time.Time {
 	y, m, d := t.Date()
 	return time.Date(y, m, d, 0, 0, 0, 0, t.Location())
+}
+
+var isolationWarned sync.Once
+
+// warnIsolation says, once per process, that commands run without OS
+// isolation although the configuration asked for it (sandbox.isolation: auto
+// on a machine that has nothing to offer). The gate still decides what runs;
+// what is missing is the layer underneath it.
+func (a *Agent) warnIsolation() {
+	if a.opts.Subagent || a.env.Exec == nil {
+		return
+	}
+	plan, err := a.env.Exec.Plan()
+	if err != nil || !plan.Degraded {
+		return
+	}
+	isolationWarned.Do(func() {
+		a.emit("warning", map[string]any{"message": "commands run without OS isolation (" + plan.Detail + "). Run `kite doctor` for how to turn it on."})
+	})
 }

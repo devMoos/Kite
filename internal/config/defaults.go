@@ -132,7 +132,7 @@ func Default() *Config {
 			CommandTimeoutSec: 300,
 			MaxOutputBytes:    30000,
 		},
-		Sandbox: Sandbox{Isolation: "none"},
+		Sandbox: Sandbox{Isolation: "auto"},
 		Agent: Agent{
 			MaxSteps: 40, MaxRepairs: 2, AutoVerify: true, CompactAtFrac: 0.7, Temperature: 0.2, EscalateAfter: 2,
 		},

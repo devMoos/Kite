@@ -1077,11 +1077,13 @@ func cmdDoctor(ctx context.Context, app *App, args []string) error {
 	ok(true, "shell: "+shell)
 	_, gitErr := exec.LookPath("git")
 	ok(gitErr == nil, "git available")
-	if runtime.GOOS == "linux" {
-		_, bw := exec.LookPath("bwrap")
-		ok(bw == nil || app.Cfg.Sandbox.Isolation == "none", fmt.Sprintf("sandbox isolation: %s (bubblewrap installed: %v)", app.Cfg.Sandbox.Isolation, bw == nil))
+	if plan, err := sandbox.ResolveIsolation(app.Cfg.Sandbox.Isolation); err != nil {
+		ok(false, "OS isolation: "+err.Error())
+	} else if plan.Degraded {
+		hint := map[string]string{"linux": " Install bubblewrap (apt install bubblewrap) to isolate commands."}[runtime.GOOS]
+		ok(false, "OS isolation: none. "+plan.Detail+"."+hint+" The policy gate still decides what runs.")
 	} else {
-		ok(true, "sandbox isolation: workspace policy + command policy + scrubbed environment (OS isolation is Linux-only for now)")
+		ok(true, fmt.Sprintf("OS isolation: %s (%s)", plan.Mode, plan.Detail))
 	}
 	ok(true, fmt.Sprintf("permission: %s · network: %v · budget: %s/task, %s/day", app.Cfg.Policy.Permission, app.Cfg.Policy.Network,
 		cost.Format(app.Cfg.Budget.PerTaskUSD), cost.Format(app.Cfg.Budget.DailyUSD)))

@@ -170,7 +170,7 @@ func (r *Registry) Filter(keep func(Tool) bool) *Registry {
 // Builtins returns all built-in tools.
 func Builtins() []Tool {
 	base := []Tool{
-		readFile{}, listFiles{}, search{}, writeFile{}, editFile{}, runShell{},
+		readFile{}, listFiles{}, search{}, writeFile{}, editFile{}, runShell{}, runCommand{},
 		gitTool{name: "git_status", args: []string{"status", "--short", "--branch"}, desc: "Show git status of the workspace."},
 		gitTool{name: "git_diff", args: []string{"--no-pager", "diff", "--no-color"}, desc: "Show unstaged git changes in the workspace (optionally for one path).", hasPath: true},
 		fetchTool{}, updatePlan{}, remember{}, recall{}, spawnSubagents{}, verifyTool{},

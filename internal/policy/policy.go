@@ -42,7 +42,11 @@ type Action struct {
 	Kind    Kind     `json:"kind"`
 	Paths   []string `json:"paths,omitempty"` // absolute paths
 	Command string   `json:"command,omitempty"`
-	URL     string   `json:"url,omitempty"`
+	// Argv is set when the command runs without a shell (run_command): the
+	// words are exactly what the program receives. Command then holds the
+	// same words joined, for display and for the run's invariants.
+	Argv []string `json:"argv,omitempty"`
+	URL  string   `json:"url,omitempty"`
 	// Plugin fields (MCP tools).
 	Plugin         string `json:"plugin,omitempty"`
 	PluginTool     string `json:"plugin_tool,omitempty"`
@@ -139,6 +143,10 @@ func (e *Engine) grantKeys(a Action) []string {
 	case KindExec:
 		exact := []string{"exec=" + strings.TrimSpace(a.Command)}
 		info := ParseShell(a.Command)
+		noShell := len(a.Argv) > 0
+		if noShell {
+			info = argvInfo(a.Argv, a.Command)
+		}
 		if info.Complex || len(info.Segments) == 0 {
 			return exact
 		}
@@ -147,7 +155,7 @@ func (e *Engine) grantKeys(a Action) []string {
 			if len(seg.Words) == 0 {
 				continue
 			}
-			if variableWord(seg) != "" || e.outsidePath(seg) != "" || e.protectedArg(seg) != "" || findRuns(seg) != "" {
+			if (!noShell && variableWord(seg) != "") || e.outsidePath(seg) != "" || e.protectedArg(seg) != "" || findRuns(seg) != "" {
 				return exact
 			}
 			for _, rule := range e.cfg.NetworkCommands {
@@ -239,6 +247,9 @@ func (e *Engine) evaluate(a Action) Verdict {
 	case KindWrite:
 		return e.evalWrite(a)
 	case KindExec:
+		if len(a.Argv) > 0 {
+			return e.evalParsed(a.Command, argvInfo(a.Argv, a.Command), true)
+		}
 		return e.evalExec(a.Command)
 	case KindNetwork:
 		return e.evalNetwork(a)
@@ -297,10 +308,21 @@ func (e *Engine) evalExec(command string) Verdict {
 	if strings.TrimSpace(command) == "" {
 		return deny("empty command")
 	}
+	return e.evalParsed(command, ParseShell(command), false)
+}
+
+// argvInfo describes a command that runs without a shell: one segment, the
+// words as given, nothing to expand or redirect.
+func argvInfo(argv []string, display string) ShellInfo {
+	return ShellInfo{Segments: []Segment{{Words: argv, Raw: display}}}
+}
+
+// evalParsed judges a parsed command. noShell is true for run_command, where
+// no shell reads the words: a "$" in an argument is then just a character.
+func (e *Engine) evalParsed(command string, info ShellInfo, noShell bool) Verdict {
 	if e.mode == ReadOnly {
 		return deny("permission mode is read-only: commands cannot run")
 	}
-	info := ParseShell(command)
 	// Hard denies apply in every mode, including full.
 	for _, seg := range info.Segments {
 		for _, rule := range e.cfg.DenyCommands {
@@ -338,7 +360,7 @@ func (e *Engine) evalExec(command string) Verdict {
 				allAllowed = false
 			}
 		}
-		if w := variableWord(seg); w != "" {
+		if w := variableWord(seg); w != "" && !noShell {
 			return ask("cannot tell which path " + w + " names: it contains a variable")
 		}
 		if p := e.outsidePath(seg); p != "" {

@@ -128,3 +128,54 @@ func TestProtectedContentDoesNotLeakThroughTreeTools(t *testing.T) {
 		}
 	}
 }
+
+// run_command hands the words to the program as they are: no shell reads
+// them, so nothing is expanded and nothing is chained.
+func TestRunCommandUsesNoShell(t *testing.T) {
+	env, root := newEnv(t)
+	if runtime.GOOS == "windows" {
+		t.Skip("uses printf and sh")
+	}
+	out := runTool(t, env, "run_command", map[string]any{"program": "printf", "args": []string{"%s|", "$HOME", "a;b", "x > y.txt", "`id`"}})
+	if !strings.Contains(out, "$HOME|a;b|x > y.txt|`id`|") {
+		t.Fatalf("arguments were interpreted by a shell:\n%s", out)
+	}
+	if _, err := os.Stat(filepath.Join(root, "y.txt")); err == nil {
+		t.Fatal("a redirect inside an argument created a file")
+	}
+
+	eng, err := policy.New("workspace-write", config.Default().Policy, env.WS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decide := func(program string, args ...string) policy.Decision {
+		b, _ := json.Marshal(map[string]any{"program": program, "args": args})
+		for _, tool := range Builtins() {
+			if tool.Name() == "run_command" {
+				act, err := tool.Action(env, b)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return eng.Evaluate(act).Decision
+			}
+		}
+		t.Fatal("no run_command")
+		return ""
+	}
+	// a "$" is only a character here, so an allow-listed program still runs
+	if d := decide("grep", "-n", "$TODO", "main.go"); d != policy.Allow {
+		t.Errorf("grep with a literal $ in an argument: %s", d)
+	}
+	// the same rules as for the shell otherwise
+	for _, c := range [][]string{{"sh", "-c", "id"}, {"cat", "/etc/passwd"}, {"cat", ".env"}, {"curl", "https://example.com"}, {"make", "all"}, {"find", ".", "-delete"}} {
+		if d := decide(c[0], c[1:]...); d != policy.Ask {
+			t.Errorf("%v: %s, want ask", c, d)
+		}
+	}
+	if d := decide("sudo", "ls"); d != policy.Deny {
+		t.Errorf("sudo: %s, want deny", d)
+	}
+	if _, err := (runCommand{}).Action(env, json.RawMessage(`{"program":"go test ./..."}`)); err == nil {
+		t.Error("a whole command line was accepted as the program")
+	}
+}

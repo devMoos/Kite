@@ -1,7 +1,6 @@
 package sandbox
 
 import (
-	"os"
 	"os/exec"
 	"sync"
 	"time"
@@ -24,21 +23,19 @@ type Process struct {
 func (e *Executor) Start(command string) (*Process, error) {
 	shell, args := Shell()
 	argv := append(append([]string{shell}, args...), command)
-	if e.Isolation == "bwrap" {
-		wrapped, err := e.bwrapArgs(argv)
-		if err != nil {
-			return nil, err
-		}
-		argv = wrapped
+	cmd, started, err := e.build(argv)
+	if err != nil {
+		return nil, err
 	}
-	cmd := exec.Command(argv[0], argv[1:]...)
-	cmd.Dir = e.Workspace.Root
-	cmd.Env = append(ScrubEnv(os.Environ()), e.ExtraEnv...)
 	buf := &capBuffer{max: e.MaxOutput}
 	cmd.Stdout = buf
 	cmd.Stderr = buf
-	setProcessGroup(cmd)
 	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	if err := started(cmd); err != nil {
+		killTree(cmd)
+		_ = cmd.Wait()
 		return nil, err
 	}
 	p := &Process{Command: command, Started: time.Now(), cmd: cmd, buf: buf, done: make(chan struct{})}

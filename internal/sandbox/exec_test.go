@@ -2,6 +2,10 @@ package sandbox
 
 import (
 	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -61,6 +65,100 @@ func TestSecretAcrossTheOutputCutIsHidden(t *testing.T) {
 			if strings.Contains(out, secret[:n]) && n > 8 || strings.Contains(out, secret[len(secret)-n:]) && n > 8 {
 				t.Fatalf("offset %d: part of the secret survived the cut:\n%s", offset, out)
 			}
+		}
+	}
+}
+
+func TestIsolationPlan(t *testing.T) {
+	if p, err := ResolveIsolation("none"); err != nil || p.Mode != IsolationNone || p.Degraded {
+		t.Fatalf("none: %+v %v", p, err)
+	}
+	// auto never fails; when nothing is available it says so
+	p, err := ResolveIsolation("auto")
+	if err != nil {
+		t.Fatalf("auto: %v", err)
+	}
+	if p.Mode == IsolationNone && !p.Degraded {
+		t.Fatalf("auto fell back to none without saying so: %+v", p)
+	}
+	if p.Detail == "" {
+		t.Fatal("no explanation for a person")
+	}
+	if _, err := ResolveIsolation("chroot"); err == nil {
+		t.Fatal("an unknown mode was accepted")
+	}
+	// a mode of another platform asked for by name is an error, not a silent none
+	other := map[string]string{"linux": "seatbelt", "darwin": "bwrap", "windows": "bwrap"}[runtime.GOOS]
+	if other != "" {
+		if _, err := ResolveIsolation(other); err == nil {
+			t.Fatalf("%s accepted on %s", other, runtime.GOOS)
+		}
+	}
+}
+
+// The sandbox must leave build caches writable and credentials unreadable,
+// with the workspace mounted last so that it wins.
+func TestSandboxHidesCredentials(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	for _, d := range []string{".ssh", ".aws", ".cache", "go/pkg"} {
+		if err := os.MkdirAll(filepath.Join(home, filepath.FromSlash(d)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(home, ".netrc"), []byte("machine x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	kiteDir := filepath.Join(t.TempDir(), "kite-data")
+	_ = os.MkdirAll(kiteDir, 0o755)
+	ws, err := NewWorkspace(filepath.Join(home, "project"))
+	if err != nil {
+		_ = os.MkdirAll(filepath.Join(home, "project"), 0o755)
+		if ws, err = NewWorkspace(filepath.Join(home, "project")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e := &Executor{Workspace: ws, Hidden: []string{kiteDir}}
+	dirs, files := e.hidden()
+	has := func(list []string, p string) bool {
+		for _, x := range list {
+			if x == p {
+				return true
+			}
+		}
+		return false
+	}
+	if !has(dirs, filepath.Join(home, ".ssh")) || !has(dirs, filepath.Join(home, ".aws")) || !has(dirs, kiteDir) || !has(files, filepath.Join(home, ".netrc")) {
+		t.Fatalf("hidden: dirs=%v files=%v", dirs, files)
+	}
+	if w := e.writable(); !has(w, filepath.Join(home, ".cache")) || !has(w, filepath.Join(home, "go", "pkg")) {
+		t.Fatalf("writable caches: %v", w)
+	}
+	// a workspace inside a credential directory is not hidden from itself
+	inner, err := NewWorkspace(filepath.Join(home, ".ssh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d, _ := (&Executor{Workspace: inner}).hidden(); has(d, filepath.Join(home, ".ssh")) {
+		t.Fatal("the workspace itself would be hidden")
+	}
+
+	profile := e.seatbeltProfile()
+	for _, want := range []string{"(deny file-write*)", `(deny file-read* file-write* (subpath "` + filepath.Join(home, ".ssh"), "(deny network*)"} {
+		if !strings.Contains(profile, want) {
+			t.Errorf("seatbelt profile lacks %q:\n%s", want, profile)
+		}
+	}
+	if _, err := exec.LookPath("bwrap"); err == nil {
+		args, err := e.bwrapArgs([]string{"true"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		joined := strings.Join(args, " ")
+		ssh, wsBind := strings.Index(joined, "--tmpfs "+filepath.Join(home, ".ssh")), strings.Index(joined, "--bind "+ws.Root)
+		if ssh < 0 || wsBind < ssh || !strings.Contains(joined, "--unshare-net") {
+			t.Fatalf("bwrap arguments: %s", joined)
 		}
 	}
 }

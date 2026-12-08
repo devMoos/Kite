@@ -73,7 +73,7 @@ Kite is one Go binary (`cmd/kite`) with no cgo. It builds for Linux, Windows and
 | `router` | Task classifier, tiers, fallback chains, circuit breaker, latency tracking (p95 TTFT), cache affinity, budget downgrade |
 | `cost` | Token pricing with cached-input rates and off-peak windows; per-task and daily budgets |
 | `policy` | Shell tokenizer and the policy engine (see SECURITY.md) |
-| `sandbox` | Workspace jail with symlink resolution, command executor (timeouts, output caps, process-group kill, env scrubbing, optional bubblewrap) |
+| `sandbox` | Workspace jail with symlink resolution, command executor (timeouts, output caps, process-group kill, env scrubbing, OS isolation: bubblewrap, sandbox-exec or a Windows job object) |
 | `tools` | Built-in tools and the change tracker (diff and undo) |
 | `mcp` | MCP stdio client, plugin manifests, catalog, plugin tools (`mcp__<plugin>__<tool>`) |
 | `store` | SQLite schema: sessions, messages, events, usage, audit, checkpoints, memories, memory links, API keys |

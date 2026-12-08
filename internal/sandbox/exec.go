@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
@@ -21,12 +20,19 @@ type Executor struct {
 	Timeout time.Duration
 	// MaxOutput caps captured output (head and tail are kept).
 	MaxOutput int
-	// Isolation is "none" or "bwrap".
+	// Isolation is one of Isolations ("" means auto).
 	Isolation string
-	// Writable are extra directories writable under bwrap.
+	// Writable are extra directories commands may write under isolation.
 	Writable []string
-	// AllowNetwork controls network namespace isolation under bwrap.
+	// Hidden are extra files and directories commands must not read under
+	// isolation (Kite's own data directory when it is not ~/.kite).
+	Hidden []string
+	// AllowNetwork controls whether isolated commands have a network.
 	AllowNetwork bool
+
+	planOnce sync.Once
+	planned  IsolationPlan
+	planErr  error
 	// ExtraEnv is added to the environment of the next commands (KEY=value).
 	// The agent uses it to hand a vault secret to one command.
 	ExtraEnv []string
@@ -100,26 +106,47 @@ func (e *Executor) Run(ctx context.Context, command string, timeout time.Duratio
 	defer cancel()
 
 	shell, args := Shell()
-	argv := append(append([]string{shell}, args...), command)
-	if e.Isolation == "bwrap" {
-		wrapped, err := e.bwrapArgs(argv)
-		if err != nil {
-			return nil, err
-		}
-		argv = wrapped
+	return e.run(ctx, append(append([]string{shell}, args...), command), timeout, filepath.Base(shell))
+}
+
+// RunArgv executes a program with its arguments, without a shell: no
+// expansion, no redirection, no second command. It runs under the same
+// isolation, environment scrubbing and limits as Run.
+//
+// env is added to the command's environment for this call only (KEY=value).
+func (e *Executor) RunArgv(ctx context.Context, argv []string, timeout time.Duration, env ...string) (*Result, error) {
+	if len(argv) == 0 || argv[0] == "" {
+		return nil, errors.New("no program to run")
 	}
-	cmd := exec.Command(argv[0], argv[1:]...)
-	cmd.Dir = e.Workspace.Root
-	cmd.Env = append(ScrubEnv(os.Environ()), e.ExtraEnv...)
-	cmd.Stdin = nil
+	if timeout <= 0 {
+		timeout = e.Timeout
+	}
+	if timeout <= 0 {
+		timeout = 5 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	return e.run(ctx, argv, timeout, "", env...)
+}
+
+func (e *Executor) run(ctx context.Context, argv []string, timeout time.Duration, shellName string, env ...string) (*Result, error) {
+	cmd, started, err := e.build(argv)
+	if err != nil {
+		return nil, err
+	}
+	cmd.Env = append(cmd.Env, env...)
 	buf := &capBuffer{max: e.MaxOutput}
 	cmd.Stdout = buf
 	cmd.Stderr = buf
-	setProcessGroup(cmd)
 
 	start := time.Now()
 	if err := cmd.Start(); err != nil {
 		return nil, fmt.Errorf("start command: %w", err)
+	}
+	if err := started(cmd); err != nil {
+		killTree(cmd)
+		_ = cmd.Wait()
+		return nil, fmt.Errorf("isolate command: %w", err)
 	}
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
@@ -135,7 +162,7 @@ func (e *Executor) Run(ctx context.Context, command string, timeout time.Duratio
 			return nil, ctx.Err()
 		}
 	}
-	res := &Result{Output: buf.output(e.Redactor), Duration: time.Since(start), TimedOut: timedOut, Shell: filepath.Base(shell)}
+	res := &Result{Output: buf.output(e.Redactor), Duration: time.Since(start), TimedOut: timedOut, Shell: shellName}
 	if waitErr != nil {
 		var ee *exec.ExitError
 		if errors.As(waitErr, &ee) {
@@ -149,36 +176,6 @@ func (e *Executor) Run(ctx context.Context, command string, timeout time.Duratio
 		res.Output += fmt.Sprintf("\n[kite] command timed out after %s and was killed", timeout)
 	}
 	return res, nil
-}
-
-func (e *Executor) bwrapArgs(argv []string) ([]string, error) {
-	if runtime.GOOS != "linux" {
-		return nil, errors.New("sandbox.isolation=bwrap is only available on Linux")
-	}
-	bw, err := exec.LookPath("bwrap")
-	if err != nil {
-		return nil, errors.New("sandbox.isolation=bwrap but bubblewrap (bwrap) is not installed")
-	}
-	out := []string{bw,
-		"--ro-bind", "/", "/",
-		"--dev", "/dev",
-		"--proc", "/proc",
-		"--tmpfs", "/tmp",
-		"--bind", e.Workspace.Root, e.Workspace.Root,
-		"--die-with-parent",
-		"--new-session",
-		"--chdir", e.Workspace.Root,
-	}
-	for _, w := range e.Writable {
-		w = expandHome(w)
-		if err := os.MkdirAll(w, 0o755); err == nil {
-			out = append(out, "--bind", w, w)
-		}
-	}
-	if !e.AllowNetwork {
-		out = append(out, "--unshare-net")
-	}
-	return append(out, argv...), nil
 }
 
 // secretEnv matches environment variables that must not reach agent commands.

@@ -102,7 +102,9 @@ type Policy struct {
 
 // Sandbox configures optional OS-level isolation for shell commands.
 type Sandbox struct {
-	// Isolation: "none" or "bwrap" (Linux bubblewrap).
+	// Isolation: auto (default), none, bwrap (Linux), seatbelt (macOS),
+	// job or strict (Windows). auto uses what the platform offers and
+	// falls back to none with a warning.
 	Isolation string `yaml:"isolation"`
 	// Writable extra directories inside the sandbox (e.g. build caches). ~ is expanded.
 	Writable []string `yaml:"writable,omitempty"`
@@ -273,7 +275,7 @@ func (c *Config) fill() {
 		c.Server.MaxPermission = d.Server.MaxPermission
 	}
 	if c.Sandbox.Isolation == "" {
-		c.Sandbox.Isolation = "none"
+		c.Sandbox.Isolation = "auto"
 	}
 	for k, v := range d.Providers {
 		if _, ok := c.Providers[k]; !ok {
@@ -342,8 +344,8 @@ func (c *Config) Validate() error {
 			}
 		}
 	}
-	if c.Sandbox.Isolation != "none" && c.Sandbox.Isolation != "bwrap" {
-		problems = append(problems, fmt.Sprintf("sandbox.isolation %q must be none or bwrap", c.Sandbox.Isolation))
+	if !validIsolation[c.Sandbox.Isolation] {
+		problems = append(problems, fmt.Sprintf("sandbox.isolation %q must be auto, none, bwrap, seatbelt, job or strict", c.Sandbox.Isolation))
 	}
 	if len(problems) > 0 {
 		sort.Strings(problems)
@@ -379,3 +381,5 @@ func contains(list []string, s string) bool {
 	}
 	return false
 }
+
+var validIsolation = map[string]bool{"auto": true, "none": true, "bwrap": true, "seatbelt": true, "job": true, "strict": true}

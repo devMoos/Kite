@@ -11,10 +11,10 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -528,6 +528,85 @@ func (runShell) Run(ctx context.Context, env *Env, raw json.RawMessage) (string,
 	return env.cut(fmt.Sprintf("exit code %d (%.1fs)\n%s", res.ExitCode, res.Duration.Seconds(), out)), exitErr(res.ExitCode)
 }
 
+// ---------- run_command ----------
+
+// runCommand runs one program with its arguments and no shell. Nothing in the
+// arguments is expanded, redirected or chained, so what the gate reads is
+// exactly what runs.
+type runCommand struct{}
+
+func (runCommand) Name() string { return "run_command" }
+func (runCommand) Def() llm.ToolDef {
+	return def("run_command", "Run one program with a list of arguments, without a shell: no pipes, redirects, variables or &&. Prefer it to run_shell for a single command (go test ./..., pytest -q, git status): what is checked is exactly what runs, so it asks for approval less often. Use run_shell only when you need shell syntax.", `{
+ "type":"object","properties":{
+  "program":{"type":"string","description":"The program to run, e.g. go, pytest, npm"},
+  "args":{"type":"array","items":{"type":"string"},"description":"Arguments, one per item, written plainly (no shell quoting)"},
+  "timeout_sec":{"type":"integer","description":"Optional timeout in seconds"}},
+ "required":["program"]}`)
+}
+
+type commandArgs struct {
+	Program    string   `json:"program"`
+	Args       []string `json:"args"`
+	TimeoutSec int      `json:"timeout_sec"`
+}
+
+func (c commandArgs) argv() ([]string, error) {
+	if strings.TrimSpace(c.Program) == "" || strings.ContainsAny(c.Program, " \t\n") {
+		return nil, errors.New("program must be one word: put the arguments in args")
+	}
+	return append([]string{c.Program}, c.Args...), nil
+}
+
+// displayArgv joins words for a person to read, quoting those with spaces.
+func displayArgv(argv []string) string {
+	parts := make([]string, len(argv))
+	for i, w := range argv {
+		if w == "" || strings.ContainsAny(w, " \t\n\"'") {
+			w = strconv.Quote(w)
+		}
+		parts[i] = w
+	}
+	return strings.Join(parts, " ")
+}
+
+func (runCommand) Action(env *Env, raw json.RawMessage) (policy.Action, error) {
+	var a commandArgs
+	if err := parse(raw, &a); err != nil {
+		return policy.Action{}, err
+	}
+	argv, err := a.argv()
+	if err != nil {
+		return policy.Action{}, err
+	}
+	shown := displayArgv(argv)
+	return policy.Action{Tool: "run_command", Kind: policy.KindExec, Command: shown, Argv: argv, Summary: "$ " + shown}, nil
+}
+
+func (runCommand) Run(ctx context.Context, env *Env, raw json.RawMessage) (string, error) {
+	var a commandArgs
+	if err := parse(raw, &a); err != nil {
+		return "", err
+	}
+	argv, err := a.argv()
+	if err != nil {
+		return "", err
+	}
+	// a command may change any file: verification done before it is stale
+	env.Changes.mu.Lock()
+	env.Changes.Version++
+	env.Changes.mu.Unlock()
+	res, err := env.Exec.RunArgv(ctx, argv, time.Duration(a.TimeoutSec)*time.Second)
+	if err != nil {
+		return "", err
+	}
+	out := strings.TrimRight(res.Output, "\n")
+	if out == "" {
+		out = "(no output)"
+	}
+	return env.cut(fmt.Sprintf("exit code %d (%.1fs)\n%s", res.ExitCode, res.Duration.Seconds(), out)), exitErr(res.ExitCode)
+}
+
 // ExitError marks a command that ran but failed; its output is still useful.
 type ExitError struct{ Code int }
 
@@ -589,15 +668,14 @@ func (g gitTool) Run(ctx context.Context, env *Env, raw json.RawMessage) (string
 		args = append(args, "--", abs)
 		keep = filepath.ToSlash(env.WS.Rel(abs))
 	}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", args...)
-	cmd.Dir = env.WS.Root
-	out, err := cmd.CombinedOutput()
-	if err != nil && len(out) == 0 {
+	out, code, err := runGit(ctx, env, args)
+	if err != nil {
 		return "", fmt.Errorf("git failed: %w", err)
 	}
-	s := strings.TrimSpace(hideProtectedDiffs(env, string(out), keep))
+	if code != 0 && strings.TrimSpace(out) == "" {
+		return "", fmt.Errorf("git failed with exit code %d", code)
+	}
+	s := strings.TrimSpace(hideProtectedDiffs(env, out, keep))
 	if s == "" {
 		s = "(no changes)"
 	}

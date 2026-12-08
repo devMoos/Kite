@@ -122,7 +122,7 @@ Tokens live in an encrypted vault in `~/.kite` (optionally behind a passphrase).
 
 ## Tools
 
-42 built-in tools, each behind the policy gate. The full list with permission kinds is in [docs/TOOLS.md](docs/TOOLS.md).
+43 built-in tools, each behind the policy gate. The full list with permission kinds is in [docs/TOOLS.md](docs/TOOLS.md).
 
 - **Files:** read, write, `edit_file`, `multi_edit`, `apply_patch` (all files or none), `move_path`, `delete_path`, `glob`, `search`, `read_many`, `outline`, `json_query`.
 - **Codebase:** `repo_map`, `find_symbol`, `sqlite_query`.
@@ -194,7 +194,7 @@ A TypeScript SDK (no dependencies, Node 18+ and browsers) is in [`sdk/typescript
 ## Status
 
 Kite is an early MVP (`0.1.0-dev`). Known limits:
-- OS-level isolation is optional and Linux-only (bubblewrap). On Windows and macOS the policy gate is the boundary.
+- OS-level isolation is on by default where the platform offers it: bubblewrap on Linux, `sandbox-exec` on macOS, a job object on Windows (file restriction there is opt-in, `sandbox.isolation: strict`). `kite doctor` shows what is active. The macOS and Windows paths have not been run on real machines yet.
 - There is no team/Postgres mode yet: one user, SQLite.
 - Model prices in the default config must be verified against the providers.
 
