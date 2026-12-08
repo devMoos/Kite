@@ -61,6 +61,7 @@ func Main(ctx context.Context, args []string) int {
 
 	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
 		// `kite` or `kite --mode smart`: interactive session in the current directory
+		promptUnlock(app)
 		err = cmdInteractive(ctx, app, args)
 	} else {
 		var c *command
@@ -72,6 +73,9 @@ func Main(ctx context.Context, args []string) int {
 		if c == nil {
 			fmt.Fprintf(os.Stderr, "kite: unknown command %q (see `kite help`)\n", args[0])
 			return 2
+		}
+		if c.name != "secrets" && c.name != "help" && c.name != "version" {
+			promptUnlock(app)
 		}
 		err = c.run(ctx, app, args[1:])
 	}

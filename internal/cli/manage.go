@@ -41,7 +41,7 @@ func init() {
 	register(command{name: "cost", summary: "cost dashboard: per session, model, provider, day", usage: "cost [--session id] [--days N]", run: cmdCost})
 	register(command{name: "audit", summary: "permission log (every policy decision)", usage: "audit [--session id] [--limit N]", run: cmdAudit})
 	register(command{name: "auth", summary: "manage model provider API keys (stored encrypted, locally)", usage: "auth set <provider> | auth list | auth remove <provider>", run: cmdAuth})
-	register(command{name: "secrets", summary: "manage plugin secrets in the local vault", usage: "secrets set <name> | secrets list | secrets remove <name>", run: cmdSecrets})
+	register(command{name: "secrets", summary: "manage plugin secrets in the local vault", usage: "secrets set <name> | list | remove <name> | lock | unlock | passwd | export --out <file> | import <file> [--overwrite]", run: cmdSecrets})
 	register(command{name: "models", summary: "list models, prices, tiers and availability", usage: "models [--check]", run: cmdModels})
 	register(command{name: "config", summary: "show or change configuration", usage: "config [path | show | set <key> <value>]", run: cmdConfig})
 	register(command{name: "plugin", summary: "manage MCP plugins", usage: "plugin add <name> | add <name> --command <cmd> [--args a,b] [--permissions network,secrets:x] | list | catalog | remove <name> | permissions <name> | tools <name> | enable <name> | disable <name>", run: cmdPlugin})
@@ -375,7 +375,110 @@ func cmdSecrets(ctx context.Context, app *App, args []string) error {
 		args = []string{"list"}
 	}
 	switch args[0] {
+	case "lock":
+		if app.Vault.Locked() {
+			return errors.New("the vault already has a passphrase; change it with `kite secrets passwd`")
+		}
+		next, err := newPassphrase()
+		if err != nil {
+			return err
+		}
+		if err := app.Vault.SetPassphrase("", next); err != nil {
+			return err
+		}
+		fmt.Println("vault locked: Kite now asks for the passphrase when it starts (or reads KITE_PASSPHRASE)")
+		return nil
+	case "unlock":
+		if !app.Vault.Locked() {
+			fmt.Println("the vault has no passphrase")
+			return nil
+		}
+		old, err := readSecret("passphrase: ")
+		if err != nil {
+			return err
+		}
+		if err := app.Vault.SetPassphrase(old, ""); err != nil {
+			return err
+		}
+		fmt.Println("passphrase removed: the vault key is a plain file again (still only readable by you)")
+		return nil
+	case "passwd":
+		old := ""
+		if app.Vault.Locked() {
+			var err error
+			if old, err = readSecret("current passphrase: "); err != nil {
+				return err
+			}
+		}
+		next, err := newPassphrase()
+		if err != nil {
+			return err
+		}
+		if err := app.Vault.SetPassphrase(old, next); err != nil {
+			return err
+		}
+		fmt.Println("passphrase set")
+		return nil
+	case "export":
+		fs := flag.NewFlagSet("secrets export", flag.ContinueOnError)
+		out := fs.String("out", "kite-secrets.kitevault", "file to write")
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		if !unlockOrFail(app) {
+			return vault.ErrLocked
+		}
+		pass, err := newPassphrase()
+		if err != nil {
+			return err
+		}
+		data, err := app.Vault.Export(pass)
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(*out, data, 0o600); err != nil {
+			return err
+		}
+		fmt.Printf("wrote %s (encrypted with the passphrase you entered)\n", *out)
+		return nil
+	case "import":
+		fs := flag.NewFlagSet("secrets import", flag.ContinueOnError)
+		overwrite := fs.Bool("overwrite", false, "replace secrets that already exist")
+		var file string
+		rest := args[1:]
+		if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
+			file, rest = rest[0], rest[1:]
+		}
+		if err := fs.Parse(rest); err != nil {
+			return err
+		}
+		if file == "" && fs.NArg() > 0 {
+			file = fs.Arg(0)
+		}
+		if file == "" {
+			return errors.New("usage: kite secrets import <file> [--overwrite]")
+		}
+		data, err := os.ReadFile(file)
+		if err != nil {
+			return err
+		}
+		if !unlockOrFail(app) {
+			return vault.ErrLocked
+		}
+		pass, err := readSecret("passphrase of the export: ")
+		if err != nil {
+			return err
+		}
+		n, err := app.Vault.Import(data, pass, *overwrite)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("imported %d secrets\n", n)
+		return nil
 	case "list":
+		if !unlockOrFail(app) {
+			return vault.ErrLocked
+		}
 		names, err := app.Vault.Names()
 		if err != nil {
 			return err
@@ -383,13 +486,24 @@ func cmdSecrets(ctx context.Context, app *App, args []string) error {
 		if len(names) == 0 {
 			fmt.Println("vault is empty")
 		}
+		usage, _ := app.Store.SecretUsageByName(ctx)
 		for _, n := range names {
-			fmt.Println(n)
+			if u, ok := usage[n]; ok {
+				fmt.Printf("%-28s used %d×, last %s for %s\n", n, u.Uses, u.Last.At.Format("2006-01-02 15:04"), u.Last.Target)
+			} else {
+				fmt.Println(n)
+			}
+		}
+		if app.Vault.Locked() {
+			fmt.Println("(protected by a passphrase)")
 		}
 		return nil
 	case "set":
 		if len(args) < 2 {
 			return errors.New("usage: kite secrets set <name>")
+		}
+		if !unlockOrFail(app) {
+			return vault.ErrLocked
 		}
 		v, err := readSecret(fmt.Sprintf("value for %s: ", args[1]))
 		if err != nil {
@@ -404,6 +518,9 @@ func cmdSecrets(ctx context.Context, app *App, args []string) error {
 		if len(args) < 2 {
 			return errors.New("usage: kite secrets remove <name>")
 		}
+		if !unlockOrFail(app) {
+			return vault.ErrLocked
+		}
 		ok, err := app.Vault.Delete(args[1])
 		if err != nil {
 			return err
@@ -415,6 +532,54 @@ func cmdSecrets(ctx context.Context, app *App, args []string) error {
 		return nil
 	}
 	return fmt.Errorf("unknown secrets subcommand %q", args[0])
+}
+
+// promptUnlock asks for the vault passphrase when the vault is locked and
+// someone is at the terminal. Without a terminal the vault stays locked and
+// whatever needs a secret says so.
+func promptUnlock(app *App) {
+	if app.Vault == nil || app.Vault.Unlocked() || !isTerminal(os.Stdin) {
+		return
+	}
+	for i := 0; i < 3; i++ {
+		pass, err := readSecret("vault passphrase: ")
+		if err != nil {
+			return
+		}
+		if err := app.Vault.Unlock(pass); err == nil {
+			return
+		}
+		fmt.Fprintln(os.Stderr, "wrong passphrase")
+	}
+}
+
+func unlockOrFail(app *App) bool {
+	if app.Vault.Unlocked() {
+		return true
+	}
+	if isTerminal(os.Stdin) {
+		promptUnlock(app)
+	} else if line, err := bufio.NewReader(os.Stdin).ReadString('\n'); err == nil || line != "" {
+		_ = app.Vault.Unlock(strings.TrimSpace(line))
+	}
+	return app.Vault.Unlocked()
+}
+
+func newPassphrase() (string, error) {
+	a, err := readSecret("new passphrase (8+ characters): ")
+	if err != nil {
+		return "", err
+	}
+	if isTerminal(os.Stdin) {
+		b, err := readSecret("again: ")
+		if err != nil {
+			return "", err
+		}
+		if a != b {
+			return "", errors.New("the two entries differ")
+		}
+	}
+	return a, nil
 }
 
 func readSecret(prompt string) (string, error) {

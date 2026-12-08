@@ -48,6 +48,9 @@ type Action struct {
 	PluginNetwork  bool   `json:"plugin_network,omitempty"`
 	PluginReadOnly bool   `json:"plugin_read_only,omitempty"`
 	Summary        string `json:"summary"`
+	// Flag is a concern raised before the gate (e.g. a credential-shaped
+	// string in a file write); a flagged action is asked about, not just allowed.
+	Flag string `json:"flag,omitempty"`
 }
 
 // Decision is the gate's answer.

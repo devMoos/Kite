@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -354,6 +355,9 @@ type TerminalApprover struct {
 // Approve implements agent.Approver.
 func (t *TerminalApprover) Approve(ctx context.Context, req agent.ApprovalRequest) (agent.Approval, error) {
 	if t.AutoApprove {
+		if req.Question != "" {
+			return agent.ApproveDeny, nil // nobody to ask: the agent decides itself
+		}
 		return agent.ApproveOnce, nil
 	}
 	t.mu.Lock()
@@ -364,6 +368,9 @@ func (t *TerminalApprover) Approve(ctx context.Context, req agent.ApprovalReques
 		t.Renderer.mu.Unlock()
 	}
 	c := colors
+	if req.Question != "" {
+		return t.ask(ctx, req)
+	}
 	fmt.Fprintf(os.Stderr, "\n%s%s⚠ approval needed%s %s\n", c.bold, c.yellow, c.reset, req.Action.Summary)
 	fmt.Fprintf(os.Stderr, "  %sreason: %s%s\n", c.dim, req.Reason, c.reset)
 	if p := req.Prediction; p != nil && p.Outcome != "" {
@@ -397,6 +404,44 @@ func (t *TerminalApprover) Approve(ctx context.Context, req agent.ApprovalReques
 				return
 			}
 		}
+	}()
+	select {
+	case ans := <-ch:
+		return ans.a, ans.err
+	case <-ctx.Done():
+		return agent.ApproveDeny, ctx.Err()
+	}
+}
+
+// ask prints a question from the agent and reads the answer: a number picks
+// an option, anything else is taken as the answer itself.
+func (t *TerminalApprover) ask(ctx context.Context, req agent.ApprovalRequest) (agent.Approval, error) {
+	c := colors
+	fmt.Fprintf(os.Stderr, "\n%s%s? %s%s\n", c.bold, c.yellow, req.Question, c.reset)
+	for i, o := range req.Options {
+		fmt.Fprintf(os.Stderr, "  %d. %s\n", i+1, o)
+	}
+	type answer struct {
+		a   agent.Approval
+		err error
+	}
+	ch := make(chan answer, 1)
+	go func() {
+		fmt.Fprint(os.Stderr, "  answer (empty to skip): ")
+		line, err := t.In.ReadString('\n')
+		line = strings.TrimSpace(line)
+		if err != nil && line == "" {
+			ch <- answer{agent.ApproveDeny, err}
+			return
+		}
+		if n, convErr := strconv.Atoi(line); convErr == nil && n >= 1 && n <= len(req.Options) {
+			line = req.Options[n-1]
+		}
+		if line == "" {
+			ch <- answer{a: agent.ApproveDeny}
+			return
+		}
+		ch <- answer{a: agent.Answer(line)}
 	}()
 	select {
 	case ans := <-ch:

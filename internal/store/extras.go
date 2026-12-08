@@ -27,6 +27,15 @@ CREATE TABLE IF NOT EXISTS workspace_guards (
   created_at INTEGER NOT NULL,
   PRIMARY KEY (workspace, invariant)
 );
+CREATE TABLE IF NOT EXISTS secret_uses (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  session_id TEXT NOT NULL DEFAULT '',
+  tool TEXT NOT NULL DEFAULT '',
+  target TEXT NOT NULL DEFAULT '',
+  ts INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS secret_uses_name ON secret_uses(name, ts);
 `
 
 // Notification is something the user should know about: an approval that is
@@ -358,4 +367,51 @@ func (s *Store) Forecast(ctx context.Context, workspace, mode string) (*Forecast
 			Seconds: p(secs, .5), SecondsHigh: p(secs, .9), DoneRate: float64(done) / float64(len(costs))}, nil
 	}
 	return &Forecast{Basis: "none"}, nil
+}
+
+// SecretUse is one use of a vault secret by a run. Only the name is stored,
+// never the value.
+type SecretUse struct {
+	Name      string    `json:"name"`
+	SessionID string    `json:"session_id,omitempty"`
+	Tool      string    `json:"tool"`
+	Target    string    `json:"target"`
+	At        time.Time `json:"at"`
+}
+
+// RecordSecretUse notes that a run used the secret name for target.
+func (s *Store) RecordSecretUse(ctx context.Context, name, sessionID, tool, target string) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO secret_uses(name,session_id,tool,target,ts) VALUES(?,?,?,?,?)`,
+		name, sessionID, tool, target, time.Now().UnixMilli())
+	return err
+}
+
+// SecretUsage is the summary of a secret's uses.
+type SecretUsage struct {
+	Uses int       `json:"uses"`
+	Last SecretUse `json:"last"`
+}
+
+// SecretUsageByName returns, for every secret that was ever used, how often
+// and the most recent use.
+func (s *Store) SecretUsageByName(ctx context.Context) (map[string]SecretUsage, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT name, session_id, tool, target, ts FROM secret_uses ORDER BY ts`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]SecretUsage{}
+	for rows.Next() {
+		var u SecretUse
+		var ts int64
+		if err := rows.Scan(&u.Name, &u.SessionID, &u.Tool, &u.Target, &ts); err != nil {
+			return nil, err
+		}
+		u.At = time.UnixMilli(ts)
+		x := out[u.Name]
+		x.Uses++
+		x.Last = u
+		out[u.Name] = x
+	}
+	return out, rows.Err()
 }

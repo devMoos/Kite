@@ -27,6 +27,9 @@ type Executor struct {
 	Writable []string
 	// AllowNetwork controls network namespace isolation under bwrap.
 	AllowNetwork bool
+	// ExtraEnv is added to the environment of the next commands (KEY=value).
+	// The agent uses it to hand a vault secret to one command.
+	ExtraEnv []string
 }
 
 // Result of a command.
@@ -77,7 +80,7 @@ func (e *Executor) Run(ctx context.Context, command string, timeout time.Duratio
 	}
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Dir = e.Workspace.Root
-	cmd.Env = ScrubEnv(os.Environ())
+	cmd.Env = append(ScrubEnv(os.Environ()), e.ExtraEnv...)
 	cmd.Stdin = nil
 	buf := &capBuffer{max: e.MaxOutput}
 	cmd.Stdout = buf

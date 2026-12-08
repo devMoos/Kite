@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -35,6 +36,8 @@ type Env struct {
 	MaxOutput int
 	// Spawn runs independent read-only subagents in parallel and returns their reports.
 	Spawn func(ctx context.Context, tasks []string) ([]string, error)
+	// Ask puts a question to the user and waits for the answer (nil when nobody can answer).
+	Ask func(ctx context.Context, question string, options []string) (string, error)
 	// Verify runs the project's verification commands.
 	Verify func(ctx context.Context) (string, bool, error)
 }
@@ -110,12 +113,13 @@ func (r *Registry) Filter(keep func(Tool) bool) *Registry {
 
 // Builtins returns all built-in tools.
 func Builtins() []Tool {
-	return []Tool{
+	base := []Tool{
 		readFile{}, listFiles{}, search{}, writeFile{}, editFile{}, runShell{},
 		gitTool{name: "git_status", args: []string{"status", "--short", "--branch"}, desc: "Show git status of the workspace."},
 		gitTool{name: "git_diff", args: []string{"--no-pager", "diff", "--no-color"}, desc: "Show unstaged git changes in the workspace (optionally for one path).", hasPath: true},
 		fetchTool{}, updatePlan{}, remember{}, recall{}, spawnSubagents{}, verifyTool{},
 	}
+	return append(base, More()...)
 }
 
 func def(name, desc, schema string) llm.ToolDef {
@@ -228,6 +232,9 @@ func (c *ChangeTracker) Undo() error {
 				return err
 			}
 			continue
+		}
+		if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
+			return err
 		}
 		if err := os.WriteFile(abs, []byte(*c.orig[abs]), 0o644); err != nil {
 			return err

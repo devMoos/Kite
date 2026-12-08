@@ -7,13 +7,16 @@
 package vault
 
 import (
+	"bytes"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -31,8 +34,9 @@ var nameRE = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$`)
 
 // Vault is an encrypted key-value store for secrets.
 type Vault struct {
-	dir string
-	mu  sync.Mutex
+	dir    string
+	mu     sync.Mutex
+	opened []byte // master key of a passphrase-locked vault, once unlocked
 }
 
 // Open returns the vault in dir.
@@ -102,6 +106,33 @@ func (v *Vault) Names() ([]string, error) {
 	return out, nil
 }
 
+// All returns every secret by name. Callers must not log or persist the values.
+func (v *Vault) All() (map[string]string, error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.load()
+}
+
+// Add makes the redactor hide one more value, in its plain and encoded forms.
+func (r *Redactor) Add(value string) {
+	if r == nil || len(value) < 6 {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, f := range forms(value) {
+		dup := false
+		for _, v := range r.values {
+			dup = dup || v == f
+		}
+		if !dup {
+			r.values = append(r.values, f)
+		}
+	}
+	// longest first so overlapping secrets are fully replaced
+	sort.Slice(r.values, func(i, j int) bool { return len(r.values[i]) > len(r.values[j]) })
+}
+
 // Values returns all secret values, used to redact tool output.
 func (v *Vault) Values() []string {
 	v.mu.Lock()
@@ -122,6 +153,25 @@ func (v *Vault) Values() []string {
 func (v *Vault) masterKey(create bool) ([]byte, error) {
 	path := filepath.Join(v.dir, keyFile)
 	data, err := os.ReadFile(path)
+	if err == nil && bytes.HasPrefix(data, []byte(lockMagic)) {
+		if v.opened != nil {
+			return v.opened, nil
+		}
+		pass := os.Getenv("KITE_PASSPHRASE")
+		if pass == "" {
+			return nil, ErrLocked
+		}
+		wrapped, err := openWith(pass, lockMagic, data)
+		if err != nil {
+			return nil, err
+		}
+		key, err := unprotect(wrapped)
+		if err != nil {
+			return nil, err
+		}
+		v.opened = key
+		return key, nil
+	}
 	if err == nil {
 		key, err := unprotect(data)
 		if err != nil {
@@ -235,19 +285,36 @@ func writeAtomic(path string, data []byte) error {
 }
 
 // Redactor replaces known secret values in text.
-type Redactor struct{ values []string }
+type Redactor struct {
+	mu     sync.RWMutex
+	values []string
+}
 
 // NewRedactor builds a redactor from secret values (short values are ignored).
 func NewRedactor(values ...string) *Redactor {
 	r := &Redactor{}
 	for _, v := range values {
-		if len(v) >= 6 {
-			r.values = append(r.values, v)
+		r.Add(v)
+	}
+	return r
+}
+
+// forms returns a value together with the encodings it commonly comes back
+// in: inside JSON, in a URL, and base64.
+func forms(v string) []string {
+	out := []string{v}
+	add := func(s string) {
+		if s != v && len(s) >= 6 {
+			out = append(out, s)
 		}
 	}
-	// longest first so overlapping secrets are fully replaced
-	sort.Slice(r.values, func(i, j int) bool { return len(r.values[i]) > len(r.values[j]) })
-	return r
+	if b, err := json.Marshal(v); err == nil {
+		add(string(b[1 : len(b)-1]))
+	}
+	add(url.QueryEscape(v))
+	add(url.PathEscape(v))
+	add(base64.StdEncoding.EncodeToString([]byte(v)))
+	return out
 }
 
 // Redact hides secret values.
@@ -255,6 +322,8 @@ func (r *Redactor) Redact(s string) string {
 	if r == nil {
 		return s
 	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
 	for _, v := range r.values {
 		if strings.Contains(s, v) {
 			s = strings.ReplaceAll(s, v, "[REDACTED]")

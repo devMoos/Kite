@@ -3,15 +3,20 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/devmoos/kite/internal/agent"
+	"github.com/devmoos/kite/internal/mcp"
 	"github.com/devmoos/kite/internal/store"
 	"github.com/devmoos/kite/internal/update"
+	"github.com/devmoos/kite/internal/vault"
 	"github.com/devmoos/kite/internal/version"
 )
 
@@ -31,6 +36,10 @@ func (s *Server) extraRoutes(api func(string, http.HandlerFunc)) {
 	api("POST /sessions/{id}/trajectory", s.whatIf)
 	api("POST /sessions/{id}/revert", s.revert)
 	api("GET /sessions/{id}/receipt", s.receipt)
+	api("GET /secrets", s.listSecrets)
+	api("PUT /secrets/{name}", s.putSecret)
+	api("DELETE /secrets/{name}", s.deleteSecret)
+	api("POST /secrets/unlock", s.unlockSecrets)
 }
 
 // sink is where every run's events go: to the live subscribers, and to the
@@ -404,4 +413,166 @@ func (s *Server) receipt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, rec)
+}
+
+// ---------- secrets ----------
+//
+// Secret values never leave this machine through the API: there is no route
+// that returns one. Adding, replacing and deleting is only accepted from the
+// machine itself (a loopback connection that did not come through a proxy).
+
+type secretRow struct {
+	Name     string           `json:"name"`
+	Kind     string           `json:"kind"` // "secret" or "provider"
+	UsedBy   []string         `json:"used_by"`
+	Uses     int              `json:"uses"`
+	LastUsed *store.SecretUse `json:"last_used,omitempty"`
+}
+
+type wantedSecret struct {
+	Name string   `json:"name"`
+	By   []string `json:"by"`
+}
+
+func localRequest(r *http.Request) bool {
+	if r.Header.Get("X-Forwarded-For") != "" || r.Header.Get("Forwarded") != "" || r.Header.Get("X-Real-Ip") != "" {
+		return false
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return false
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+func (s *Server) localOnly(w http.ResponseWriter, r *http.Request) bool {
+	if s.deps.Vault == nil {
+		writeErr(w, 503, "this server has no secret vault")
+		return false
+	}
+	if !localRequest(r) {
+		writeErr(w, 403, "secrets can only be changed from the machine Kite runs on")
+		return false
+	}
+	return true
+}
+
+func (s *Server) listSecrets(w http.ResponseWriter, r *http.Request) {
+	v := s.deps.Vault
+	if v == nil {
+		writeErr(w, 503, "this server has no secret vault")
+		return
+	}
+	out := map[string]any{"protected": v.Locked(), "locked": !v.Unlocked(), "local": localRequest(r),
+		"secrets": []secretRow{}, "wanted": []wantedSecret{}}
+	users := map[string][]string{}
+	if ms, err := mcp.LoadManifests(s.deps.KiteDir); err == nil {
+		for _, m := range ms {
+			for _, n := range m.Secrets() {
+				users[n] = append(users[n], m.Name)
+			}
+		}
+	}
+	have := map[string]bool{}
+	if v.Unlocked() {
+		names, err := v.Names()
+		if err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		usage, _ := s.deps.Store.SecretUsageByName(r.Context())
+		rows := make([]secretRow, 0, len(names))
+		for _, n := range names {
+			have[n] = true
+			row := secretRow{Name: n, Kind: "secret", UsedBy: nonNil(users[n])}
+			if strings.HasPrefix(n, "provider.") {
+				row.Kind = "provider"
+			}
+			if u, ok := usage[n]; ok {
+				row.Uses = u.Uses
+				last := u.Last
+				row.LastUsed = &last
+			}
+			rows = append(rows, row)
+		}
+		out["secrets"] = rows
+		wanted := []wantedSecret{}
+		for n, by := range users {
+			if !have[n] {
+				wanted = append(wanted, wantedSecret{Name: n, By: by})
+			}
+		}
+		sort.Slice(wanted, func(i, j int) bool { return wanted[i].Name < wanted[j].Name })
+		out["wanted"] = wanted
+	}
+	writeJSON(w, 200, out)
+}
+
+func (s *Server) putSecret(w http.ResponseWriter, r *http.Request) {
+	if !s.localOnly(w, r) {
+		return
+	}
+	var req struct {
+		Value string `json:"value"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&req); err != nil || strings.TrimSpace(req.Value) == "" {
+		writeErr(w, 400, `body must be {"value": "..."}`)
+		return
+	}
+	name := r.PathValue("name")
+	if !vault.ValidName(name) {
+		writeErr(w, 400, "secret names use letters, digits, dot, dash and underscore")
+		return
+	}
+	if err := s.deps.Vault.Set(name, strings.TrimSpace(req.Value)); err != nil {
+		s.vaultErr(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"ok": true, "name": name})
+}
+
+func (s *Server) deleteSecret(w http.ResponseWriter, r *http.Request) {
+	if !s.localOnly(w, r) {
+		return
+	}
+	ok, err := s.deps.Vault.Delete(r.PathValue("name"))
+	if err != nil {
+		s.vaultErr(w, err)
+		return
+	}
+	if !ok {
+		writeErr(w, 404, "no secret with that name")
+		return
+	}
+	writeJSON(w, 200, map[string]any{"ok": true})
+}
+
+func (s *Server) unlockSecrets(w http.ResponseWriter, r *http.Request) {
+	if !s.localOnly(w, r) {
+		return
+	}
+	var req struct {
+		Passphrase string `json:"passphrase"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
+		writeErr(w, 400, "invalid JSON")
+		return
+	}
+	if err := s.deps.Vault.Unlock(req.Passphrase); err != nil {
+		s.vaultErr(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"ok": true, "locked": false})
+}
+
+func (s *Server) vaultErr(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, vault.ErrLocked):
+		writeErr(w, 423, "the vault is locked; unlock it with the passphrase first")
+	case errors.Is(err, vault.ErrPassphrase):
+		writeErr(w, 403, "wrong passphrase")
+	default:
+		writeErr(w, 400, err.Error())
+	}
 }

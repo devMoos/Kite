@@ -58,6 +58,13 @@ type ApprovalRequest struct {
 	Action     policy.Action `json:"action"`
 	Reason     string        `json:"reason"`
 	Prediction *Prediction   `json:"prediction,omitempty"`
+	// Question and Options are set when the agent asks the user something
+	// (ask_user); the reply is Answer(text).
+	Question string   `json:"question,omitempty"`
+	Options  []string `json:"options,omitempty"`
+	// Secret and Target are set when the request is about using a vault secret.
+	Secret string `json:"secret,omitempty"`
+	Target string `json:"target,omitempty"`
 }
 
 // Approver answers approval requests. A nil Approver denies every "ask".
@@ -138,6 +145,8 @@ type Agent struct {
 	mem     *memory.Memory
 	plugins *mcp.Manager
 	redact  *vault.Redactor
+	// secretGrants are the secret@target pairs the user approved in this run.
+	secretGrants map[string]bool
 
 	mu       sync.Mutex
 	clients  map[string]ModelClient
@@ -289,6 +298,7 @@ func build(ctx context.Context, deps Deps, sess *store.Session, ws *sandbox.Work
 		MaxOutput: cfg.Policy.MaxOutputBytes,
 	}
 	a.env.Spawn = a.spawn
+	a.env.Ask = a.askUser
 	a.env.Verify = func(ctx context.Context) (string, bool, error) {
 		rep := a.verify(ctx)
 		return rep.Text, rep.OK, nil
@@ -317,7 +327,7 @@ func build(ctx context.Context, deps Deps, sess *store.Session, ws *sandbox.Work
 	if opts.Subagent && opts.Writer {
 		a.reg = a.reg.Filter(func(t tools.Tool) bool {
 			switch t.Name() {
-			case "spawn_subagents", "remember", "verify":
+			case "spawn_subagents", "remember", "verify", "ask_user":
 				return false
 			}
 			return true
@@ -325,7 +335,8 @@ func build(ctx context.Context, deps Deps, sess *store.Session, ws *sandbox.Work
 	} else if opts.Subagent {
 		a.reg = a.reg.Filter(func(t tools.Tool) bool {
 			switch t.Name() {
-			case "read_file", "list_files", "search", "git_status", "git_diff", "recall", "update_plan":
+			case "read_file", "list_files", "search", "git_status", "git_diff", "recall", "update_plan",
+				"glob", "read_many", "outline", "json_query":
 				return true
 			}
 			return false
@@ -589,6 +600,15 @@ func (a *Agent) run(ctx context.Context, input string) (*Result, error) {
 		}
 		msg := resp.Message
 		msg.Content = a.redact.Redact(msg.Content)
+		// The history keeps redacted arguments; the calls run with the originals.
+		calls := msg.ToolCalls
+		if len(calls) > 0 {
+			msg.ToolCalls = make([]llm.ToolCall, len(calls))
+			for i, c := range calls {
+				c.Function.Arguments = a.redact.Redact(c.Function.Arguments)
+				msg.ToolCalls[i] = c
+			}
+		}
 		a.appendMessages(ctx, msg)
 		if msg.Content != "" {
 			a.emit("assistant", map[string]any{"content": msg.Content, "tool_calls": len(msg.ToolCalls)})
@@ -635,7 +655,7 @@ func (a *Agent) run(ctx context.Context, input string) (*Result, error) {
 			}
 			_ = a.fsm.To(StateExecute, reason)
 		}
-		a.execToolCalls(ctx, msg.ToolCalls)
+		a.execToolCalls(ctx, calls)
 	}
 }
 

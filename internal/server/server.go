@@ -627,14 +627,17 @@ func (s *Server) listApprovals(w http.ResponseWriter, r *http.Request) {
 func (s *Server) answerApproval(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Decision string `json:"decision"` // allow, always, deny
+		Answer   string `json:"answer"`   // the reply to a question (ask_user)
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16384)).Decode(&req); err != nil {
 		writeErr(w, 400, "invalid JSON")
 		return
 	}
 	ans := agent.Approval(req.Decision)
-	if ans != agent.ApproveOnce && ans != agent.ApproveAlways && ans != agent.ApproveDeny {
-		writeErr(w, 400, `decision must be "allow", "always" or "deny"`)
+	if strings.TrimSpace(req.Answer) != "" {
+		ans = agent.Answer(req.Answer)
+	} else if ans != agent.ApproveOnce && ans != agent.ApproveAlways && ans != agent.ApproveDeny {
+		writeErr(w, 400, `decision must be "allow", "always" or "deny", or send {"answer": "..."} to a question`)
 		return
 	}
 	sess, err := s.deps.Store.GetSession(r.Context(), r.PathValue("id"))
@@ -651,6 +654,11 @@ func (s *Server) answerApproval(w http.ResponseWriter, r *http.Request) {
 	}
 	rn.mu.Lock()
 	ch, ok := rn.approvals[r.PathValue("aid")]
+	if _, isAnswer := agent.AnswerText(ans); ok && isAnswer != (rn.pending[r.PathValue("aid")].Question != "") && ans != agent.ApproveDeny {
+		rn.mu.Unlock()
+		writeErr(w, 400, `a question takes {"answer": "..."} or {"decision": "deny"}; an approval takes a decision`)
+		return
+	}
 	if ok {
 		delete(rn.approvals, r.PathValue("aid"))
 		delete(rn.pending, r.PathValue("aid"))

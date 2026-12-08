@@ -104,6 +104,13 @@ func (a *Agent) execOne(ctx context.Context, call llm.ToolCall) callOutcome {
 	a.emit("tool_call", map[string]any{"id": call.ID, "tool": name, "kind": act.Kind, "summary": act.Summary, "args": a.redact.Redact(truncateStr(string(args), 2000)),
 		"paths": facts.paths, "outside_paths": facts.outside, "protected_paths": facts.protected, "command": a.redact.Redact(act.Command), "url": act.URL})
 
+	names := secretNames(string(args))
+	if deny, ask := a.leakCheck(act, args); deny != "" {
+		return a.refuse(call.ID, name, act, deny)
+	} else if ask != "" {
+		act.Flag = ask
+	}
+
 	verdict, pred, auditID := a.gate(ctx, call.ID, name, act, facts)
 
 	if verdict.Decision != policy.Allow {
@@ -116,8 +123,24 @@ func (a *Agent) execOne(ctx context.Context, call llm.ToolCall) callOutcome {
 		return callOutcome{content: msg, failed: true, denied: true}
 	}
 
+	runArgs := args
+	if len(names) > 0 {
+		resolved, env, deny := a.prepareSecrets(ctx, name, act, args, names)
+		if deny != "" {
+			_ = a.deps.Store.SetAuditOutcome(context.Background(), auditID, "not executed")
+			msg := "ERROR: " + deny
+			a.emit("tool_result", map[string]any{"id": call.ID, "tool": name, "ok": false, "output": msg})
+			return callOutcome{content: msg, failed: true}
+		}
+		runArgs = resolved
+		if a.env.Exec != nil && len(env) > 0 {
+			a.env.Exec.ExtraEnv = env
+			defer func() { a.env.Exec.ExtraEnv = nil }()
+		}
+	}
+
 	versionBefore := a.env.Changes.Version
-	out, runErr := t.Run(ctx, a.env, args)
+	out, runErr := t.Run(ctx, a.env, runArgs)
 	out = a.redact.Redact(out)
 	content := out
 	ok = runErr == nil
@@ -168,6 +191,17 @@ func (a *Agent) execOne(ctx context.Context, call llm.ToolCall) callOutcome {
 	return callOutcome{content: content, failed: !ok}
 }
 
+// refuse turns a call down before the policy gate, with an audit record.
+func (a *Agent) refuse(id, name string, act policy.Action, why string) callOutcome {
+	auditID, _ := a.deps.Store.Audit(context.Background(), store.AuditRecord{SessionID: a.sess.ID, Tool: name, Kind: string(act.Kind),
+		Summary: act.Summary, Decision: string(policy.Deny), Reason: why, DecidedBy: "secrets"})
+	_ = a.deps.Store.SetAuditOutcome(context.Background(), auditID, "not executed")
+	a.emit("policy", map[string]any{"id": id, "tool": name, "decision": policy.Deny, "reason": why, "by": "secrets"})
+	msg := "DENIED by Kite: " + why + "."
+	a.emit("tool_result", map[string]any{"id": id, "tool": name, "ok": false, "denied": true, "output": msg})
+	return callOutcome{content: msg, failed: true, denied: true}
+}
+
 // gate decides one side-effecting (or read) action: the policy engine first,
 // then the run's invariants (hard rules no approval overrides), the world
 // model for risky actions, and the user when the answer is "ask". The
@@ -190,6 +224,16 @@ func (a *Agent) gate(ctx context.Context, id, name string, act policy.Action, fa
 		if vs := a.traj.WouldViolate(name, string(act.Kind), facts.paths, facts.outside, facts.protected, act.Command, act.URL, by); len(vs) > 0 {
 			verdict = policy.Verdict{Decision: policy.Deny, Reason: "breaks a run invariant: " + vs[0].Rule + " (" + vs[0].Subject + ")"}
 			decidedBy = "invariant"
+		}
+	}
+
+	// A credential-shaped string going into a file: ask where someone can
+	// answer, otherwise let it through with a warning.
+	if act.Flag != "" && verdict.Decision == policy.Allow {
+		if a.deps.Approver != nil && !a.opts.Subagent {
+			verdict = policy.Verdict{Decision: policy.Ask, Reason: act.Flag}
+		} else {
+			a.emit("warning", map[string]any{"message": act.Flag + ": " + act.Summary})
 		}
 	}
 
