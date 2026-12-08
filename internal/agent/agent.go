@@ -91,6 +91,9 @@ type Options struct {
 	// configured model has one).
 	OffPeak  bool
 	APIKeyID string
+	// Instructions are added to the system prompt of a new session: the
+	// standing brief of a specialised run such as `kite audit`.
+	Instructions string
 	// Invariants are added to the run's trajectory rules (see trajectory.go),
 	// e.g. "only_write:src/**" for a writer subagent with a file scope.
 	Invariants []string
@@ -859,6 +862,9 @@ How to work:
 `, filepathToSlash(a.ws.Root), runtime.GOOS, runtime.GOARCH, shell, a.engine.Mode())
 	if v := a.verifyCommands(); len(v) > 0 {
 		fmt.Fprintf(&sb, "\nProject verification commands: %s\n", strings.Join(v, " ; "))
+	}
+	if a.opts.Instructions != "" {
+		fmt.Fprintf(&sb, "\nStanding instructions for this session:\n%s\n", a.opts.Instructions)
 	}
 	if a.project.Instructions != "" {
 		fmt.Fprintf(&sb, "\nProject instructions (.kite/project.yaml):\n%s\n", a.project.Instructions)

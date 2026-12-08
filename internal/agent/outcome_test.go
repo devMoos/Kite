@@ -674,3 +674,49 @@ func TestResumeAfterACrashUsesTheLastCheckpoint(t *testing.T) {
 		t.Fatal("a finished run was treated as interrupted")
 	}
 }
+
+// A run with standing instructions (kite security) carries them in its system
+// prompt, and its only_write invariant keeps every other file untouched.
+func TestStandingInstructionsAndReportOnlyWrites(t *testing.T) {
+	fake := &fakeProvider{aux: func(string, llm.Request) string { return "{}" }}
+	var first llm.Request
+	fake.script = func(n int, req llm.Request) (string, []llm.ToolCall) {
+		switch n {
+		case 1:
+			first = req
+			return "", []llm.ToolCall{call("c1", "write_file", map[string]any{"path": "main.go", "content": "package main\n"})}
+		case 2:
+			return "", []llm.ToolCall{call("c2", "write_file", map[string]any{"path": "SECURITY-REVIEW.md", "content": "# Review\n"})}
+		}
+		return "Report written.", nil
+	}
+	srv := httptest.NewServer(fake)
+	defer srv.Close()
+	st, err := store.Open(filepath.Join(t.TempDir(), "kite.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ws := t.TempDir()
+	a, err := New(context.Background(), Deps{Config: testConfig(srv.URL), Store: st, Approver: &scriptedApprover{}}, ws, "ask",
+		Options{Mode: "auto", NoCompile: true, NoVerify: true, Instructions: "You are SecurityBot, the reviewer.", Invariants: []string{"only_write:SECURITY-REVIEW.md"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := a.Run(context.Background(), "Mode: AUDIT. Target: this workspace.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(first.Messages) == 0 || !strings.Contains(first.Messages[0].Content, "You are SecurityBot, the reviewer.") {
+		t.Fatal("the standing instructions are not in the system prompt")
+	}
+	if _, err := os.Stat(filepath.Join(ws, "main.go")); err == nil {
+		t.Fatal("the review changed a file of the project it was reviewing")
+	}
+	if b, err := os.ReadFile(filepath.Join(ws, "SECURITY-REVIEW.md")); err != nil || string(b) != "# Review\n" {
+		t.Fatalf("the report was not written: %v", err)
+	}
+	if res.State != StateUnverified {
+		t.Fatalf("state %s, want unverified (nothing checks a report)", res.State)
+	}
+}

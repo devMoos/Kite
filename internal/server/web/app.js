@@ -369,6 +369,8 @@ const INTENTS = [
   { id: "build", icon: "box", label: "Build", tip: "Plans, edits, runs the checks and verifies the result", ph: "Describe what to build", set: { permission: "workspace-write", verify: true, mode: "auto", offPeak: false } },
   { id: "review", icon: "shieldCheck", label: "Review", tip: "Reads and reports. Never edits a file", ph: "What should be reviewed?", set: { permission: "read-only", verify: false, mode: "smart", offPeak: false } },
   { id: "supervise", icon: "eye", label: "Supervise", tip: "Every edit and command waits for your approval", ph: "Describe a task. You approve each step", set: { permission: "ask", verify: true, mode: "auto", offPeak: false } },
+  { id: "security", icon: "shield", label: "Security review", tip: "The built-in SecurityBot maps trust boundaries, proves what it can and writes a report. You approve each command", ph: "What should the security review focus on?", set: { permission: "ask", verify: false, mode: "smart", offPeak: false },
+    fill: "Security review of this project. Load the securitybot skill with use_skill and follow it. Mode: AUDIT. Write the report to SECURITY-REVIEW.md and change no other file." },
 ];
 const saveOpts = (o) => localStorage.setItem("kite_opts", JSON.stringify(o));
 function recentWorkspaces(sessions) {
@@ -729,6 +731,7 @@ function promptBox({ placeholder, onSubmit, recent = [], compact = false, note, 
     o.intent = it.id;
     saveOpts(o);
     paintIntent();
+    if (it.fill && !ta.value.trim()) { ta.value = it.fill; sync(); }
     if (!ta.value) morph(ph, it.ph, false);
     ta.focus();
   };
@@ -2198,8 +2201,8 @@ async function renderSkills() {
           h("button", { type: "button", class: "agent-row skill-row", "aria-expanded": String(open.has(sk.name)), onclick: () => toggle(sk) },
             h("span", { class: "app-tile" }, icon("spark")),
             h("span", { class: "t" }, h("b", {}, sk.name), h("span", {}, sk.description || "No description: the agent will not know when to use it.")),
-            tag(sk.source === "project" ? "project" : "mine"), icon("chevron")),
-          open.has(sk.name) ? h("div", { class: "skill-body" }, h("div", { class: "md" }, ...renderMarkdown(open.get(sk.name) || "*empty*")), h("p", { class: "faint" }, h("code", {}, sk.path))) : null)))
+            tag(sk.source === "project" ? "project" : sk.source === "built-in" ? "built-in" : "mine"), icon("chevron")),
+          open.has(sk.name) ? h("div", { class: "skill-body" }, h("div", { class: "md" }, ...renderMarkdown(open.get(sk.name) || "*empty*")), h("p", { class: "faint" }, sk.source === "built-in" ? "Ships with Kite. A skill with the same name in the project or in your folder replaces it." : h("code", {}, sk.path))) : null)))
           : emptyScene(scenePlug(), "No skills here yet.")),
       h("div", { class: "card rise", style: "--i:2" },
         h("div", { class: "card-head" }, h("h3", {}, "New skill")),

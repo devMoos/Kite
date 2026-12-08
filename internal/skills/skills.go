@@ -7,6 +7,7 @@
 package skills
 
 import (
+	"embed"
 	"errors"
 	"fmt"
 	"os"
@@ -20,8 +21,31 @@ import (
 type Skill struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
-	Source      string `json:"source"` // "project" or "user"
-	Path        string `json:"path"`   // the SKILL.md file
+	Source      string `json:"source"` // "project", "user" or "built-in"
+	Path        string `json:"path"`   // the SKILL.md file; "builtin:<name>" for a built-in one
+}
+
+// Built-in skills ship inside the binary and are there in every project. A
+// project or user skill with the same name replaces one.
+//
+//go:embed builtin/*/SKILL.md
+var builtinFS embed.FS
+
+// SourceBuiltin marks a skill that ships with Kite.
+const SourceBuiltin = "built-in"
+
+const builtinPrefix = "builtin:"
+
+func builtinFile(name string) string { return "builtin/" + name + "/SKILL.md" }
+
+// Builtin returns the instructions of a built-in skill.
+func Builtin(name string) (string, bool) {
+	data, err := builtinFS.ReadFile(builtinFile(name))
+	if err != nil {
+		return "", false
+	}
+	_, body := split(string(data))
+	return strings.TrimSpace(body), true
 }
 
 var nameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,47}$`)
@@ -33,8 +57,8 @@ func ValidName(name string) bool { return nameRE.MatchString(name) }
 func ProjectDir(workspace string) string { return filepath.Join(workspace, ".kite", "skills") }
 func UserDir(kiteDir string) string      { return filepath.Join(kiteDir, "skills") }
 
-// Load returns the skills of a project and of the user, project first. A
-// project skill hides a user skill with the same name.
+// Load returns the skills of a project, of the user and the built-in ones, in
+// that order. An earlier skill hides a later one with the same name.
 func Load(workspace, kiteDir string) []Skill {
 	var out []Skill
 	seen := map[string]bool{}
@@ -75,11 +99,35 @@ func Load(workspace, kiteDir string) []Skill {
 	if kiteDir != "" {
 		add(UserDir(kiteDir), "user")
 	}
+	if entries, err := builtinFS.ReadDir("builtin"); err == nil {
+		for _, e := range entries {
+			if !e.IsDir() || seen[e.Name()] {
+				continue
+			}
+			data, err := builtinFS.ReadFile(builtinFile(e.Name()))
+			if err != nil {
+				continue
+			}
+			head, body := split(string(data))
+			s := Skill{Name: e.Name(), Description: head["description"], Source: SourceBuiltin, Path: builtinPrefix + e.Name()}
+			if s.Description == "" {
+				s.Description = firstLine(body)
+			}
+			out = append(out, s)
+		}
+	}
 	return out
 }
 
 // Body returns a skill's instructions (the file without its front matter).
 func Body(s Skill) (string, error) {
+	if name, ok := strings.CutPrefix(s.Path, builtinPrefix); ok {
+		body, found := Builtin(name)
+		if !found {
+			return "", fmt.Errorf("no built-in skill named %s", name)
+		}
+		return body, nil
+	}
 	data, err := os.ReadFile(s.Path)
 	if err != nil {
 		return "", err

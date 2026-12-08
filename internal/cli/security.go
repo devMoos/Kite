@@ -1,0 +1,141 @@
+package cli
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/devmoos/kite/internal/agent"
+	"github.com/devmoos/kite/internal/skills"
+	"github.com/devmoos/kite/internal/ui"
+)
+
+func init() {
+	register(command{name: "security", summary: "security review of a project by the built-in SecurityBot (it writes a report, nothing else)",
+		usage: `security [path] [--mode triage|audit|diff|threat-model] [--diff <range>] [--out <file>] [--focus "<text>"]
+          [--model <alias>] [--budget <usd>] [--yes] [--json] [-v]`, run: cmdSecurity})
+}
+
+// securityModes are SecurityBot's modes as the prompt names them.
+var securityModes = map[string]string{"triage": "TRIAGE", "audit": "AUDIT", "diff": "DIFF", "threat-model": "THREAT-MODEL"}
+
+// DefaultSecurityReport is where the review is written when --out is not given.
+const DefaultSecurityReport = "SECURITY-REVIEW.md"
+
+// securityRun is what `kite security` asks the agent for.
+type securityRun struct {
+	Workspace, Report, Task string
+	Options                 agent.Options
+}
+
+// planSecurity turns the command's flags into a run: the prompt as standing
+// instructions, a task naming mode and target, and the one file it may write.
+func planSecurity(workspace, mode, diff, out, focus string) (*securityRun, error) {
+	label, ok := securityModes[strings.ToLower(mode)]
+	if !ok {
+		return nil, errors.New("--mode must be triage, audit, diff or threat-model")
+	}
+	if label == "DIFF" && diff == "" {
+		return nil, errors.New("--mode diff needs --diff <range>, for example --diff main..HEAD")
+	}
+	if diff != "" && label != "DIFF" {
+		return nil, errors.New("--diff goes with --mode diff")
+	}
+	prompt, found := skills.Builtin("securitybot")
+	if !found {
+		return nil, errors.New("the securitybot skill is missing from this build")
+	}
+	abs, err := filepath.Abs(workspace)
+	if err != nil {
+		return nil, err
+	}
+	if out == "" {
+		out = DefaultSecurityReport
+	}
+	report := out
+	if filepath.IsAbs(report) {
+		rel, err := filepath.Rel(abs, report)
+		if err != nil {
+			return nil, err
+		}
+		report = rel
+	}
+	report = filepath.ToSlash(filepath.Clean(report))
+	if report == ".." || strings.HasPrefix(report, "../") || report == "." {
+		return nil, fmt.Errorf("--out must be a file inside %s: the review may write nothing else, and nothing outside the project", abs)
+	}
+	var task strings.Builder
+	fmt.Fprintf(&task, "Mode: %s. Target: %s (this workspace).", label, abs)
+	if diff != "" {
+		fmt.Fprintf(&task, " Change under review: git range %s.", diff)
+	}
+	if focus != "" {
+		fmt.Fprintf(&task, " Focus: %s.", strings.TrimRight(focus, "."))
+	}
+	fmt.Fprintf(&task, "\n\nWrite the full report to %s with write_file. That file is the only one you may create or change: proofs run in temporary directories outside the project tree or print to the terminal, and leave nothing behind in it.", report)
+	return &securityRun{Workspace: abs, Report: report, Task: task.String(),
+		Options: agent.Options{Instructions: prompt, NoVerify: true, NoCompile: true, Invariants: []string{"only_write:" + report}}}, nil
+}
+
+func cmdSecurity(ctx context.Context, app *App, args []string) error {
+	fs := flag.NewFlagSet("security", flag.ContinueOnError)
+	mode := fs.String("mode", "audit", "triage, audit, diff or threat-model")
+	diff := fs.String("diff", "", "git range to review in diff mode, e.g. main..HEAD")
+	out := fs.String("out", "", "report file inside the project (default "+DefaultSecurityReport+")")
+	focus := fs.String("focus", "", "what to look at first, in your words")
+	model := fs.String("model", "", "pin a model alias (see `kite models`)")
+	budget := fs.Float64("budget", 0, "budget in USD (default from config)")
+	yes := fs.Bool("yes", false, "approve every 'ask' decision automatically (denies still apply)")
+	jsonOut := fs.Bool("json", false, "print events as JSON lines")
+	verbose := fs.Bool("v", false, "verbose output")
+	pos, err := parseFlags(fs, args)
+	if err != nil {
+		return err
+	}
+	ws := cwd()
+	switch len(pos) {
+	case 0:
+	case 1:
+		ws = pos[0]
+	default:
+		return errors.New("usage: kite security [path] [flags]")
+	}
+	plan, err := planSecurity(ws, *mode, *diff, *out, *focus)
+	if err != nil {
+		return err
+	}
+	plan.Options.Pin, plan.Options.BudgetUSD = *model, *budget
+	r := ui.NewRenderer(*verbose, *jsonOut)
+	var ap agent.Approver = &ui.TerminalApprover{In: bufio.NewReader(os.Stdin), Renderer: r, AutoApprove: *yes}
+	if !isTerminal(os.Stdin) && !*yes {
+		ap = nil
+	}
+	// always "ask": the bot may run proofs, and each command and the report
+	// itself are yours to approve
+	a, err := agent.New(ctx, app.deps(ap, r.Handle), plan.Workspace, "ask", plan.Options)
+	if err != nil {
+		return err
+	}
+	defer a.Close()
+	runErr := runTask(ctx, a, r, plan.Task)
+	path := filepath.Join(plan.Workspace, filepath.FromSlash(plan.Report))
+	if fi, err := os.Stat(path); err == nil && fi.Size() > 0 {
+		fmt.Fprintf(app.Out, "\nreport: %s\n", path)
+		var code exitError
+		// a finished review is not "verified" by anything: that alone is not a failure here
+		if errors.As(runErr, &code) && int(code) == 2 {
+			return nil
+		}
+		return runErr
+	}
+	fmt.Fprintf(app.Err, "\nno report was written to %s\n", path)
+	if runErr == nil {
+		return exitError(1)
+	}
+	return runErr
+}
