@@ -332,3 +332,46 @@ func TestShellWritesAreTracked(t *testing.T) {
 		t.Fatalf("undo did not restore the file the command changed: %q", b)
 	}
 }
+
+// A writer's copy may contain changes outside the files it was given (a
+// command in its copy does not know about the guard). They are not merged.
+func TestMergeRefusesFilesOutsideTheWritersScope(t *testing.T) {
+	fake := &fakeProvider{aux: func(kind string, req llm.Request) string { return "{}" }}
+	fake.script = func(n int, req llm.Request) (string, []llm.ToolCall) { return "ok", nil }
+	srv := httptest.NewServer(fake)
+	defer srv.Close()
+	st, err := store.Open(filepath.Join(t.TempDir(), "kite.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ctx := context.Background()
+	ws := t.TempDir()
+	a, err := New(ctx, Deps{Config: testConfig(srv.URL), Store: st}, ws, "workspace-write", Options{Mode: "auto"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.resetRunState(ctx)
+	copyDir := t.TempDir()
+	for rel, content := range map[string]string{"api/handler.go": "package api\n", "web/app.js": "// not mine\n"} {
+		p := filepath.Join(copyDir, filepath.FromSlash(rel))
+		_ = os.MkdirAll(filepath.Dir(p), 0o755)
+		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rep := a.mergeWriters(ctx, 1, []writerResult{{Index: 0, Files: []string{"api/**"}, Dir: copyDir, OK: true,
+		Snap: treeSnapshot{}, Changed: []string{"api/handler.go", "web/app.js"}}})
+	if len(rep.Merged) != 1 || rep.Merged[0].Path != "api/handler.go" {
+		t.Fatalf("merged: %+v", rep.Merged)
+	}
+	if len(rep.Refused) != 1 || rep.Refused[0].Path != "web/app.js" || !strings.Contains(rep.Refused[0].Reason, "outside the files") {
+		t.Fatalf("refused: %+v", rep.Refused)
+	}
+	if _, err := os.Stat(filepath.Join(a.ws.Root, "web", "app.js")); err == nil {
+		t.Fatal("a file outside the writer's scope reached the workspace")
+	}
+	if !ownedBy([]string{"src/**", "go.mod"}, "go.mod") || ownedBy(nil, "a.go") || ownedBy([]string{"src/**"}, "srcx/a.go") {
+		t.Fatal("ownedBy")
+	}
+}

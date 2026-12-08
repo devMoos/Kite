@@ -15,6 +15,7 @@ import (
 	"sync"
 
 	"github.com/devmoos/kite/internal/diff"
+	"github.com/devmoos/kite/internal/logic"
 	"github.com/devmoos/kite/internal/policy"
 	"github.com/devmoos/kite/internal/sandbox"
 	"github.com/devmoos/kite/internal/store"
@@ -422,6 +423,13 @@ func (a *Agent) mergeWriters(ctx context.Context, wave int, results []writerResu
 			continue
 		}
 		r := results[ks[0]]
+		// A writer owns the files it was given and nothing else. Its own
+		// only_write guard already refuses other writes made with the file
+		// tools; this check also covers what a command changed in its copy.
+		if !ownedBy(r.Files, p) {
+			rep.Refused = append(rep.Refused, MergedFile{Path: p, Writer: r.Index + 1, Reason: "outside the files this writer was given (" + strings.Join(r.Files, ", ") + ")"})
+			continue
+		}
 		// The workspace copy must still be what the writer started from.
 		h, err := hashFile(abs)
 		if err != nil {
@@ -501,4 +509,16 @@ func (a *Agent) mergeFile(ctx context.Context, r writerResult, rel, abs string, 
 		}
 	}
 	return true, ""
+}
+
+// ownedBy reports whether path matches one of the globs a writer was given.
+// A writer given no globs owns nothing.
+func ownedBy(globs []string, path string) bool {
+	path = filepath.ToSlash(path)
+	for _, g := range globs {
+		if logic.Glob(strings.TrimSpace(g), path) {
+			return true
+		}
+	}
+	return false
 }
