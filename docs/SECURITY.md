@@ -19,6 +19,10 @@ Kite assumes **the model is not trusted**. It may be wrong, manipulated by promp
 
 Reading or writing a protected path asks first in every mode except `full`.
 
+The same holds for tools that do not name the file themselves. `search`, `repo_map` and `find_symbol` skip protected files while walking the tree (`search` lists what it skipped) and never follow symbolic links. `git_diff` and `git_show` replace the patch of a protected file with one line saying it was hidden, unless that file was asked for by name, which the gate then decides. A shell command whose argument or redirect names a protected file, a glob that matches one, or anything inside `.git` asks first.
+
+Limit: a shell command that reads the whole tree without naming the file (`grep -r KEY .`) is not caught by this rule. Values Kite knows as secrets are still redacted from its output, and OS isolation (see below) is what keeps files outside the workspace out of reach.
+
 **Commands.** The command line is tokenised by a shell parser that understands quotes, pipes, `&&`, `;`, redirects and subshells. Each segment is checked on its own:
 - **deny** rules match in any argument order and through flag clusters (`rm -fr /` and `rm -r -f /` are both caught). No level overrides them: `sudo`, `su`, `rm -rf /` and `~`, `mkfs`, `dd if=`, `shutdown`, fork bombs, `git push --force`, `diskpart`, `reg delete`, `bcdedit` and others.
 - **allow** rules are prefixes (`go test`, `npm run`, `pytest`, `git status`, …) that run without asking in `workspace-write`.

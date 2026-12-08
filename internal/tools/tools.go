@@ -44,6 +44,47 @@ type Env struct {
 	Search *SearchConfig
 	// Verify runs the project's verification commands.
 	Verify func(ctx context.Context) (string, bool, error)
+	// Protected reports whether a path holds secrets (the policy's protected
+	// paths). Tools that walk the tree or print diffs must not return the
+	// content of such a file: the gate only saw the directory they started in.
+	Protected func(abs string) bool
+}
+
+// isProtected is Protected, safe to call when it is not set.
+func (e *Env) isProtected(abs string) bool { return e.Protected != nil && e.Protected(abs) }
+
+// hideProtectedDiffs removes the sections of a git patch that belong to
+// protected files, leaving one line that says so. keep is a workspace-relative
+// path the caller asked for by name (the gate has already decided on it).
+func hideProtectedDiffs(env *Env, out, keep string) string {
+	if env.Protected == nil || !strings.Contains(out, "diff --git ") {
+		return out
+	}
+	var sb strings.Builder
+	hide := false
+	for _, line := range strings.SplitAfter(out, "\n") {
+		if strings.HasPrefix(line, "diff --git ") {
+			hide = false
+			for _, f := range strings.Fields(strings.TrimSpace(strings.TrimPrefix(line, "diff --git "))) {
+				f = strings.Trim(f, "\"")
+				if strings.HasPrefix(f, "a/") || strings.HasPrefix(f, "b/") {
+					f = f[2:]
+				}
+				if f != keep && env.isProtected(filepath.Join(env.WS.Root, filepath.FromSlash(f))) {
+					hide = true
+					sb.WriteString("diff for " + f + " hidden (protected path)\n")
+					break
+				}
+			}
+			if hide {
+				continue
+			}
+		}
+		if !hide {
+			sb.WriteString(line)
+		}
+	}
+	return sb.String()
 }
 
 // Tool is a callable capability.

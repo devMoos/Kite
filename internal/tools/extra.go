@@ -64,6 +64,10 @@ func walkSource(ctx context.Context, env *Env, root string, fn func(abs, rel str
 		if !sourceExt[strings.ToLower(filepath.Ext(p))] {
 			return nil
 		}
+		// never follow a link, never read a protected file found on the way
+		if !d.Type().IsRegular() || env.isProtected(p) {
+			return nil
+		}
 		if info, err := d.Info(); err != nil || info.Size() > 1<<20 {
 			return nil
 		}
@@ -363,6 +367,9 @@ func (g gitRead) Run(ctx context.Context, env *Env, raw json.RawMessage) (string
 		args = append(args, "--", rel)
 	}
 	out, err := git(ctx, env, args...)
+	if g.name == "git_show" {
+		out = hideProtectedDiffs(env, out, rel)
+	}
 	if out == "" && err == nil {
 		out = "(nothing)"
 	}

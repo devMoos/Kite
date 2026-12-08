@@ -258,6 +258,9 @@ func (e *Engine) evalExec(command string) Verdict {
 		if p := e.outsidePath(seg); p != "" {
 			return ask("command touches a path outside the workspace: " + p)
 		}
+		if p := e.protectedArg(seg); p != "" {
+			return ask("command touches a protected path: " + p)
+		}
 		allowed := false
 		for _, rule := range e.cfg.AllowCommands {
 			if matchPrefix(seg.Words, rule) {
@@ -373,6 +376,65 @@ func (e *Engine) outsidePath(seg Segment) string {
 	for _, w := range seg.Words[1:] {
 		if p := check(w); p != "" {
 			return p
+		}
+	}
+	for _, r := range seg.Redirects {
+		if p := check(r); p != "" {
+			return p
+		}
+	}
+	return ""
+}
+
+// protectedArg returns the first argument or redirect target that names a
+// protected file (secrets, keys) or something inside the repository's .git
+// directory, where a hook or config written by a command would run later.
+// A glob is expanded against the workspace, so "cat .e*" is caught too.
+func (e *Engine) protectedArg(seg Segment) string {
+	hit := func(abs string) bool {
+		if e.protected(abs) {
+			return true
+		}
+		for _, part := range strings.Split(filepath.ToSlash(e.ws.Rel(abs)), "/") {
+			if part == ".git" {
+				return true
+			}
+		}
+		return false
+	}
+	check := func(w string) string {
+		if w == "" || strings.Contains(w, "://") {
+			return ""
+		}
+		if _, after, ok := strings.Cut(w, "="); ok && strings.HasPrefix(w, "-") {
+			w = after
+		}
+		if w == "" || strings.HasPrefix(w, "-") {
+			return ""
+		}
+		abs := w
+		if !filepath.IsAbs(abs) {
+			abs = filepath.Join(e.ws.Root, w)
+		}
+		if hit(abs) {
+			return w
+		}
+		if strings.ContainsAny(w, "*?[") {
+			if matches, err := filepath.Glob(abs); err == nil {
+				for _, m := range matches {
+					if hit(m) {
+						return e.ws.Rel(m)
+					}
+				}
+			}
+		}
+		return ""
+	}
+	if len(seg.Words) > 1 {
+		for _, w := range seg.Words[1:] {
+			if p := check(w); p != "" {
+				return p
+			}
 		}
 	}
 	for _, r := range seg.Redirects {

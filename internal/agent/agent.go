@@ -305,6 +305,7 @@ func build(ctx context.Context, deps Deps, sess *store.Session, ws *sandbox.Work
 		MaxOutput: cfg.Policy.MaxOutputBytes,
 	}
 	a.env.Spawn = a.spawn
+	a.env.Protected = engine.IsProtected
 	a.env.Procs = tools.NewProcs()
 	a.env.Search = a.searchConfig()
 	a.env.Ask = a.askUser

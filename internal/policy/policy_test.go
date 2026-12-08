@@ -196,3 +196,24 @@ func TestPluginPolicy(t *testing.T) {
 		t.Errorf("network plugin with network off: %v", v)
 	}
 }
+
+// A shell command is not a way around protected paths or into .git.
+func TestShellCannotReachProtectedPaths(t *testing.T) {
+	e, root := newEngine(t, "workspace-write")
+	if err := os.WriteFile(filepath.Join(root, ".env"), []byte("SECRET=abc\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, cmd := range []string{
+		"cat .env", "cat ./.env", "head -n 1 .env", "cat .e*", "echo x > .env", "echo x >> secrets.yaml",
+		"echo x > .git/hooks/pre-commit", "cp main.go .git/config", "cat id_rsa", "grep -c x --file=.env",
+	} {
+		if v := e.Evaluate(Action{Kind: KindExec, Command: cmd}); v.Decision != Ask {
+			t.Errorf("%q: got %s (%s), want ask", cmd, v.Decision, v.Reason)
+		}
+	}
+	for _, cmd := range []string{"cat main.go", "ls", "git status", "git add .gitignore"} {
+		if v := e.Evaluate(Action{Kind: KindExec, Command: cmd}); v.Decision != Allow {
+			t.Errorf("%q: got %s (%s), want allow", cmd, v.Decision, v.Reason)
+		}
+	}
+}

@@ -271,7 +271,7 @@ func (search) Run(ctx context.Context, env *Env, raw json.RawMessage) (string, e
 	if err != nil {
 		return "", err
 	}
-	var hits []string
+	var hits, skipped []string
 	done := errors.New("done")
 	err = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -283,6 +283,18 @@ func (search) Run(ctx context.Context, env *Env, raw json.RawMessage) (string, e
 		if d.IsDir() {
 			if p != root && skipDirs[d.Name()] {
 				return filepath.SkipDir
+			}
+			return nil
+		}
+		// A link can point anywhere, also out of the workspace: never follow one.
+		if d.Type()&fs.ModeSymlink != 0 || !d.Type().IsRegular() {
+			return nil
+		}
+		// The gate approved the directory, not the secrets inside it. A
+		// protected file is only searched when it was named itself.
+		if p != root && env.isProtected(p) {
+			if len(skipped) < 20 {
+				skipped = append(skipped, env.WS.Rel(p)+": skipped (protected)")
 			}
 			return nil
 		}
@@ -316,8 +328,12 @@ func (search) Run(ctx context.Context, env *Env, raw json.RawMessage) (string, e
 		return "", err
 	}
 	if len(hits) == 0 {
+		if len(skipped) > 0 {
+			return "no matches\n" + strings.Join(skipped, "\n"), nil
+		}
 		return "no matches", nil
 	}
+	hits = append(hits, skipped...)
 	out := strings.Join(hits, "\n")
 	if len(hits) >= a.MaxResults {
 		out += "\n… more matches omitted"
@@ -548,6 +564,12 @@ type gitArgs struct {
 }
 
 func (g gitTool) Action(env *Env, raw json.RawMessage) (policy.Action, error) {
+	var a gitArgs
+	_ = parse(raw, &a)
+	if g.hasPath && a.Path != "" {
+		// the path is what gets printed, so it is what the gate must judge
+		return readAction(env, g.name, a.Path, "git "+strings.Join(g.args, " ")+" "+a.Path)
+	}
 	return policy.Action{Tool: g.name, Kind: policy.KindRead, Paths: []string{env.WS.Root}, Summary: "git " + strings.Join(g.args, " ")}, nil
 }
 
@@ -558,12 +580,14 @@ func (g gitTool) Run(ctx context.Context, env *Env, raw json.RawMessage) (string
 	if a.Staged {
 		args = append(args, "--cached")
 	}
+	keep := ""
 	if a.Path != "" {
 		abs, inside, err := env.WS.Resolve(a.Path)
 		if err != nil || !inside {
 			return "", errors.New("path must be inside the workspace")
 		}
 		args = append(args, "--", abs)
+		keep = filepath.ToSlash(env.WS.Rel(abs))
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
@@ -573,7 +597,7 @@ func (g gitTool) Run(ctx context.Context, env *Env, raw json.RawMessage) (string
 	if err != nil && len(out) == 0 {
 		return "", fmt.Errorf("git failed: %w", err)
 	}
-	s := strings.TrimSpace(string(out))
+	s := strings.TrimSpace(hideProtectedDiffs(env, string(out), keep))
 	if s == "" {
 		s = "(no changes)"
 	}
