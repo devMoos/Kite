@@ -90,6 +90,7 @@ func (s *Server) routes() {
 	api("POST /keys/{id}/revoke", s.revokeKey)
 	api("GET /memory", s.memoryList)
 	api("GET /files", s.listFiles)
+	s.extraRoutes(api)
 	s.mux = m
 }
 
@@ -183,9 +184,9 @@ func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
 	rn := &run{approvals: map[string]chan agent.Approval{}, pending: map[string]agent.ApprovalRequest{}}
 	deps := s.deps
 	deps.Approver = &apiApprover{run: rn}
-	deps.Sink = s.broker.publish
+	deps.Sink = s.sink
 	a, err := agent.New(r.Context(), deps, req.Workspace, req.Permission, agent.Options{
-		Mode: req.Mode, Pin: req.Model, BudgetUSD: req.BudgetUSD, NoVerify: req.NoVerify, OffPeak: req.OffPeak, Invariants: req.Invariants, APIKeyID: apiKey(r).ID,
+		Mode: req.Mode, Pin: req.Model, BudgetUSD: req.BudgetUSD, NoVerify: req.NoVerify, OffPeak: req.OffPeak, Invariants: s.workspaceInvariants(r.Context(), req.Workspace, req.Invariants), APIKeyID: apiKey(r).ID,
 	})
 	if err != nil {
 		writeErr(w, 400, err.Error())
@@ -245,7 +246,7 @@ func (s *Server) getRun(ctx context.Context, id string) (*run, error) {
 	rn := &run{approvals: map[string]chan agent.Approval{}, pending: map[string]agent.ApprovalRequest{}}
 	deps := s.deps
 	deps.Approver = &apiApprover{run: rn}
-	deps.Sink = s.broker.publish
+	deps.Sink = s.sink
 	a, err := agent.Resume(ctx, deps, sess.ID, agent.Options{})
 	if err != nil {
 		return nil, err

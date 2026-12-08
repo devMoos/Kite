@@ -1,0 +1,407 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/devmoos/kite/internal/agent"
+	"github.com/devmoos/kite/internal/store"
+	"github.com/devmoos/kite/internal/update"
+	"github.com/devmoos/kite/internal/version"
+)
+
+// notifyKey is the broker channel every notification is published on.
+const notifyKey = "*"
+
+func (s *Server) extraRoutes(api func(string, http.HandlerFunc)) {
+	api("GET /notifications", s.listNotifications)
+	api("POST /notifications/read", s.readNotifications)
+	api("GET /notifications/events", s.notificationEvents)
+	api("GET /update", s.updateInfo)
+	api("GET /stats", s.stats)
+	api("GET /forecast", s.forecast)
+	api("GET /guards", s.listGuards)
+	api("POST /guards", s.addGuard)
+	api("DELETE /guards", s.removeGuard)
+	api("POST /sessions/{id}/trajectory", s.whatIf)
+	api("POST /sessions/{id}/revert", s.revert)
+	api("GET /sessions/{id}/receipt", s.receipt)
+}
+
+// sink is where every run's events go: to the live subscribers, and to the
+// notification log when the event is one a person should hear about.
+func (s *Server) sink(ev agent.Event) {
+	s.broker.publish(ev)
+	switch ev.Type {
+	case "approval_request", "done", "trajectory", "deferred":
+		s.notifyEvent(ev)
+	}
+}
+
+func (s *Server) notifyEvent(ev agent.Event) {
+	s.mu.Lock()
+	rn := s.runs[ev.SessionID] // only top-level runs: subagents report through their parent
+	s.mu.Unlock()
+	if rn == nil {
+		return
+	}
+	d := ev.Data
+	str := func(k string) string { v, _ := d[k].(string); return v }
+	title := rn.agent.Session().Title
+	if title == "" {
+		title = ev.SessionID
+	}
+	n := &store.Notification{SessionID: ev.SessionID, Title: title}
+	switch ev.Type {
+	case "approval_request":
+		n.Kind = "approval"
+		n.Body = "Waiting for your approval: " + summaryOf(d["action"])
+	case "done":
+		state := fmt.Sprint(d["state"])
+		switch state {
+		case "done":
+			n.Kind = "done"
+			n.Body = "Finished"
+			if v, _ := d["verified"].(bool); v {
+				n.Body = "Finished and verified"
+			}
+		case "cancelled":
+			return
+		default:
+			n.Kind = "failed"
+			n.Body = "Failed"
+			if e := str("error"); e != "" {
+				n.Body = "Failed: " + truncate(e, 160)
+			}
+		}
+	case "trajectory":
+		if ok, _ := d["ok"].(bool); ok {
+			return
+		}
+		n.Kind = "violation"
+		n.Body = "A run invariant was broken"
+	case "deferred":
+		n.Kind = "deferred"
+		n.Body = "Waiting for the off-peak price window (" + str("model") + ")"
+	}
+	s.pushNotification(n)
+}
+
+func summaryOf(action any) string {
+	b, _ := json.Marshal(action)
+	var a struct {
+		Summary string `json:"summary"`
+		Tool    string `json:"tool"`
+	}
+	_ = json.Unmarshal(b, &a)
+	if a.Summary != "" {
+		return truncate(a.Summary, 140)
+	}
+	return a.Tool
+}
+
+func truncate(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return s[:n] + "…"
+}
+
+func (s *Server) pushNotification(n *store.Notification) {
+	added, err := s.deps.Store.AddNotification(context.Background(), n)
+	if err != nil || !added {
+		return
+	}
+	b, _ := json.Marshal(n)
+	var data map[string]any
+	_ = json.Unmarshal(b, &data)
+	s.broker.publish(agent.Event{SessionID: notifyKey, Type: "notification", Time: n.CreatedAt, Data: data})
+}
+
+func (s *Server) listNotifications(w http.ResponseWriter, r *http.Request) {
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	items, unread, err := s.deps.Store.ListNotifications(r.Context(), limit)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]any{"items": items, "unread": unread})
+}
+
+func (s *Server) readNotifications(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		IDs []string `json:"ids"` // empty: all
+	}
+	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&req)
+	if err := s.deps.Store.MarkNotificationsRead(r.Context(), req.IDs); err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]any{"ok": true})
+}
+
+// notificationEvents streams new notifications (SSE).
+func (s *Server) notificationEvents(w http.ResponseWriter, r *http.Request) {
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		writeErr(w, 500, "streaming unsupported")
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("X-Accel-Buffering", "no")
+	ch, unsub := s.broker.subscribe(notifyKey)
+	defer unsub()
+	fmt.Fprint(w, ": ready\n\n")
+	flusher.Flush()
+	ping := time.NewTicker(15 * time.Second)
+	defer ping.Stop()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-ping.C:
+			fmt.Fprint(w, ": ping\n\n")
+		case ev := <-ch:
+			writeSSE(w, 0, ev.Type, ev.Data)
+		}
+		flusher.Flush()
+	}
+}
+
+// checkUpdate looks for a newer release and notifies once per version.
+func (s *Server) checkUpdate(ctx context.Context, maxAge time.Duration) update.Info {
+	if !s.deps.Config.Updates.Enabled() || s.deps.KiteDir == "" {
+		return update.Info{Current: version.Version, Error: "the release check is turned off (updates.check: false)"}
+	}
+	info := update.Check(ctx, s.deps.KiteDir, version.Version, maxAge)
+	if info.Available {
+		s.pushNotification(&store.Notification{ID: "upd_" + info.Latest, Kind: "update", Title: "Kite " + info.Latest + " is available",
+			Body: "You have " + info.Current + ". " + truncate(info.Notes, 200), URL: info.URL})
+	}
+	return info
+}
+
+// StartBackground starts the daily release check. It returns at once.
+func (s *Server) StartBackground(ctx context.Context) {
+	if !s.deps.Config.Updates.Enabled() {
+		return
+	}
+	go func() {
+		t := time.NewTicker(6 * time.Hour)
+		defer t.Stop()
+		for {
+			s.checkUpdate(ctx, 24*time.Hour)
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+			}
+		}
+	}()
+}
+
+func (s *Server) updateInfo(w http.ResponseWriter, r *http.Request) {
+	maxAge := 24 * time.Hour
+	if r.URL.Query().Get("refresh") == "1" {
+		maxAge = time.Minute
+	}
+	writeJSON(w, 200, s.checkUpdate(r.Context(), maxAge))
+}
+
+func (s *Server) stats(w http.ResponseWriter, r *http.Request) {
+	days, _ := strconv.Atoi(r.URL.Query().Get("days"))
+	st, err := s.deps.Store.Stats(r.Context(), days)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]any{"stats": st, "merged_requests": agent.MergedRequests()})
+}
+
+func (s *Server) forecast(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	mode := q.Get("mode")
+	if mode == "" {
+		mode = s.deps.Config.DefaultMode
+	}
+	f, err := s.deps.Store.Forecast(r.Context(), q.Get("workspace"), mode)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	out := map[string]any{"forecast": f}
+	var models []string
+	for _, ms := range s.deps.Config.Tiers {
+		models = append(models, ms...)
+	}
+	if wait, model, ok := agent.OffPeakWait(s.deps.Config, models, time.Now()); ok {
+		out["off_peak"] = map[string]any{"model": model, "wait_s": int(wait.Seconds()), "open": wait == 0}
+	}
+	writeJSON(w, 200, out)
+}
+
+func (s *Server) listGuards(w http.ResponseWriter, r *http.Request) {
+	gs, err := s.deps.Store.ListGuards(r.Context(), r.URL.Query().Get("workspace"))
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]any{"guards": gs})
+}
+
+type guardReq struct {
+	Workspace string `json:"workspace"`
+	Invariant string `json:"invariant"`
+	Source    string `json:"source"`
+}
+
+func (s *Server) addGuard(w http.ResponseWriter, r *http.Request) {
+	var req guardReq
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<14)).Decode(&req); err != nil {
+		writeErr(w, 400, "invalid JSON")
+		return
+	}
+	req.Invariant = strings.TrimSpace(req.Invariant)
+	if req.Workspace == "" || !agent.ValidInvariant(req.Invariant) {
+		writeErr(w, 400, "workspace and a valid invariant are required: no_write:<glob>, only_write:<glob>, no_command:<text> or no_network")
+		return
+	}
+	if gs, _ := s.deps.Store.ListGuards(r.Context(), req.Workspace); len(gs) >= 32 {
+		writeErr(w, 400, "at most 32 guards per project")
+		return
+	}
+	if err := s.deps.Store.AddGuard(r.Context(), req.Workspace, req.Invariant, truncate(req.Source, 200)); err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	s.listGuardsFor(w, r, req.Workspace)
+}
+
+func (s *Server) removeGuard(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	if err := s.deps.Store.RemoveGuard(r.Context(), q.Get("workspace"), q.Get("invariant")); err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	s.listGuardsFor(w, r, q.Get("workspace"))
+}
+
+func (s *Server) listGuardsFor(w http.ResponseWriter, r *http.Request, ws string) {
+	gs, err := s.deps.Store.ListGuards(r.Context(), ws)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]any{"guards": gs})
+}
+
+// workspaceInvariants merges the guards remembered for a workspace into the
+// invariants given with a run.
+func (s *Server) workspaceInvariants(ctx context.Context, ws string, given []string) []string {
+	gs, _ := s.deps.Store.ListGuards(ctx, ws)
+	seen := map[string]bool{}
+	var out []string
+	for _, v := range given {
+		if !seen[v] {
+			seen[v] = true
+			out = append(out, v)
+		}
+	}
+	for _, g := range gs {
+		if !seen[g.Invariant] {
+			seen[g.Invariant] = true
+			out = append(out, g.Invariant)
+		}
+	}
+	return out
+}
+
+// whatIf replays a stored run with extra invariants and reports which of the
+// actions that ran would have been blocked by them.
+func (s *Server) whatIf(w http.ResponseWriter, r *http.Request) {
+	sess, err := s.deps.Store.GetSession(r.Context(), r.PathValue("id"))
+	if err != nil {
+		notFoundOr(w, err)
+		return
+	}
+	var req struct {
+		Invariants []string `json:"invariants"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<14)).Decode(&req); err != nil || len(req.Invariants) == 0 || len(req.Invariants) > 16 {
+		writeErr(w, 400, "send 1 to 16 invariants")
+		return
+	}
+	for i, inv := range req.Invariants {
+		req.Invariants[i] = strings.TrimSpace(inv)
+		if !agent.ValidInvariant(req.Invariants[i]) {
+			writeErr(w, 400, fmt.Sprintf("invalid invariant %q: use no_write:<glob>, only_write:<glob>, no_command:<text> or no_network", inv))
+			return
+		}
+	}
+	base, err := agent.CheckSession(r.Context(), s.deps.Store, sess.ID)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	rep, err := agent.CheckSessionWith(r.Context(), s.deps.Store, sess.ID, req.Invariants)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	had := map[agent.Violation]bool{}
+	for _, v := range base.Violations {
+		had[v] = true
+	}
+	blocked := []agent.Violation{}
+	for _, v := range rep.Violations {
+		if !had[v] {
+			blocked = append(blocked, v)
+		}
+	}
+	writeJSON(w, 200, map[string]any{"invariants": req.Invariants, "would_block": blocked, "facts": rep.Facts, "rules": rep.Rules})
+}
+
+// revert restores the files a run changed. The originals are held by the
+// process that ran it, so this works until the server restarts.
+func (s *Server) revert(w http.ResponseWriter, r *http.Request) {
+	sess, err := s.deps.Store.GetSession(r.Context(), r.PathValue("id"))
+	if err != nil {
+		notFoundOr(w, err)
+		return
+	}
+	s.mu.Lock()
+	rn := s.runs[sess.ID]
+	s.mu.Unlock()
+	if rn == nil {
+		writeErr(w, 409, "the originals are no longer held: the server was restarted since this run. Use your version control to undo.")
+		return
+	}
+	rn.mu.Lock()
+	busy := rn.busy
+	rn.mu.Unlock()
+	if busy {
+		writeErr(w, 409, "the run is still working: stop it first")
+		return
+	}
+	n, err := rn.agent.UndoChanges()
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]any{"reverted": n})
+}
+
+func (s *Server) receipt(w http.ResponseWriter, r *http.Request) {
+	rec, err := agent.MakeReceipt(r.Context(), s.deps.Store, r.PathValue("id"))
+	if err != nil {
+		notFoundOr(w, err)
+		return
+	}
+	writeJSON(w, 200, rec)
+}

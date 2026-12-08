@@ -136,9 +136,20 @@ type Config struct {
 	Sandbox Sandbox             `yaml:"sandbox"`
 	Agent   Agent               `yaml:"agent"`
 	Server  Server              `yaml:"server"`
+	Updates Updates             `yaml:"updates"`
 
 	path string
 }
+
+// Updates controls the check for a newer Kite release.
+type Updates struct {
+	// Check is on unless set to false. The check is one GET to the releases
+	// API, at most once a day; nothing about you or your work is sent.
+	Check *bool `yaml:"check,omitempty"`
+}
+
+// Enabled reports whether the release check may run.
+func (u Updates) Enabled() bool { return u.Check == nil || *u.Check }
 
 // Path returns the file the config was loaded from.
 func (c *Config) Path() string { return c.path }

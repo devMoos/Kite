@@ -753,6 +753,7 @@ func cmdServe(ctx context.Context, app *App, args []string) error {
 		fmt.Printf("created API key %q (shown once, store it safely):\n\n  %s\n\n", k.Name, token)
 	}
 	srv := server.New(agent.Deps{Config: app.Cfg, Store: app.Store, Vault: app.Vault, KiteDir: app.Dir})
+	srv.StartBackground(ctx)
 	hs := &http.Server{Addr: *addr, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	ln, err := net.Listen("tcp", *addr)
 	if err != nil {

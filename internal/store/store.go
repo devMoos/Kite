@@ -150,7 +150,10 @@ CREATE TABLE IF NOT EXISTS api_keys (
 `
 
 func (s *Store) migrate() error {
-	_, err := s.db.Exec(schema)
+	if _, err := s.db.Exec(schema); err != nil {
+		return err
+	}
+	_, err := s.db.Exec(schemaExtras)
 	return err
 }
 
