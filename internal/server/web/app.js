@@ -265,9 +265,26 @@ const PERMS = {
   "full": { label: "Full access", desc: "No approvals inside the workspace. Denylist still applies." },
 };
 function loadOpts() {
-  const d = { workspace: "", mode: "auto", permission: "workspace-write", model: "", budget: "", verify: true };
+  const d = { workspace: "", mode: "auto", permission: "workspace-write", model: "", budget: "", verify: true, intent: "build", offPeak: false, noNet: false, keepTests: false, protect: "" };
   try { return { ...d, ...JSON.parse(localStorage.getItem("kite_opts") || "{}") }; } catch { return d; }
 }
+// Guardrails become run invariants: checked before every action and proved at the end.
+function guardList(o) {
+  const out = [];
+  if (o.noNet) out.push("no_network");
+  if (o.keepTests) out.push("no_write:tests/**", "no_write:test/**");
+  for (const g of String(o.protect || "").split(/[\s,]+/).filter(Boolean).slice(0, 10)) out.push("no_write:" + g);
+  return [...new Set(out)];
+}
+// Intents: one click sets what the run may do and how carefully it is checked.
+const INTENTS = [
+  { id: "ask", icon: "search", label: "Ask", tip: "Answers questions about the project. Read-only, no checks to run", ph: "Ask anything about this project", set: { permission: "read-only", verify: false, mode: "fast", offPeak: false } },
+  { id: "build", icon: "box", label: "Build", tip: "Plans, edits, runs the checks and verifies the result", ph: "Describe what to build", set: { permission: "workspace-write", verify: true, mode: "auto", offPeak: false } },
+  { id: "fix", icon: "target", label: "Fix", tip: "Edits with the stronger model when it gets hard, verified", ph: "What is broken?", set: { permission: "workspace-write", verify: true, mode: "smart", offPeak: false } },
+  { id: "review", icon: "shieldCheck", label: "Review", tip: "Reads and reports. Never edits a file", ph: "What should be reviewed?", set: { permission: "read-only", verify: false, mode: "smart", offPeak: false } },
+  { id: "supervise", icon: "eye", label: "Supervise", tip: "Every edit and command waits for your approval", ph: "Describe a task. You approve each step", set: { permission: "ask", verify: true, mode: "auto", offPeak: false } },
+  { id: "later", icon: "clock", label: "Later", tip: "Waits for the off-peak price window, then runs", ph: "Describe a task for the cheap hours", set: { permission: "workspace-write", verify: true, mode: "auto", offPeak: true } },
+];
 const saveOpts = (o) => localStorage.setItem("kite_opts", JSON.stringify(o));
 function recentWorkspaces(sessions) {
   let saved = [];
@@ -476,18 +493,39 @@ function promptBox({ placeholder, onSubmit, recent = [], compact = false, note, 
 
   // ---- options tray (mode, budget, verification)
   const modeDesc = h("div", { class: "tray-desc" }, MODES[o.mode] || "");
-  const modeSeg = segmented(Object.keys(MODES).map(m => [m, m]), o.mode, (m) => { o.mode = m; saveOpts(o); modeDesc.textContent = MODES[m]; paintOpts(); });
+  const modeSeg = segmented(Object.keys(MODES).map(m => [m, m]), o.mode, (m) => { o.mode = m; saveOpts(o); modeDesc.textContent = MODES[m]; paintOpts(); clearIntent(); });
   const budgetSeg = segmented(BUDGETS, o.budget, (b) => { o.budget = b; saveOpts(o); paintOpts(); });
   const sw = h("button", { type: "button", class: "switch" + (o.verify ? " on" : ""), role: "switch", "aria-checked": String(o.verify), "aria-label": "Verify", onclick: () => setVerify(!o.verify) });
-  const setVerify = (v) => { o.verify = v; saveOpts(o); sw.classList.toggle("on", v); sw.setAttribute("aria-checked", String(v)); paintOpts(); nudge(optsChip); };
+  const setVerify = (v) => { o.verify = v; saveOpts(o); sw.classList.toggle("on", v); sw.setAttribute("aria-checked", String(v)); paintOpts(); nudge(optsChip); clearIntent(); };
+  const mkSwitch = (key, label) => {
+    const b = h("button", { type: "button", class: "switch" + (o[key] ? " on" : ""), role: "switch", "aria-checked": String(!!o[key]), "aria-label": label });
+    const set = (v) => { o[key] = v; saveOpts(o); b.classList.toggle("on", v); b.setAttribute("aria-checked", String(v)); paintOpts(); };
+    b.addEventListener("click", () => { set(!o[key]); if (key === "offPeak") clearIntent(); });
+    return { el: b, set };
+  };
+  const offSw = mkSwitch("offPeak", "Off-peak");
+  const guard = (key, ic, label, tip) => {
+    const b = h("button", { type: "button", class: "gchip" + (o[key] ? " on" : ""), "aria-pressed": String(!!o[key]), "data-tip": tip }, icon(ic), label);
+    b.addEventListener("click", () => { o[key] = !o[key]; saveOpts(o); b.classList.toggle("on", o[key]); b.setAttribute("aria-pressed", String(o[key])); paintOpts(); });
+    return b;
+  };
+  const protect = h("input", { class: "guard-in", type: "text", value: o.protect || "", placeholder: "Protected paths: migrations/**, *.lock", "aria-label": "Protected paths", spellcheck: "false" });
+  protect.addEventListener("input", () => { o.protect = protect.value; saveOpts(o); paintOpts(); });
+  protect.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); ta.focus(); } });
   const tray = h("div", { class: "tray-in" },
     h("span", { class: "tray-k" }, "Mode"), modeSeg.el, h("span", {}), modeDesc,
     h("span", { class: "tray-k" }, "Budget"), budgetSeg.el,
-    h("span", { class: "tray-k" }, "Verify"), h("label", { class: "tray-sw" }, sw, h("span", { class: "muted" }, "Run checks and verify the result before finishing")));
+    h("span", { class: "tray-k" }, "Verify"), h("label", { class: "tray-sw" }, sw, h("span", { class: "muted" }, "Run checks and verify the result before finishing")),
+    h("span", { class: "tray-k" }, "Timing"), h("label", { class: "tray-sw" }, offSw.el, h("span", { class: "muted" }, "Wait for the off-peak price window, then run")),
+    h("span", { class: "tray-k" }, "Guards"), h("div", { class: "guards" },
+      guard("noNet", "globe", "No network", "The run may not fetch anything from the network"),
+      guard("keepTests", "shield", "Keep tests", "The run may not edit files under tests/"),
+      protect),
+    h("span", {}), h("div", { class: "tray-desc" }, "Guards are checked before every action and proved over the whole run."));
   const trayFold = fold(tray, false);
   trayFold.classList.add("tray");
   const optsLabel = h("span", {});
-  const optsChip = h("button", { type: "button", class: "chip opts-chip", "data-tip": "Mode, budget and verification", "aria-expanded": "false", onclick: () => toggleTray() }, icon("sliders"), optsLabel, h("span", { class: "chev" }, icon("chevron")));
+  const optsChip = h("button", { type: "button", class: "chip opts-chip", "data-tip": "Mode, budget, checks and guards", "aria-expanded": "false", onclick: () => toggleTray() }, icon("sliders"), optsLabel, h("span", { class: "chev" }, icon("chevron")));
   const toggleTray = (open) => {
     const isOpen = !trayFold.classList.contains("closed");
     open = open == null ? !isOpen : open;
@@ -500,6 +538,9 @@ function promptBox({ placeholder, onSubmit, recent = [], compact = false, note, 
     const bits = [o.mode];
     if (o.budget) bits.push("$" + o.budget);
     if (!o.verify) bits.push("no verify");
+    if (o.offPeak) bits.push("off-peak");
+    const g = guardList(o).length;
+    if (g) bits.push(g + (g === 1 ? " guard" : " guards"));
     optsLabel.textContent = bits.join(" · ");
   };
   paintOpts();
@@ -521,6 +562,7 @@ function promptBox({ placeholder, onSubmit, recent = [], compact = false, note, 
     permIco.replaceChildren(icon(PERM_ICON[p] || "shield"));
     flip.classList.toggle("flipped", p === "full");
     if (p !== "full") nudge(front);
+    clearIntent();
   }
   flip.classList.toggle("flipped", o.permission === "full");
 
@@ -558,6 +600,32 @@ function promptBox({ placeholder, onSubmit, recent = [], compact = false, note, 
   const launch = h("span", { class: "launch", hidden: true, role: "status" });
   const row = h("div", { class: "prompt-row" }, modelChip, flip, optsChip, h("span", { class: "spacer" }), hint, launch, send);
   form.append(ctx, pickerFold, palFold, taWrap, trayFold, row);
+
+  // ---- intents: what kind of run this is
+  let applying = false;
+  const intentBtns = {};
+  const paintIntent = () => { for (const [id, b] of Object.entries(intentBtns)) { b.classList.toggle("on", o.intent === id); b.setAttribute("aria-pressed", String(o.intent === id)); } };
+  function clearIntent() { if (applying || !o.intent) return; o.intent = ""; saveOpts(o); paintIntent(); }
+  const applyIntent = (it) => {
+    applying = true;
+    const keep = o.mode === "local" || o.mode === "cheap"; // a privacy or budget mode stays as chosen
+    setPerm(it.set.permission);
+    setVerify(it.set.verify);
+    if (!keep) modeSeg.set(it.set.mode);
+    offSw.set(it.set.offPeak);
+    applying = false;
+    o.intent = it.id;
+    saveOpts(o);
+    paintIntent();
+    if (!ta.value) morph(ph, it.ph, false);
+    ta.focus();
+  };
+  let intents = null;
+  if (starters) {
+    intents = h("div", { class: "intents", role: "group", "aria-label": "Kind of run" }, ...INTENTS.map((it, i) =>
+      (intentBtns[it.id] = h("button", { type: "button", class: "intent", style: `--i:${i}`, "data-tip": it.tip, onclick: () => applyIntent(it) }, icon(it.icon), it.label))));
+    paintIntent();
+  }
 
   // ---- starter prompts under the composer
   let startersFold = null;
@@ -640,7 +708,7 @@ function promptBox({ placeholder, onSubmit, recent = [], compact = false, note, 
   });
   sync(true);
   if (!o.workspace && recent.length === 0) setTimeout(() => togglePicker(true), 350);
-  const wrap = h("div", { class: "composer" }, form, startersFold);
+  const wrap = h("div", { class: "composer" }, intents, form, startersFold);
   return { el: wrap, focus: () => { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); } };
 }
 
@@ -726,6 +794,7 @@ async function renderHome() {
     onSubmit: async (text, o) => {
       const s = await api("/sessions", { method: "POST", body: JSON.stringify({
         workspace: o.workspace, task: text, mode: o.mode, permission: o.permission, model: o.model, budget_usd: Number(o.budget || 0), no_verify: !o.verify,
+        off_peak: !!o.offPeak, invariants: guardList(o),
       }) });
       rememberWorkspace(o.workspace);
       return () => { location.hash = "#/session/" + s.id; };
@@ -851,24 +920,48 @@ async function renderSession(id) {
   const setStatus = (x) => { st = x; statusSlot.replaceChildren(tag(x, x, x === "running")); stopBtn.hidden = x !== "running"; };
 
   const feed = h("div", { class: "feed" });
-  const approvals = h("div", { class: "astack" });
-  const restack = () => {
-    const cards = [...approvals.querySelectorAll(".approval:not(.leaving)")];
-    cards.forEach((c, i) => {
-      c.style.setProperty("--d", Math.min(i, 3));
-      c.style.opacity = i > 2 ? "0" : "";
-      c.inert = i > 0;
-      c.querySelector(".a-count").textContent = cards.length > 1 ? `${i + 1} of ${cards.length}` : "";
-    });
-    approvals.style.setProperty("--n", Math.max(0, Math.min(cards.length - 1, 2)));
-    approvals.classList.toggle("has", cards.length > 0);
+  // Approvals: one card from the agent, a checklist of what it wants to do.
+  const pending = new Map();
+  const apList = h("div", { class: "ap-list" });
+  const apQ = h("div", { class: "ap-q" });
+  const apCount = h("span", { class: "ap-count" });
+  let apBusy = false;
+  const decide = async (pick) => {
+    if (apBusy) return;
+    apBusy = true;
+    paintApprovals();
+    for (const [aid, it] of [...pending]) {
+      try { await api(`/sessions/${s.id}/approvals/${aid}`, { method: "POST", body: JSON.stringify({ decision: pick(it) }) }); dropApproval(aid); }
+      catch (ex) { toast(ex.message, true); }
+    }
+    apBusy = false;
+    paintApprovals();
   };
-  const dropApproval = (id) => approvals.querySelectorAll(`[data-id="${CSS.escape(id)}"]`).forEach(n => {
-    if (n.classList.contains("leaving")) return;
-    n.classList.add("leaving");
-    restack();
-    setTimeout(() => n.remove(), reduced ? 0 : 420);
-  });
+  const apAlways = h("button", { type: "button", class: "btn small ap-always", "data-tip": "Approve, and stop asking for the same kind of action in this session", onclick: () => decide(it => it.on ? "always" : "deny") }, "Always allow");
+  const apCancel = h("button", { type: "button", class: "btn small", onclick: () => decide(() => "deny") }, "Cancel");
+  const apApprove = h("button", { type: "button", class: "btn small primary", onclick: () => decide(it => it.on ? "allow" : "deny") }, "Approve");
+  const apCard = h("div", { class: "ap-card" },
+    h("div", { class: "ap-head" }, leadIcon(22), h("b", {}, "Kite"), h("span", { class: "ap-sub" }, "needs your approval"), h("span", { class: "spacer" }), apCount),
+    apQ, apList,
+    h("div", { class: "ap-foot" }, apAlways, h("span", { class: "spacer" }), apCancel, apApprove));
+  const approvals = h("div", { class: "apbox", hidden: true }, apCard);
+  function paintApprovals() {
+    const all = [...pending.values()], on = all.filter(it => it.on).length;
+    approvals.hidden = all.length === 0;
+    apCard.classList.toggle("high", all.some(it => it.high));
+    apQ.textContent = all.length === 1 ? "Can I go ahead with this action?" : `Can I go ahead with these ${all.length} actions?`;
+    apCount.textContent = all.length > 1 ? `${on} of ${all.length} selected` : "";
+    apApprove.textContent = all.length > 1 && on < all.length ? `Approve ${on}` : "Approve";
+    apApprove.disabled = apAlways.disabled = apBusy || on === 0;
+    apCancel.disabled = apBusy;
+  }
+  const dropApproval = (id) => {
+    const it = pending.get(id);
+    if (!it) return;
+    pending.delete(id);
+    it.el.remove();
+    paintApprovals();
+  };
   let live = null;
   const calls = new Map();
 
@@ -1080,25 +1173,24 @@ async function renderSession(id) {
   }, 300);
 
   const showApproval = (data) => {
-    if (approvals.querySelector(`[data-id="${CSS.escape(data.id)}"]`)) return;
-    const p = data.prediction;
-    const high = p && p.risk === "high";
-    const box = h("div", { class: "approval" + (high ? " high" : "") },
-      h("div", { class: "a-title" }, icon("alert"), "Approval needed", h("span", { class: "spacer" }), h("span", { class: "a-count" })),
-      h("div", {}, h("code", {}, (data.action && data.action.summary) || "")),
-      h("div", { class: "muted", style: "margin-top:6px;font-size:12px" }, data.reason),
-      p ? h("div", { class: "muted", style: "margin-top:4px;font-size:12px" }, "Predicted: ", p.predicted_outcome || p.outcome || "", " ", tag("risk " + p.risk, high ? "bad" : p.risk === "medium" ? "warn" : "ok")) : null);
-    const answer = async (d) => {
-      try { await api(`/sessions/${s.id}/approvals/${data.id}`, { method: "POST", body: JSON.stringify({ decision: d }) }); dropApproval(data.id); }
-      catch (ex) { toast(ex.message, true); }
-    };
-    box.append(h("div", { class: "a-actions" },
-      h("button", { class: "btn small primary", onclick: () => answer("allow") }, "Allow once"),
-      h("button", { class: "btn small", onclick: () => answer("always") }, "Always allow"),
-      h("button", { class: "btn small danger", onclick: () => answer("deny") }, "Deny")));
-    box.dataset.id = data.id;
-    approvals.append(box);
-    restack();
+    if (pending.has(data.id)) return;
+    const p = data.prediction, act = data.action || {};
+    const high = !!p && p.risk === "high";
+    const outcome = p && (p.predicted_outcome || p.outcome);
+    const box = h("span", { class: "ap-check" }, icon("check"));
+    const el = h("button", { type: "button", class: "ap-item on", role: "checkbox", "aria-checked": "true" },
+      h("span", { class: "ap-ico" }, icon(KIND_ICON[act.kind] || "spark")),
+      h("span", { class: "ap-main" },
+        h("code", {}, act.summary || act.command || act.tool || "action"),
+        h("span", { class: "ap-why" }, data.reason || "", outcome ? " · predicted: " + outcome : "")),
+      p && p.risk ? tag("risk " + p.risk, high ? "bad" : p.risk === "medium" ? "warn" : "ok") : null,
+      box);
+    const it = { on: true, high, el };
+    el.addEventListener("click", () => { it.on = !it.on; el.classList.toggle("on", it.on); el.setAttribute("aria-checked", String(it.on)); paintApprovals(); });
+    pending.set(data.id, it);
+    apList.append(el);
+    paintApprovals();
+    if (pending.size === 1) { apCard.classList.remove("rise"); void apCard.offsetWidth; apCard.classList.add("rise"); }
   };
 
   // ---- a turn: the user's message, then the agent's work and answers.

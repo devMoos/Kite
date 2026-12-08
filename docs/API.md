@@ -21,7 +21,8 @@ Creates a session and, if `task` is set, starts it right away.
   "model": "",                        // optional model alias to pin (see GET /models)
   "budget_usd": 0.5,                  // optional per-task budget; 0 = config default
   "no_verify": false,
-  "off_peak": false                   // wait for the next off-peak price window (models with off_peak prices)
+  "off_peak": false,                  // wait for the next off-peak price window (models with off_peak prices)
+  "invariants": ["no_network", "no_write:secrets/**"]  // guardrails for the whole run: no_write:<glob>, only_write:<glob>, no_command:<text>, no_network
 }
 ```
 

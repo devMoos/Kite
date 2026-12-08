@@ -135,6 +135,9 @@ type createReq struct {
 	BudgetUSD  float64 `json:"budget_usd"`
 	NoVerify   bool    `json:"no_verify"`
 	OffPeak    bool    `json:"off_peak"`
+	// Invariants are guardrails for the whole run: no_write:<glob>,
+	// only_write:<glob>, no_command:<text>, no_network.
+	Invariants []string `json:"invariants"`
 }
 
 func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
@@ -167,12 +170,22 @@ func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, fmt.Sprintf("mode must be one of %v", config.Modes))
 		return
 	}
+	if len(req.Invariants) > 16 {
+		writeErr(w, 400, "at most 16 invariants")
+		return
+	}
+	for _, inv := range req.Invariants {
+		if !agent.ValidInvariant(inv) {
+			writeErr(w, 400, fmt.Sprintf("invalid invariant %q: use no_write:<glob>, only_write:<glob>, no_command:<text> or no_network", inv))
+			return
+		}
+	}
 	rn := &run{approvals: map[string]chan agent.Approval{}, pending: map[string]agent.ApprovalRequest{}}
 	deps := s.deps
 	deps.Approver = &apiApprover{run: rn}
 	deps.Sink = s.broker.publish
 	a, err := agent.New(r.Context(), deps, req.Workspace, req.Permission, agent.Options{
-		Mode: req.Mode, Pin: req.Model, BudgetUSD: req.BudgetUSD, NoVerify: req.NoVerify, OffPeak: req.OffPeak, APIKeyID: apiKey(r).ID,
+		Mode: req.Mode, Pin: req.Model, BudgetUSD: req.BudgetUSD, NoVerify: req.NoVerify, OffPeak: req.OffPeak, Invariants: req.Invariants, APIKeyID: apiKey(r).ID,
 	})
 	if err != nil {
 		writeErr(w, 400, err.Error())

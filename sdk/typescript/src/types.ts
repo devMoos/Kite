@@ -56,6 +56,8 @@ export interface CreateSessionRequest {
   no_verify?: boolean;
   /** Wait for the next off-peak price window before running. */
   off_peak?: boolean;
+  /** Guardrails for the whole run: no_write:<glob>, only_write:<glob>, no_command:<text>, no_network. */
+  invariants?: string[];
 }
 
 /** `GET /sessions/{id}`. */

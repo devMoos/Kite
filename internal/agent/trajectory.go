@@ -59,6 +59,9 @@ var systemRuleSet = logic.MustParse(systemRules)
 // Invariant forms the intent compiler (or a caller) may add to a spec.
 var invariantRE = regexp.MustCompile(`^(no_write|only_write|no_command):(.+)$|^no_network$`)
 
+// ValidInvariant reports whether s is an invariant the trajectory checker understands.
+func ValidInvariant(s string) bool { return len(s) <= 200 && invariantRE.MatchString(s) }
+
 // invariantRules turns spec invariants into Datalog rules. Unknown forms are skipped.
 func invariantRules(invs []string) ([]logic.Rule, []string) {
 	var src strings.Builder

@@ -63,7 +63,10 @@ func TestAPI(t *testing.T) {
 	if rec := do("POST", "/sessions", map[string]any{"workspace": t.TempDir(), "permission": "full"}, true); rec.Code != 403 {
 		t.Fatalf("permission cap: %d %s", rec.Code, rec.Body)
 	}
-	rec := do("POST", "/sessions", map[string]any{"workspace": t.TempDir(), "task": "what is this project?"}, true)
+	if rec := do("POST", "/sessions", map[string]any{"workspace": t.TempDir(), "invariants": []string{"delete everything"}}, true); rec.Code != 400 {
+		t.Fatalf("an unknown invariant must be refused, got %d", rec.Code)
+	}
+	rec := do("POST", "/sessions", map[string]any{"workspace": t.TempDir(), "task": "what is this project?", "invariants": []string{"no_network", "no_write:secrets/**"}}, true)
 	if rec.Code != 201 {
 		t.Fatalf("create: %d %s", rec.Code, rec.Body)
 	}
