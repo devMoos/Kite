@@ -902,6 +902,9 @@ async function renderSession(id) {
   const jumpTo = (k) => {
     const el = feed.querySelector(`[data-stage="${k}"]`) || (k === "done" ? feed.lastElementChild : null);
     if (!el) return;
+    const w = el.closest(".work");
+    if (w) { w.classList.add("open"); w.querySelector(".fold").classList.remove("closed"); }
+    setVerbose(true);
     el.scrollIntoView({ block: "center", behavior: reduced ? "auto" : "smooth" });
     el.classList.remove("flash");
     void el.offsetWidth;
@@ -1098,35 +1101,91 @@ async function renderSession(id) {
     restack();
   };
 
+  // ---- a turn: the user's message, then the agent's work and answers.
+  // Activity rows are folded into "work" groups so the answer stays readable.
+  let turn = null, group = null, lastRow = null, turnStart = 0, turnVerified = null, turnAnswers = [];
+  const startTurn = (time) => {
+    turn = h("div", { class: "turn" });
+    feed.append(turn);
+    group = null;
+    turnStart = time ? Date.parse(time) : Date.now();
+    turnVerified = null;
+    turnAnswers = [];
+  };
+  const openGroup = (g, open) => { setFold(g.fold, open); g.el.classList.toggle("open", open); g.head.setAttribute("aria-expanded", String(open)); };
+  const ensureGroup = () => {
+    if (!turn) startTurn();
+    if (group) return group;
+    const label = h("span", { class: "work-label" }, "Working…");
+    const meta = h("span", { class: "work-meta" });
+    const body = h("div", { class: "work-body" });
+    const fd = fold(body, false);
+    const head = h("button", { type: "button", class: "work-head", "aria-expanded": "false" }, h("span", { class: "work-dot" }), label, meta, icon("chevron"));
+    const el = h("div", { class: "work live" }, head, fd);
+    const g = { el, head, label, meta, body, fold: fd, n: 0, issues: 0 };
+    head.addEventListener("click", () => openGroup(g, fd.classList.contains("closed")));
+    turn.append(el);
+    group = g;
+    return g;
+  };
+  const say = (text) => { if (group && text) group.label.textContent = text; };
+  const closeGroup = () => {
+    if (!group) return;
+    const g = group;
+    g.el.classList.remove("live");
+    g.label.textContent = g.done ? g.done : g.n ? `Worked through ${g.n} step${g.n === 1 ? "" : "s"}` : "Thought it through";
+    group = null;
+  };
   const row = (ico, cls, ...body) => {
     const el = h("div", { class: "ev " + (cls || "") }, h("div", { class: "ev-ico" }, typeof ico === "string" ? icon(ico) : ico), h("div", { class: "ev-main" }, ...body));
-    feed.append(el);
+    const g = ensureGroup();
+    g.body.append(el);
+    const c = " " + (cls || "") + " ";
+    if (!c.includes(" quiet ")) g.n++;
+    if (c.includes(" bad ") || c.includes(" warn ")) g.issues++;
+    g.meta.textContent = g.issues ? `${g.issues} to check` : "";
+    g.el.classList.toggle("flag", g.issues > 0);
+    lastRow = el;
     return el;
   };
-  const bubble = (text, user) => {
-    const el = h("div", { class: "ev", style: "grid-template-columns:1fr" + (user ? ";justify-items:end" : "") }, h("div", { class: "msg" + (user ? " user" : "") }, text));
-    feed.append(el);
+  const answer = (text) => {
+    if (!turn) startTurn();
+    closeGroup();
+    const el = h("div", { class: "answer md" }, ...renderMarkdown(text));
+    turn.append(el);
+    turnAnswers.push(text);
     return el;
   };
+  const userBubble = (text) => { feed.append(h("div", { class: "you" }, h("div", { class: "msg user" }, text))); };
+  let liveText = "", liveRAF = 0;
+  const paintLive = () => { liveRAF = 0; if (live) live.replaceChildren(...renderMarkdown(liveText)); };
   // follow live output only once the reader has scrolled down to it
   const stick = () => { if (scrollY > 40 && innerHeight + scrollY > document.body.scrollHeight - 220) scrollTo({ top: document.body.scrollHeight }); };
 
   const add = (type, data, time) => {
     data = data || {};
     switch (type) {
-      case "session": bubble(data.task || "", true); setStatus("running"); break;
+      case "session": userBubble(data.task || ""); startTurn(time); ensureGroup(); setStatus("running"); break;
       case "delta":
-        if (!live) { live = bubble("", false); live.firstChild.classList.add("typing"); }
-        live.firstChild.textContent += data.text;
+        if (!live) {
+          if (!turn) startTurn(time);
+          closeGroup();
+          live = h("div", { class: "answer md typing" });
+          turn.append(live);
+          liveText = "";
+        }
+        liveText += data.text;
+        if (!liveRAF) liveRAF = requestAnimationFrame(paintLive);
         break;
       case "assistant":
         if (live) { live.remove(); live = null; }
-        if (data.content && data.content.trim()) bubble(data.content, false);
+        if (data.content && data.content.trim()) answer(data.content);
         break;
       case "tool_call": {
         actions++;
         stages.execute.sub.textContent = `${actions} action${actions > 1 ? "s" : ""}`;
         const el = row(KIND_ICON[data.kind] || "spark", "", h("b", {}, data.tool), " ", h("code", {}, data.summary || ""));
+        say(data.summary ? data.summary.replace(/^\$ /, "Running ") : data.tool);
         if (data.id) calls.set(data.id, el);
         break;
       }
@@ -1149,6 +1208,7 @@ async function renderSession(id) {
       case "state": {
         const el = row("route", "quiet", `${data.from || "start"} → ${data.to}`, data.reason ? h("span", { class: "faint" }, " · " + data.reason) : null);
         if (!feed.querySelector(`[data-stage="${data.to}"]`)) el.dataset.stage = data.to;
+        say({ compile: "Understanding the task…", plan: "Planning…", execute: "Working…", verify: "Checking the result…", repair: "Fixing what the checks found…" }[data.to]);
         if (data.to === "repair") {
           repairs++;
           stages.verify.el.classList.add("warn");
@@ -1190,16 +1250,20 @@ async function renderSession(id) {
         break;
       }
       case "verify":
+        turnVerified = data.ok && data.checked > 0 ? true : data.ok ? turnVerified : false;
         stages.verify.sub.textContent = data.ok ? "passed" : "failed";
         row(data.ok ? "check" : "x", data.ok ? "ok" : "bad", tag(data.ok ? "verified" : "verification failed", data.ok ? "ok" : "bad"), " ", data.summary || "",
           h("details", { open: !data.ok }, h("summary", { class: "sub" }, "report"), h("pre", {}, data.report || "")));
         if (planFromSpec) { planSteps = planSteps.map(x => ({ ...x, status: data.ok ? "done" : "pending" })); paintPlan(); }
+        if (group) group.done = data.ok ? (data.checked ? `Checked the result: ${data.summary}` : "Checked the run's invariants") : "The checks failed";
+        if (!data.ok && group) openGroup(group, true); // a failed check is never tucked away
         break;
       case "deferred":
         row("clock", "quiet", h("b", {}, "Waiting for off-peak prices"), " ", h("span", { class: "muted" }, `until ${new Date(data.until).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} · ${data.model}`));
         break;
       case "merge": {
         const m = data.merged || [], c = data.conflicts || [], r = data.refused || [];
+        say("Merging the writers' changes…");
         const bad = c.length + r.length;
         const lines = [...m.map(x => `${x.deleted ? "deleted" : "merged "}  ${x.path}  (writer ${x.writer})`),
           ...r.map(x => `refused  ${x.path}  (writer ${x.writer}): ${x.reason}`),
@@ -1238,6 +1302,7 @@ async function renderSession(id) {
       case "changes": refreshChanges(); break;
       case "subagent": {
         agentsCard.hidden = false;
+        if (data.event === "start") say(`${data.role === "writer" ? "Writer" : "Researcher"}: ${data.task}`);
         let a = agents.get(data.subagent);
         if (!a) {
           const ico = agentIcon(data.subagent, 22);
@@ -1275,9 +1340,29 @@ async function renderSession(id) {
       case "done": {
         if (live) { live.remove(); live = null; }
         const ok = data.state === "done";
-        row(ok ? "check" : "x", ok ? "ok" : "bad", h("b", {}, ok ? "Finished" : "Stopped: " + data.state), " ",
-          h("span", { class: "muted" }, `${data.steps} steps · ${data.repairs || 0} repairs · ${data.files_changed || 0} files · ${usd(data.cost_usd)}`),
-          data.error ? h("div", { class: "sub", style: "color:var(--red)" }, data.error) : null);
+        if (!turn) startTurn(time);
+        closeGroup();
+        {
+          const secs = time && turnStart ? Math.max(0, Math.round((Date.parse(time) - turnStart) / 1000)) : 0;
+          const dur = secs >= 60 ? `${Math.floor(secs / 60)}m ${secs % 60}s` : `${secs}s`;
+          const text = turnAnswers.join("\n\n");
+          const copy = h("button", { type: "button", class: "foot-btn", title: "Copy the answer", onclick: () => navigator.clipboard.writeText(text).then(() => toast("Copied")) }, icon("copy"), "Copy");
+          const bits = [`${data.steps} step${data.steps === 1 ? "" : "s"}`];
+          if (data.repairs) bits.push(`${data.repairs} repair${data.repairs === 1 ? "" : "s"}`);
+          if (data.files_changed) bits.push(`${data.files_changed} file${data.files_changed === 1 ? "" : "s"}`);
+          bits.push(usd(data.cost_usd), dur);
+          turn.append(h("div", { class: "turn-foot" + (ok ? "" : " bad") },
+            ok ? (turnVerified ? tag("verified", "ok") : h("span", { class: "foot-state" }, icon("check"), "Done"))
+              : h("span", { class: "foot-state" }, icon("x"), data.state === "cancelled" ? "Stopped" : "Did not finish"),
+            data.invariants_hold === false ? tag("invariant broken", "bad") : null,
+            h("span", { class: "foot-meta" }, bits.join(" · ")),
+            h("span", { class: "spacer" }),
+            data.files_changed ? h("button", { type: "button", class: "foot-btn", onclick: () => { if (openPanel !== "changes") togglePanel("changes"); } }, icon("pencil"), "View changes") : null,
+            text ? copy : null));
+          if (data.error) turn.append(h("div", { class: "turn-err" }, data.error));
+          lastRow = null;
+          turn = null;
+        }
         setStatus(data.state === "done" ? "done" : data.state === "cancelled" ? "cancelled" : "failed");
         if (ok) lightStage("done", "done");
         else if (!stages.done.sub.textContent) { lightStage(STAGES[Math.max(stageAt, 0)][0], "bad"); stages.done.sub.textContent = data.state; }
@@ -1288,8 +1373,8 @@ async function renderSession(id) {
       }
       default: return;
     }
-    if (time && feed.lastChild && !feed.lastChild.querySelector(".time") && feed.lastChild.querySelector(".ev-main")) {
-      feed.lastChild.querySelector(".ev-main").prepend(h("span", { class: "time" }, new Date(time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })));
+    if (time && lastRow && !lastRow.querySelector(".time")) {
+      lastRow.querySelector(".ev-main").prepend(h("span", { class: "time" }, new Date(time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })));
     }
     syncDock();
     stick();
