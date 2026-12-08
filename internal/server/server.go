@@ -77,6 +77,7 @@ func (s *Server) routes() {
 	api("GET /sessions/{id}/cost", s.sessionCost)
 	api("GET /sessions/{id}/diff", s.sessionDiff)
 	api("GET /sessions/{id}/audit", s.sessionAudit)
+	api("GET /sessions/{id}/trajectory", s.sessionTrajectory)
 	api("GET /sessions/{id}/approvals", s.listApprovals)
 	api("POST /sessions/{id}/approvals/{aid}", s.answerApproval)
 	api("POST /sessions/{id}/cancel", s.cancel)
@@ -437,6 +438,27 @@ func (s *Server) sessionAudit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, nonNil(recs))
+}
+
+// sessionTrajectory re-checks a session's invariants from its event log.
+func (s *Server) sessionTrajectory(w http.ResponseWriter, r *http.Request) {
+	sess, err := s.deps.Store.GetSession(r.Context(), r.PathValue("id"))
+	if err != nil {
+		notFoundOr(w, err)
+		return
+	}
+	rep, err := agent.CheckSession(r.Context(), s.deps.Store, sess.ID)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	if rep.Violations == nil {
+		rep.Violations = []agent.Violation{}
+	}
+	if rep.Invariants == nil {
+		rep.Invariants = []string{}
+	}
+	writeJSON(w, 200, rep)
 }
 
 func (s *Server) globalAudit(w http.ResponseWriter, r *http.Request) {

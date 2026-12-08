@@ -1,0 +1,305 @@
+// Request and response shapes of the Kite HTTP API.
+// Field names match the server's JSON. Timestamps are RFC 3339 strings.
+
+/** Execution mode. Picks how the router chooses models. */
+export type Mode = "auto" | "fast" | "smart" | "max" | "cheap" | "local";
+
+/** Permission level, capped by the server's `server.max_permission`. */
+export type Permission = "read-only" | "ask" | "workspace-write" | "full";
+
+/** Stored session status. */
+export type SessionStatus = "idle" | "running" | "done" | "failed" | "cancelled";
+
+/** Task state machine states. Empty before the first task runs. */
+export type TaskState = "" | "compile" | "plan" | "execute" | "verify" | "repair" | "done" | "failed" | "cancelled";
+
+/** Answer to an approval request. `always` grants the same command prefix or tool for the rest of the session. */
+export type ApprovalDecision = "allow" | "always" | "deny";
+
+/** Policy gate verdict. */
+export type PolicyDecision = "allow" | "deny" | "ask";
+
+/** Kind of action a tool call performs. */
+export type ActionKind = "read" | "write" | "exec" | "network" | "plugin" | "meta";
+
+/** A session record. */
+export interface Session {
+  id: string;
+  /** Set on subagent sessions. */
+  parent_id?: string;
+  title: string;
+  workspace: string;
+  mode: Mode | string;
+  permission: Permission | string;
+  status: SessionStatus | string;
+  state: TaskState | string;
+  /** Compiled task spec (JSON text), once a task ran. */
+  spec?: string;
+  api_key_id?: string;
+  created_at: string;
+  updated_at: string;
+  cost_usd: number;
+}
+
+/** Body of `POST /sessions`. */
+export interface CreateSessionRequest {
+  /** Absolute path to an existing directory on the server machine. */
+  workspace: string;
+  /** Start this task right away. */
+  task?: string;
+  mode?: Mode;
+  permission?: Permission;
+  /** Model alias to pin (see `models()`). */
+  model?: string;
+  /** Per-task budget in USD. 0 means the config default. */
+  budget_usd?: number;
+  no_verify?: boolean;
+}
+
+/** `GET /sessions/{id}`. */
+export interface SessionDetail {
+  session: Session;
+  /** True while a task is running. */
+  busy: boolean;
+}
+
+/** `POST /sessions/{id}/messages`. */
+export interface SendMessageResponse {
+  accepted: boolean;
+  session_id: string;
+}
+
+/** `POST /sessions/{id}/cancel`. */
+export interface CancelResponse {
+  cancelled: boolean;
+}
+
+/** An action the policy gate evaluated. */
+export interface Action {
+  tool: string;
+  kind: ActionKind | string;
+  paths?: string[];
+  command?: string;
+  url?: string;
+  plugin?: string;
+  plugin_tool?: string;
+  plugin_network?: boolean;
+  plugin_read_only?: boolean;
+  summary: string;
+}
+
+/** World-model prediction for a risky action. */
+export interface Prediction {
+  predicted_outcome: string;
+  /** low, medium, high (or unknown). */
+  risk: string;
+  /** 0..1 */
+  confidence: number;
+  reversible: boolean;
+  safer_alternative?: string;
+}
+
+/** A pending approval (`GET /sessions/{id}/approvals`). */
+export interface ApprovalRequest {
+  id: string;
+  session_id: string;
+  action: Action;
+  reason: string;
+  prediction?: Prediction;
+}
+
+/** `POST /sessions/{id}/approvals/{approval_id}`. */
+export interface ApprovalResponse {
+  ok: boolean;
+}
+
+/** Usage grouped by a key (model, provider, day, session, or "total"). */
+export interface CostRow {
+  key: string;
+  calls: number;
+  prompt_tokens: number;
+  cached_tokens: number;
+  completion_tokens: number;
+  cost_usd: number;
+  avg_latency_ms: number;
+  p95_latency_ms: number;
+}
+
+/** `GET /sessions/{id}/cost`. `total`, `cache_hit_rate` and `formatted` are absent until the session used a model. */
+export interface SessionCost {
+  session_id: string;
+  by_model: CostRow[];
+  total?: CostRow;
+  cache_hit_rate?: number;
+  /** Human-readable total, e.g. "$0.0123". */
+  formatted?: string;
+}
+
+/** Options for `GET /cost`. */
+export interface CostOptions {
+  /** Window in days (default 30). */
+  days?: number;
+  /** Only usage of the API key making the request. */
+  mine?: boolean;
+}
+
+/** `GET /cost`. */
+export interface CostReport {
+  days: number;
+  total: CostRow[];
+  model: CostRow[];
+  provider: CostRow[];
+  day: CostRow[];
+  session: CostRow[];
+  budget: {
+    daily_usd: number;
+    per_task_usd: number;
+    downgrade_at: number;
+    spent_today: number;
+  };
+}
+
+/** A changed file. */
+export interface FileChange {
+  path: string;
+  added: number;
+  removed: number;
+  created?: boolean;
+  deleted?: boolean;
+  diff: string;
+}
+
+/** `GET /sessions/{id}/diff`. */
+export interface SessionDiff {
+  files: FileChange[];
+}
+
+/** A permission decision (`GET /audit`, `GET /sessions/{id}/audit`). */
+export interface AuditRecord {
+  id: number;
+  session_id: string;
+  time: string;
+  tool: string;
+  kind: string;
+  summary: string;
+  decision: string;
+  reason: string;
+  /** policy, user or auto. */
+  decided_by: string;
+  outcome: string;
+}
+
+export interface PriceWindow {
+  start_utc: string;
+  end_utc: string;
+  input: number;
+  cached_input: number;
+  output: number;
+}
+
+/** Prices in USD per million tokens. */
+export interface Price {
+  input: number;
+  cached_input: number;
+  output: number;
+  off_peak?: PriceWindow;
+}
+
+export interface ModelInfo {
+  /** Alias used in config, routes and `CreateSessionRequest.model`. */
+  name: string;
+  provider: string;
+  /** Provider's model id. */
+  id: string;
+  context_window: number;
+  price: Price;
+  /** True when credentials for the provider are present. */
+  available: boolean;
+  tiers: string[] | null;
+}
+
+/** `GET /models`. */
+export interface ModelsResponse {
+  models: ModelInfo[];
+  /** Router tier name to ordered model aliases. */
+  tiers: Record<string, string[]>;
+  default_mode: string;
+}
+
+/** An installed MCP plugin manifest. */
+export interface PluginManifest {
+  name: string;
+  version: string;
+  description?: string;
+  command: string;
+  args?: string[];
+  env?: Record<string, string>;
+  permissions?: string[];
+  tools?: string[];
+  readonly_tools?: string[];
+  resources?: string[];
+  enabled: boolean;
+  setup?: string;
+}
+
+/** `GET /plugins`. */
+export interface PluginsResponse {
+  installed: PluginManifest[];
+  /** Names of plugins available in the built-in catalog. */
+  catalog: string[];
+}
+
+/** An API key record. Never contains the key itself. */
+export interface ApiKey {
+  id: string;
+  name: string;
+  prefix: string;
+  created_at: string;
+  /** Zero time ("0001-01-01T00:00:00Z") if never used. */
+  last_used: string;
+  revoked: boolean;
+}
+
+/** `POST /keys`. */
+export interface CreateKeyResponse {
+  key: ApiKey;
+  /** The plaintext key. Shown only once. */
+  token: string;
+}
+
+/** `POST /keys/{id}/revoke`. */
+export interface RevokeKeyResponse {
+  revoked: boolean;
+}
+
+/** A persistent memory entry (`GET /memory`). */
+export interface Memory {
+  id: number;
+  workspace: string;
+  /** episode, fact, decision, bug, preference, skill, lesson. */
+  kind: string;
+  content: string;
+  tags?: string[];
+  session_id?: string;
+  score: number;
+  uses: number;
+  created_at: string;
+  last_used: string;
+}
+
+/** `GET /api/health`. */
+export interface HealthResponse {
+  ok: boolean;
+  version: string;
+}
+
+/** `GET /sessions/{id}/trajectory`: the runtime trajectory check. */
+export interface TrajectoryReport {
+  ok: boolean;
+  facts: number;
+  rules: number;
+  invariants: string[];
+  violations: { rule: string; subject: string }[];
+  /** The logic program (facts are not included) that was evaluated. */
+  program: string;
+}

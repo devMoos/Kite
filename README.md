@@ -147,6 +147,8 @@ s, _ := c.CreateSession(ctx, client.CreateSession{Workspace: "/path/to/repo", Ta
 c.Stream(ctx, s.ID, 0, func(e client.Event) bool { fmt.Println(e.Type); return e.Type != "done" })
 ```
 
+A TypeScript SDK (no dependencies, Node 18+ and browsers) is in [`sdk/typescript`](sdk/typescript).
+
 ## Documentation
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): components and the life of a task
@@ -159,7 +161,7 @@ c.Stream(ctx, s.ID, 0, func(e client.Event) bool { fmt.Println(e.Type); return e
 
 Kite is an early MVP (`0.1.0-dev`). Known limits:
 - OS-level isolation is optional and Linux-only (bubblewrap). On Windows and macOS the policy gate is the boundary.
-- There is no TypeScript SDK and no team/Postgres mode yet.
+- There is no team/Postgres mode yet: one user, SQLite.
 - Model prices in the default config must be verified against the providers.
 
 ## Development

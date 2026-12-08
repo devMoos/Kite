@@ -183,18 +183,20 @@ function emptyScene(scene, text) {
 }
 
 // ---------- agent icons ----------
-// Small agent characters: a soft shape in one colour with two dot eyes.
+// Small agent characters in the same family as the Kite mark: a solid shape,
+// a darker copy just below it as its edge, and two capsule eyes looking ahead.
 // The shape and colour come from a seed (a task or sub-agent ID), so the same
 // agent always looks the same. Eyes blink on hover and glance while it works.
 const AGENT_COLORS = ["#7c5cff", "#ec4899", "#16a34a", "#0ea5e9", "#f97316", "#14b8a6", "#6366f1", "#e11d48"];
 const AGENT_SHAPES = [
-  '<circle cx="12" cy="12.5" r="8.6"/>',
-  '<rect x="3.6" y="4" width="16.8" height="16.8" rx="5.6"/>',
-  '<path d="M12 2.9c1 0 1.9.4 2.6 1.1l5.4 5.4a3.7 3.7 0 0 1 0 5.2L14.6 20a3.7 3.7 0 0 1-5.2 0L4 14.6a3.7 3.7 0 0 1 0-5.2L9.4 4A3.7 3.7 0 0 1 12 2.9Z"/>',
-  '<path d="M9.6 3.4a4.8 4.8 0 0 1 4.8 0l4.3 2.5a4.8 4.8 0 0 1 2.4 4.2v4.9a4.8 4.8 0 0 1-2.4 4.1l-4.3 2.5a4.8 4.8 0 0 1-4.8 0L5.3 19a4.8 4.8 0 0 1-2.4-4.1V10a4.8 4.8 0 0 1 2.4-4.2Z"/>',
-  '<rect x="5.4" y="2.8" width="13.2" height="18.6" rx="6.6"/>',
-  '<path d="M14.68 5.93A2.73 2.73 0 0 1 18.47 9.72A2.73 2.73 0 0 1 18.47 15.08A2.73 2.73 0 0 1 14.68 18.87A2.73 2.73 0 0 1 9.32 18.87A2.73 2.73 0 0 1 5.53 15.08A2.73 2.73 0 0 1 5.53 9.72A2.73 2.73 0 0 1 9.32 5.93A2.73 2.73 0 0 1 14.68 5.93Z"/>',
-  '<path d="M10.1 4.5a2.2 2.2 0 0 1 3.8 0l6.6 11.6a2.6 2.6 0 0 1-2.3 3.9H5.8a2.6 2.6 0 0 1-2.3-3.9Z"/>',
+  ['<circle cx="12" cy="11.4" r="9"/>', 11.4],
+  ['<path d="M12.00 3.13C15.42 3.13 15.42 2.56 17.70 2.56C19.37 2.56 20.74 3.93 20.74 5.60C20.74 7.88 20.17 7.88 20.17 11.30C20.17 14.72 20.74 14.72 20.74 17.00C20.74 18.67 19.37 20.04 17.70 20.04C15.42 20.04 15.42 19.47 12.00 19.47C8.58 19.47 8.58 20.04 6.30 20.04C4.63 20.04 3.26 18.67 3.26 17.00C3.26 14.72 3.83 14.72 3.83 11.30C3.83 7.88 3.26 7.88 3.26 5.60C3.26 3.93 4.63 2.56 6.30 2.56C8.58 2.56 8.58 3.13 12.00 3.13Z"/>', 11.2],
+  ['<path d="M12 2.2c1 0 1.9.4 2.6 1.1l5.6 5.6a3.7 3.7 0 0 1 0 5.2l-5.6 5.6a3.7 3.7 0 0 1-5.2 0L3.8 14.1a3.7 3.7 0 0 1 0-5.2l5.6-5.6A3.7 3.7 0 0 1 12 2.2Z"/>', 11.5],
+  ['<path d="M9.6 2.6a4.8 4.8 0 0 1 4.8 0l4.3 2.5a4.8 4.8 0 0 1 2.4 4.2v4.9a4.8 4.8 0 0 1-2.4 4.1l-4.3 2.5a4.8 4.8 0 0 1-4.8 0l-4.3-2.5a4.8 4.8 0 0 1-2.4-4.1V9.3a4.8 4.8 0 0 1 2.4-4.2Z"/>', 11.6],
+  ['<rect x="5" y="2.2" width="14" height="18.6" rx="7"/>', 10.4],
+  ['<path d="M14.8 4.6A2.9 2.9 0 0 1 18.8 8.6A2.9 2.9 0 0 1 18.8 14.2A2.9 2.9 0 0 1 14.8 18.2A2.9 2.9 0 0 1 9.2 18.2A2.9 2.9 0 0 1 5.2 14.2A2.9 2.9 0 0 1 5.2 8.6A2.9 2.9 0 0 1 9.2 4.6A2.9 2.9 0 0 1 14.8 4.6Z"/>', 11.6],
+  ['<path d="M10 3.6a2.3 2.3 0 0 1 4 0l7 12.3a2.7 2.7 0 0 1-2.4 4.1H5.4A2.7 2.7 0 0 1 3 15.9Z"/>', 14],
+  ['<path d="M3.26 13.05C3.26 7.26 7.96 2.56 13.75 2.56L18.46 2.56C19.72 2.56 20.74 3.58 20.74 4.84L20.74 9.55C20.74 15.34 16.04 20.04 10.25 20.04L5.54 20.04C4.28 20.04 3.26 19.02 3.26 17.76Z"/>', 11.6],
 ];
 function seedOf(s) {
   let x = 2166136261;
@@ -206,13 +208,13 @@ function agentIcon(seed, size = 20) {
   const n = seedOf(typeof seed === "object" ? "" : seed);
   const shape = typeof seed === "object" ? seed.shape : n % AGENT_SHAPES.length;
   const color = typeof seed === "object" ? seed.color : AGENT_COLORS[(n >>> 8) % AGENT_COLORS.length];
-  const ey = shape === 6 ? 14.6 : shape === 4 ? 11 : 12.2;
+  const [body, ey] = AGENT_SHAPES[shape];
   const el = document.createElement("span");
   el.className = "agent-ico";
   el.style.width = el.style.height = size + "px";
   el.style.setProperty("--ac", color);
   el.setAttribute("aria-hidden", "true");
-  el.innerHTML = `<svg viewBox="0 0 24 24"><g class="ab">${AGENT_SHAPES[shape]}</g><g class="ae"><circle cx="9.6" cy="${ey}" r="1.35"/><circle cx="14.4" cy="${ey}" r="1.35"/></g></svg>`;
+  el.innerHTML = `<svg viewBox="0 0 24 24"><g class="aedge" transform="translate(0 1.4)">${body}</g><g class="ab">${body}</g><g class="ae"><rect x="9.9" y="${ey - 2.6}" width="2.4" height="5.2" rx="1.2"/><rect x="14.3" y="${ey - 2.6}" width="2.4" height="5.2" rx="1.2"/></g></svg>`;
   return el;
 }
 // The lead agent is Kite itself, so it wears the mark.

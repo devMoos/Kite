@@ -21,6 +21,7 @@ type VerifyReport struct {
 }
 
 // verify runs the verifier layer:
+//  0. runtime trajectory: every invariant (Kite's and the spec's) holds over the run so far
 //  1. machine-checkable postconditions from the spec (file predicates)
 //  2. verification commands (tests, lint, typecheck) through the policy gate
 //  3. diff review against the acceptance criteria and manual postconditions
@@ -29,6 +30,25 @@ func (a *Agent) verify(ctx context.Context) VerifyReport {
 	failed := 0
 	checked := 0
 	ranCmd := map[string]bool{}
+	type checkResult struct {
+		Name string `json:"name"`
+		OK   bool   `json:"ok"`
+	}
+	var results []checkResult
+	record := func(name string, ok bool) { results = append(results, checkResult{name, ok}) }
+
+	if a.traj != nil {
+		tr := a.traj.Check()
+		// Invariants gate the result but do not count as a test: a run is
+		// "verified" only when at least one real check ran.
+		if !tr.OK {
+			failed++
+		}
+		record("trajectory_invariants", tr.OK)
+		lines = append(lines, formatCheck(tr.OK, fmt.Sprintf("trajectory(%d rules)", tr.Rules), tr.Text()))
+		a.emit("trajectory", map[string]any{"phase": "verify", "ok": tr.OK, "facts": tr.Facts, "rules": tr.Rules,
+			"invariants": tr.Invariants, "violations": tr.Violations})
+	}
 
 	var conds []Condition
 	if a.spec != nil {
@@ -47,6 +67,7 @@ func (a *Agent) verify(ctx context.Context) VerifyReport {
 			if !ok {
 				failed++
 			}
+			record(c.Predicate(), ok)
 			lines = append(lines, formatCheck(ok, c.Predicate(), out))
 		default:
 			ok, detail, err := checkCondition(a.ws, c)
@@ -57,6 +78,7 @@ func (a *Agent) verify(ctx context.Context) VerifyReport {
 			if !ok {
 				failed++
 			}
+			record(c.Predicate(), ok)
 			lines = append(lines, formatCheck(ok, c.Predicate(), detail))
 		}
 	}
@@ -69,6 +91,7 @@ func (a *Agent) verify(ctx context.Context) VerifyReport {
 		if !ok {
 			failed++
 		}
+		record(fmt.Sprintf("command(%q)", cmd), ok)
 		lines = append(lines, formatCheck(ok, fmt.Sprintf("command(%q)", cmd), out))
 	}
 
@@ -80,6 +103,7 @@ func (a *Agent) verify(ctx context.Context) VerifyReport {
 			if !ok {
 				failed++
 			}
+			record("diff_review(acceptance_criteria)", ok)
 			lines = append(lines, formatCheck(ok, "diff_review(acceptance_criteria)", review))
 		}
 	}
@@ -87,17 +111,64 @@ func (a *Agent) verify(ctx context.Context) VerifyReport {
 	a.verifiedVersion = a.env.Changes.Version
 	rep := VerifyReport{OK: failed == 0, Checked: checked}
 	switch {
-	case checked == 0:
-		rep.Summary = "no verification available (no tests or checks configured)"
+	case failed == 0 && checked == 0:
+		rep.Summary = "invariants hold; no tests or checks configured"
 	case failed == 0:
-		rep.Summary = fmt.Sprintf("all %d checks passed", checked)
+		rep.Summary = fmt.Sprintf("all %d checks passed; invariants hold", checked)
 	default:
-		rep.Summary = fmt.Sprintf("%d of %d checks failed", failed, checked)
+		rep.Summary = fmt.Sprintf("%d of %d checks failed", failed, checked+1)
 	}
 	rep.Text = "Verification: " + rep.Summary + "\n" + strings.Join(lines, "\n")
 	a.lastVerify = rep.Text
-	a.emit("verify", map[string]any{"ok": rep.OK, "checked": checked, "failed": failed, "summary": rep.Summary, "report": truncateStr(rep.Text, 8000)})
+	a.emit("verify", map[string]any{"ok": rep.OK, "checked": checked, "failed": failed, "summary": rep.Summary, "report": truncateStr(rep.Text, 8000), "checks": results})
 	return rep
+}
+
+// checkPreconditions evaluates the spec's preconditions before any edit and
+// returns a note for the model (empty when there is nothing to report).
+// A failing precondition does not stop the run: it tells the agent that the
+// premise of the task may be wrong, which it must confirm or report.
+func (a *Agent) checkPreconditions(ctx context.Context) string {
+	if a.spec == nil || len(a.spec.Preconditions) == 0 {
+		return ""
+	}
+	var lines []string
+	failed := 0
+	type checkResult struct {
+		Name string `json:"name"`
+		OK   bool   `json:"ok"`
+	}
+	var results []checkResult
+	for _, c := range a.spec.Preconditions {
+		kind, arg, _ := strings.Cut(c.Check, ":")
+		var ok bool
+		var detail string
+		switch kind {
+		case "manual":
+			continue
+		case "command":
+			ok, detail = a.runVerifyCommand(ctx, arg)
+		default:
+			var err error
+			ok, detail, err = checkCondition(a.ws, c)
+			if err != nil {
+				ok, detail = false, err.Error()
+			}
+		}
+		if !ok {
+			failed++
+		}
+		results = append(results, checkResult{c.Predicate(), ok})
+		lines = append(lines, formatCheck(ok, c.Predicate(), detail))
+	}
+	if len(results) == 0 {
+		return ""
+	}
+	a.emit("precheck", map[string]any{"ok": failed == 0, "checks": results})
+	if failed == 0 {
+		return "## Preconditions (checked by Kite before you start)\nAll hold.\n" + strings.Join(lines, "\n")
+	}
+	return "## Preconditions (checked by Kite before you start)\n" + fmt.Sprintf("%d FAILED. The premise of the task may be wrong: confirm it before editing, and if it cannot hold, explain that to the user instead of guessing.\n", failed) + strings.Join(lines, "\n")
 }
 
 func formatCheck(ok bool, what, detail string) string {

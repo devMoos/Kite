@@ -56,28 +56,31 @@ Cancels the running task. Returns `{"cancelled": true|false}`.
 | Type | Data |
 |---|---|
 | `session` | `id, workspace, mode, permission, task` (a new task started) |
-| `spec` | `spec` (compiled intent), `formal` (Prolog-style rendering), `class` |
+| `spec` | `spec` (compiled intent, incl. `invariants` and `parallel_edits`), `formal` (Prolog-style rendering with the invariant rules), `class`, `reason` |
+| `precheck` | `ok, checks[{name, ok}]`: the spec's preconditions, checked before any edit |
 | `schedule` | `workflow` (direct/single/parallel), `reason`, `verify`, `foresight` |
 | `state` | FSM transition `from, to, reason, step` |
 | `route` | `model, tier, candidates, reason` |
 | `fallback`, `model_error` | model failover details |
 | `delta`, `reasoning` | streamed text (live only) |
-| `assistant` | complete assistant message |
-| `tool_call` | `id, tool, kind, summary, args` (args redacted) |
-| `policy` | `id, tool, decision, reason, by` |
-| `foresight` | world-model `prediction` for a risky action |
+| `assistant` | `content, tool_calls` (count) |
+| `tool_call` | `id, tool, kind, summary, args` (redacted), `paths, outside_paths, protected_paths, command, url` |
+| `policy` | `id, tool, decision, reason, by` (`policy`, `user`, `grant`, `invariant`), `predicted_harmful` |
+| `foresight` | `action, prediction, filtered`: world-model prediction for a risky action |
 | `approval_request` | `id, action, reason, prediction`: answer it (see below) |
 | `approval` | `id, decision, reason` |
-| `tool_result` | `id, tool, ok, output` (redacted), `denied` |
+| `tool_result` | `id, tool, ok, output` (redacted), `denied`, `exit` |
 | `file_changed` | `path, added, removed, diff` |
-| `plan` | `steps[{id, title, status}]` |
-| `subagent` | `subagent, task, event` (start, tool_call, done, result), `result` |
-| `usage` | `model, prompt_tokens, cached_tokens, completion_tokens, cache_hit_rate, cost_usd, task_cost_usd, latency_ms` |
+| `plan` | `steps[{id, title, status}]`, `note` |
+| `subagent` | `subagent, task, event` (start, tool_call, done, result), forwarded `data`; results add `result, ok, cost_usd, steps` |
+| `usage` | `model, prompt_tokens, cached_tokens, completion_tokens, cache_hit_rate, cost_usd, task_cost_usd, latency_ms, off_peak, estimated` |
 | `compact` | context compaction stats |
-| `verify` | `ok, checked, failed, summary, report` |
+| `verify` | `ok, checked, failed, summary, report, checks[{name, ok}]` |
+| `trajectory` | `phase` (`verify`, `final`), `ok, facts, rules, invariants, violations[{rule, subject}]`: the runtime trajectory check |
+| `changes` | `files`: the run's file changes, sent once before `done` |
 | `memory` | `learned` lessons |
-| `warning` | non-fatal problems (e.g. a plugin failed to start) |
-| `done` | `state, cost_usd, steps, repairs, verified, error, files_changed` |
+| `warning` | `message`: non-fatal problems (e.g. a plugin failed to start) |
+| `done` | `state, cost_usd, steps, repairs, verified, error, files_changed, invariants_hold`; always the last event of a run |
 
 ## Approvals
 
@@ -95,6 +98,7 @@ A request with no answer is denied after 15 minutes.
 | `GET /sessions/{id}/cost` | `total`, `by_model`, `cache_hit_rate` for the session |
 | `GET /sessions/{id}/diff` | `files[{path, added, removed, created, diff}]` |
 | `GET /sessions/{id}/audit` | the session's permission decisions |
+| `GET /sessions/{id}/trajectory` | re-checks the run's invariants from the stored event log: `ok, facts, rules, invariants, violations, program` (same as `kite check`) |
 | `GET /cost?days=30` | usage grouped by `total`, `model`, `provider`, `day` and `session` (calls, tokens, cached tokens, p95 latency, cost), plus `budget`: `daily_usd`, `per_task_usd`, `downgrade_at`, `spent_today` |
 | `GET /audit` | recent permission decisions across sessions |
 | `GET /models` | models with provider, id, context window, prices, tiers, `available` (key present) |

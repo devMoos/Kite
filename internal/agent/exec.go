@@ -100,10 +100,29 @@ func (a *Agent) execOne(ctx context.Context, call llm.ToolCall) callOutcome {
 		return callOutcome{content: "ERROR: " + err.Error(), failed: true}
 	}
 	act.Summary = a.redact.Redact(act.Summary)
-	a.emit("tool_call", map[string]any{"id": call.ID, "tool": name, "kind": act.Kind, "summary": act.Summary, "args": a.redact.Redact(truncateStr(string(args), 2000))})
+	facts := a.actionFacts(act)
+	a.emit("tool_call", map[string]any{"id": call.ID, "tool": name, "kind": act.Kind, "summary": act.Summary, "args": a.redact.Redact(truncateStr(string(args), 2000)),
+		"paths": facts.paths, "outside_paths": facts.outside, "protected_paths": facts.protected, "command": a.redact.Redact(act.Command), "url": act.URL})
 
 	verdict := a.engine.Evaluate(act)
 	decidedBy := "policy"
+	if strings.HasPrefix(verdict.Reason, policy.GrantedPrefix) {
+		decidedBy = "grant"
+	}
+
+	// Runtime verification: would this action break an invariant of the run
+	// (spec invariants such as "no_write:tests/**", or Kite's own)? Invariants
+	// are hard rules: no approval can override them, so check before asking.
+	if verdict.Decision != policy.Deny && act.Kind != policy.KindRead && act.Kind != policy.KindMeta && a.traj != nil {
+		by := decidedBy
+		if verdict.Decision == policy.Ask {
+			by = "user"
+		}
+		if vs := a.traj.WouldViolate(name, string(act.Kind), facts.paths, facts.outside, facts.protected, act.Command, act.URL, by); len(vs) > 0 {
+			verdict = policy.Verdict{Decision: policy.Deny, Reason: "breaks a run invariant: " + vs[0].Rule + " (" + vs[0].Subject + ")"}
+			decidedBy = "invariant"
+		}
+	}
 
 	// World model: predict the outcome of risky actions before running them.
 	var pred *Prediction
@@ -143,7 +162,8 @@ func (a *Agent) execOne(ctx context.Context, call llm.ToolCall) callOutcome {
 		SessionID: a.sess.ID, Tool: name, Kind: string(act.Kind), Summary: act.Summary,
 		Decision: string(verdict.Decision), Reason: verdict.Reason, DecidedBy: decidedBy,
 	})
-	a.emit("policy", map[string]any{"id": call.ID, "tool": name, "decision": verdict.Decision, "reason": verdict.Reason, "by": decidedBy})
+	a.emit("policy", map[string]any{"id": call.ID, "tool": name, "decision": verdict.Decision, "reason": verdict.Reason, "by": decidedBy,
+		"predicted_harmful": pred != nil && pred.Blocks()})
 
 	if verdict.Decision != policy.Allow {
 		msg := fmt.Sprintf("DENIED by Kite policy: %s. Do not retry the same action; choose another approach or explain to the user what is needed.", verdict.Reason)
@@ -179,7 +199,14 @@ func (a *Agent) execOne(ctx context.Context, call llm.ToolCall) callOutcome {
 		outcome = "error: " + truncateStr(errString(runErr), 200)
 	}
 	_ = a.deps.Store.SetAuditOutcome(context.Background(), auditID, outcome)
-	a.emit("tool_result", map[string]any{"id": call.ID, "tool": name, "ok": ok, "output": truncateStr(content, 4000)})
+	result := map[string]any{"id": call.ID, "tool": name, "ok": ok, "output": truncateStr(content, 4000)}
+	var ee *tools.ExitError
+	if errors.As(runErr, &ee) {
+		result["exit"] = ee.Code
+	} else if act.Kind == policy.KindExec && ok {
+		result["exit"] = 0
+	}
+	a.emit("tool_result", result)
 	if pred != nil {
 		a.emit("foresight_check", map[string]any{"tool": name, "predicted": pred.Outcome, "actual_ok": ok})
 	}
@@ -198,6 +225,27 @@ func (a *Agent) execOne(ctx context.Context, call llm.ToolCall) callOutcome {
 		a.emit("plan", map[string]any{"steps": steps, "note": note})
 	}
 	return callOutcome{content: content, failed: !ok}
+}
+
+type actionFacts struct{ paths, outside, protected []string }
+
+// actionFacts describes an action's paths for the trajectory: workspace paths
+// relative and slash-separated, others absolute.
+func (a *Agent) actionFacts(act policy.Action) actionFacts {
+	f := actionFacts{paths: []string{}, outside: []string{}, protected: []string{}}
+	for _, p := range act.Paths {
+		rel := p
+		if a.ws.Contains(p) {
+			rel = a.ws.Rel(p)
+		} else {
+			f.outside = append(f.outside, rel)
+		}
+		f.paths = append(f.paths, rel)
+		if a.engine.IsProtected(p) {
+			f.protected = append(f.protected, rel)
+		}
+	}
+	return f
 }
 
 func truncateStr(s string, n int) string {

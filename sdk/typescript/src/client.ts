@@ -1,0 +1,320 @@
+import { KiteError } from "./error.js";
+import type { KiteEvent } from "./events.js";
+import { parseSSE, type SSEMessage } from "./sse.js";
+import type {
+  TrajectoryReport,
+  ApiKey,
+  ApprovalDecision,
+  ApprovalRequest,
+  ApprovalResponse,
+  AuditRecord,
+  CancelResponse,
+  CostOptions,
+  CostReport,
+  CreateKeyResponse,
+  CreateSessionRequest,
+  HealthResponse,
+  Memory,
+  ModelsResponse,
+  PluginsResponse,
+  RevokeKeyResponse,
+  SendMessageResponse,
+  Session,
+  SessionCost,
+  SessionDetail,
+  SessionDiff,
+} from "./types.js";
+
+export interface KiteClientOptions {
+  /** Server URL, e.g. "http://127.0.0.1:7878". */
+  baseUrl: string;
+  /** API key ("kite_…"). Sent as `Authorization: Bearer <key>`. */
+  apiKey?: string;
+  /** Custom fetch. Defaults to the global fetch. */
+  fetch?: typeof fetch;
+  /** Extra headers sent with every request. */
+  headers?: Record<string, string>;
+}
+
+export interface StreamOptions {
+  /** Replay stored events with a sequence number greater than this, then follow live ones. Default 0 (all). */
+  after?: number;
+  /** Stops the stream. The iterator then ends without throwing. */
+  signal?: AbortSignal;
+  /**
+   * Reconnect when the connection drops, resuming after the last seen `seq`.
+   * HTTP errors (401, 404, ...) are still thrown. Default false.
+   */
+  reconnect?: boolean;
+  /** Delay before reconnecting, in ms. The server's `retry:` field overrides it. Default 1000. */
+  retryDelayMs?: number;
+}
+
+type Query = Record<string, string | number | boolean | undefined>;
+
+/** Client for the Kite HTTP API (`kite serve`). */
+export class KiteClient {
+  readonly baseUrl: string;
+  readonly apiKey: string | undefined;
+  private readonly fetchImpl: typeof fetch;
+  private readonly extraHeaders: Record<string, string>;
+
+  constructor(options: KiteClientOptions) {
+    if (!options || !options.baseUrl) throw new TypeError("KiteClient: baseUrl is required");
+    this.baseUrl = options.baseUrl.replace(/\/+$/, "");
+    this.apiKey = options.apiKey;
+    const f = options.fetch ?? (typeof globalThis.fetch === "function" ? globalThis.fetch.bind(globalThis) : undefined);
+    if (!f) throw new TypeError("KiteClient: no global fetch; pass options.fetch");
+    this.fetchImpl = f;
+    this.extraHeaders = { ...options.headers };
+  }
+
+  // ---------- sessions ----------
+
+  /** `GET /api/health` (no auth needed). */
+  health(): Promise<HealthResponse> {
+    return this.request("GET", "/api/health");
+  }
+
+  /** `GET /sessions`: recent sessions, newest first. */
+  listSessions(options: { limit?: number } = {}): Promise<Session[]> {
+    return this.request("GET", "/sessions", { query: { limit: options.limit } });
+  }
+
+  /** `GET /sessions/{id}`. `id` can be a unique prefix. */
+  getSession(id: string): Promise<SessionDetail> {
+    return this.request("GET", `/sessions/${seg(id)}`);
+  }
+
+  /** `POST /sessions`: creates a session and starts `task` if set. */
+  createSession(req: CreateSessionRequest): Promise<Session> {
+    return this.request("POST", "/sessions", { body: req });
+  }
+
+  /** `POST /sessions/{id}/messages`: sends a follow-up. Throws KiteError 409 if a task is running. */
+  sendMessage(id: string, content: string): Promise<SendMessageResponse> {
+    return this.request("POST", `/sessions/${seg(id)}/messages`, { body: { content } });
+  }
+
+  /** `POST /sessions/{id}/cancel`: cancels the running task. */
+  cancel(id: string): Promise<CancelResponse> {
+    return this.request("POST", `/sessions/${seg(id)}/cancel`);
+  }
+
+  /** `GET /sessions/{id}/diff`: the latest set of changed files. */
+  diff(id: string): Promise<SessionDiff> {
+    return this.request("GET", `/sessions/${seg(id)}/diff`);
+  }
+
+  // ---------- events ----------
+
+  /** `GET /sessions/{id}/events?format=json`: stored events after `after` (live-only events are not included). */
+  events(id: string, options: { after?: number } = {}): Promise<KiteEvent[]> {
+    return this.request("GET", `/sessions/${seg(id)}/events`, { query: { format: "json", after: options.after } });
+  }
+
+  /**
+   * Follows a session's events over Server-Sent Events: stored events after
+   * `after` first, then live ones. The server keeps the stream open, so stop with
+   * `break` (which closes the connection) or an AbortSignal.
+   *
+   *     for await (const e of kite.stream(id)) {
+   *       if (e.type === "done") break;
+   *     }
+   */
+  async *stream(id: string, options: StreamOptions = {}): AsyncGenerator<KiteEvent, void, undefined> {
+    const outer = options.signal;
+    let after = options.after ?? 0;
+    let delay = options.retryDelayMs ?? 1000;
+    for (;;) {
+      if (outer?.aborted) return;
+      const ac = new AbortController();
+      const onAbort = () => ac.abort(outer?.reason);
+      outer?.addEventListener("abort", onAbort, { once: true });
+      try {
+        let res: Response;
+        try {
+          res = await this.fetchImpl(this.url(`/sessions/${seg(id)}/events`, { after }), {
+            method: "GET",
+            headers: this.headers({ Accept: "text/event-stream" }),
+            signal: ac.signal,
+          });
+        } catch (err) {
+          if (outer?.aborted) return;
+          if (!options.reconnect) throw err;
+          await sleep(delay, outer);
+          continue;
+        }
+        if (!res.ok) throw await KiteError.fromResponse(res);
+        if (!res.body) throw new KiteError(res.status, "event stream has no body");
+        try {
+          for await (const msg of parseSSE(res.body, (ms) => (delay = ms))) {
+            const ev = toEvent(msg);
+            if (!ev) continue;
+            const seq = typeof ev.seq === "number" ? ev.seq : 0;
+            if (seq > 0) {
+              if (seq <= after) continue; // already seen (resume)
+              after = seq;
+            }
+            yield ev;
+          }
+        } catch (err) {
+          if (outer?.aborted) return;
+          if (!options.reconnect) throw err;
+        }
+        if (!options.reconnect || outer?.aborted) return;
+        await sleep(delay, outer);
+      } finally {
+        outer?.removeEventListener("abort", onAbort);
+        ac.abort(); // close the connection when the consumer stops early
+      }
+    }
+  }
+
+  // ---------- approvals ----------
+
+  /** `GET /sessions/{id}/approvals`: pending approval requests. */
+  listApprovals(id: string): Promise<ApprovalRequest[]> {
+    return this.request("GET", `/sessions/${seg(id)}/approvals`);
+  }
+
+  /** Answers an approval request. `"always"` grants the same command prefix or tool for the rest of the session. */
+  approve(id: string, approvalId: string, decision: ApprovalDecision = "allow"): Promise<ApprovalResponse> {
+    return this.request("POST", `/sessions/${seg(id)}/approvals/${seg(approvalId)}`, { body: { decision } });
+  }
+
+  /** Denies an approval request. */
+  deny(id: string, approvalId: string): Promise<ApprovalResponse> {
+    return this.approve(id, approvalId, "deny");
+  }
+
+  // ---------- accounting ----------
+
+  /** `GET /sessions/{id}/cost`. */
+  sessionCost(id: string): Promise<SessionCost> {
+    return this.request("GET", `/sessions/${seg(id)}/cost`);
+  }
+
+  /** `GET /cost`: usage across sessions, grouped, plus the budget. */
+  cost(options: CostOptions = {}): Promise<CostReport> {
+    return this.request("GET", "/cost", { query: { days: options.days, mine: options.mine ? 1 : undefined } });
+  }
+
+  /** `GET /sessions/{id}/audit`: the session's permission decisions. */
+  sessionAudit(id: string): Promise<AuditRecord[]> {
+    return this.request("GET", `/sessions/${seg(id)}/audit`);
+  }
+
+  /** `GET /sessions/{id}/trajectory`: re-check the run's invariants from its event log. */
+  trajectory(id: string): Promise<TrajectoryReport> {
+    return this.request("GET", `/sessions/${seg(id)}/trajectory`);
+  }
+
+  /** `GET /audit`: recent permission decisions across sessions. */
+  audit(): Promise<AuditRecord[]> {
+    return this.request("GET", "/audit");
+  }
+
+  // ---------- server ----------
+
+  /** `GET /models`. */
+  models(): Promise<ModelsResponse> {
+    return this.request("GET", "/models");
+  }
+
+  /** `GET /plugins`: installed MCP plugins and the catalog. */
+  plugins(): Promise<PluginsResponse> {
+    return this.request("GET", "/plugins");
+  }
+
+  /** `GET /keys`. */
+  listKeys(): Promise<ApiKey[]> {
+    return this.request("GET", "/keys");
+  }
+
+  /** `POST /keys`: the returned `token` is shown only once. */
+  createKey(name: string): Promise<CreateKeyResponse> {
+    return this.request("POST", "/keys", { body: { name } });
+  }
+
+  /** `POST /keys/{id}/revoke`: by id or prefix. Throws KiteError 409 for the key making the request. */
+  revokeKey(idOrPrefix: string): Promise<RevokeKeyResponse> {
+    return this.request("POST", `/keys/${seg(idOrPrefix)}/revoke`);
+  }
+
+  /** `GET /memory`: persistent memory entries for a project. */
+  memory(workspace: string): Promise<Memory[]> {
+    return this.request("GET", "/memory", { query: { workspace } });
+  }
+
+  /** `GET /files`: up to 20 project file paths matching `q` (names only). */
+  async files(workspace: string, q?: string): Promise<string[]> {
+    const out = await this.request<{ files: string[] }>("GET", "/files", { query: { workspace, q } });
+    return out.files;
+  }
+
+  // ---------- plumbing ----------
+
+  private url(path: string, query?: Query): string {
+    let u = this.baseUrl + path;
+    if (query) {
+      const p = new URLSearchParams();
+      for (const [k, v] of Object.entries(query)) if (v !== undefined) p.set(k, String(v));
+      const s = p.toString();
+      if (s) u += "?" + s;
+    }
+    return u;
+  }
+
+  private headers(extra: Record<string, string>): Record<string, string> {
+    const h: Record<string, string> = { ...this.extraHeaders, ...extra };
+    if (this.apiKey) h["Authorization"] = `Bearer ${this.apiKey}`;
+    return h;
+  }
+
+  private async request<T>(method: string, path: string, opts: { query?: Query; body?: unknown } = {}): Promise<T> {
+    const extra: Record<string, string> = { Accept: "application/json" };
+    if (opts.body !== undefined) extra["Content-Type"] = "application/json";
+    const init: RequestInit = { method, headers: this.headers(extra) };
+    if (opts.body !== undefined) init.body = JSON.stringify(opts.body);
+    const res = await this.fetchImpl(this.url(path, opts.query), init);
+    if (!res.ok) throw await KiteError.fromResponse(res);
+    const text = await res.text();
+    if (!text) return undefined as T;
+    try {
+      return JSON.parse(text) as T;
+    } catch {
+      throw new KiteError(res.status, `invalid JSON in response to ${method} ${path}`, { body: text });
+    }
+  }
+}
+
+function seg(s: string): string {
+  return encodeURIComponent(s);
+}
+
+function toEvent(msg: SSEMessage): KiteEvent | undefined {
+  let v: unknown;
+  try {
+    v = JSON.parse(msg.data);
+  } catch {
+    return undefined; // not a Kite event
+  }
+  if (!v || typeof v !== "object") return undefined;
+  const ev = v as Record<string, unknown>;
+  if (typeof ev["type"] !== "string") ev["type"] = msg.event;
+  return ev as unknown as KiteEvent;
+}
+
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal?.aborted) return resolve();
+    const done = () => {
+      clearTimeout(t);
+      signal?.removeEventListener("abort", done);
+      resolve();
+    };
+    const t = setTimeout(done, ms);
+    signal?.addEventListener("abort", done, { once: true });
+  });
+}

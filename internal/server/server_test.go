@@ -98,6 +98,17 @@ func TestAPI(t *testing.T) {
 	if c["total"] == nil {
 		t.Fatalf("cost: %v", c)
 	}
+	var tr struct {
+		OK         bool  `json:"ok"`
+		Facts      int   `json:"facts"`
+		Violations []any `json:"violations"`
+	}
+	if rec := do("GET", "/sessions/"+sess.ID+"/trajectory", nil, true); rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &tr) != nil || !tr.OK || tr.Facts == 0 || tr.Violations == nil {
+		t.Fatalf("trajectory: %d %s", rec.Code, rec.Body)
+	}
+	if rec := do("GET", "/sessions/nope/trajectory", nil, true); rec.Code != 404 {
+		t.Fatalf("trajectory unknown: %d", rec.Code)
+	}
 	if rec := do("POST", "/sessions/"+sess.ID+"/messages", map[string]any{"content": "and now?"}, true); rec.Code != 202 {
 		t.Fatalf("message: %d %s", rec.Code, rec.Body)
 	}

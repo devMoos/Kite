@@ -138,7 +138,7 @@ func (e *Engine) Evaluate(a Action) Verdict {
 		granted := e.grants[GrantKey(a)]
 		e.mu.Unlock()
 		if granted {
-			return Verdict{Decision: Allow, Reason: "allowed earlier in this session: " + v.Reason}
+			return Verdict{Decision: Allow, Reason: GrantedPrefix + v.Reason}
 		}
 	}
 	return v
@@ -315,6 +315,12 @@ func (e *Engine) evalPlugin(a Action) Verdict {
 	}
 	return ask(fmt.Sprintf("plugin tool %s/%s may change external state", a.Plugin, a.PluginTool))
 }
+
+// IsProtected reports whether abs matches a protected path (secrets, keys).
+func (e *Engine) IsProtected(abs string) bool { return e.protected(abs) }
+
+// GrantedPrefix starts the reason of a verdict that a session-wide grant allowed.
+const GrantedPrefix = "allowed earlier in this session: "
 
 func (e *Engine) protected(abs string) bool {
 	rel := e.ws.Rel(abs)

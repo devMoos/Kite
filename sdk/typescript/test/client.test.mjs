@@ -1,0 +1,280 @@
+// Tests the compiled SDK (dist/) against a fake Kite server. Run `npm run build` first.
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import http from "node:http";
+import { once } from "node:events";
+import { KiteClient, KiteError, parseSSE } from "../dist/index.js";
+
+const KEY = "kite_test";
+const seen = { sessionBodies: [], afters: {}, closed: {}, approvals: [], limits: [] };
+let server;
+let base;
+
+function sendJSON(res, code, value, headers = {}) {
+  res.writeHead(code, { "Content-Type": "application/json", ...headers });
+  res.end(JSON.stringify(value));
+}
+
+async function readBody(req) {
+  const chunks = [];
+  for await (const c of req) chunks.push(c);
+  const s = Buffer.concat(chunks).toString("utf8");
+  return s ? JSON.parse(s) : undefined;
+}
+
+const ev = (seq, type, data) => JSON.stringify({ seq, type, time: "2026-01-01T00:00:00Z", data });
+const tick = () => new Promise((r) => setTimeout(r, 5));
+
+// Writes chunks with small pauses so the client sees them as separate reads.
+async function writeChunks(res, chunks) {
+  for (const c of chunks) {
+    res.write(c);
+    await tick();
+  }
+}
+
+function waitFor(cond, ms = 2000) {
+  const start = Date.now();
+  return new Promise((resolve, reject) => {
+    const check = () => {
+      if (cond()) return resolve();
+      if (Date.now() - start > ms) return reject(new Error("timed out"));
+      setTimeout(check, 5);
+    };
+    check();
+  });
+}
+
+async function sse(req, res, id, after) {
+  (seen.afters[id] ??= []).push(after);
+  req.on("close", () => (seen.closed[id] = (seen.closed[id] ?? 0) + 1));
+  res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" });
+  if (id === "s1") {
+    await writeChunks(res, [
+      ": ping\n\n",
+      `id: 1\nevent: state\ndata: ${ev(1, "state", { from: "", to: "compile", reason: "start", step: 0 })}\n\n`,
+      // multi-line data, CRLF line endings
+      'id: 2\r\nevent: assistant\r\ndata: {"seq":2,"type":"assistant",\r\n',
+      'data: "time":"t","data":{"content":"line1\\nline2","tool_calls":0}}\r\n\r\n',
+      // live-only event without id or seq, split mid-field and between CR and LF
+      "event: del",
+      'ta\ndata: {"type":"delta","session_id":"s1","time":"t","data":{"text":"hi"}}\r',
+      "\n\r\n",
+      // comment inside a message, then a field without the optional space
+      `id: 3\n: keepalive\nevent: approval_request\ndata:${ev(3, "approval_request", {
+        id: "apr_1",
+        action: { tool: "bash", kind: "exec", command: "rm -rf build", summary: "rm -rf build" },
+        reason: "exec needs approval",
+      })}\n\n`,
+      `id: 4\nevent: done\ndata: ${ev(4, "done", { state: "done", cost_usd: 0.01, steps: 3, repairs: 0, verified: true, error: "", files_changed: 1 })}\n\n`,
+    ]);
+    return; // keep the stream open, like the real server
+  }
+  if (id === "s2") {
+    if (after === 0) {
+      // first connection: two events, then the connection drops
+      await writeChunks(res, [
+        "retry: 10\n\n",
+        `id: 1\nevent: state\ndata: ${ev(1, "state", { from: "", to: "plan", reason: "", step: 1 })}\n\n`,
+        `id: 2\nevent: state\ndata: ${ev(2, "state", { from: "plan", to: "execute", reason: "", step: 2 })}\n\n`,
+      ]);
+      res.end();
+      return;
+    }
+    // resumed connection: a duplicate the client must skip, then the end
+    await writeChunks(res, [
+      `id: 2\nevent: state\ndata: ${ev(2, "state", { from: "plan", to: "execute", reason: "", step: 2 })}\n\n`,
+      `id: 3\nevent: done\ndata: ${ev(3, "done", { state: "done", cost_usd: 0, steps: 2, repairs: 0, verified: true, error: "", files_changed: 0 })}\n\n`,
+    ]);
+    return;
+  }
+  if (id === "s3") {
+    await writeChunks(res, [`id: 1\nevent: warning\ndata: ${ev(1, "warning", { message: "slow" })}\n\n`]);
+    return; // then nothing: the client aborts
+  }
+}
+
+before(async () => {
+  server = http.createServer(async (req, res) => {
+    const url = new URL(req.url, "http://localhost");
+    const p = url.pathname;
+    if (req.method === "GET" && p === "/api/health") return sendJSON(res, 200, { ok: true, version: "test" });
+    if (req.headers.authorization !== `Bearer ${KEY}`) return sendJSON(res, 401, { error: "invalid or revoked API key" });
+    const body = req.method === "POST" ? await readBody(req) : undefined;
+    let m;
+    if (req.method === "POST" && p === "/sessions") {
+      seen.sessionBodies.push(body);
+      if (!body?.workspace) return sendJSON(res, 400, { error: "workspace is required (absolute path to a project directory)" });
+      return sendJSON(res, 201, {
+        id: "ses_1", title: "", workspace: body.workspace, mode: body.mode ?? "auto", permission: "workspace-write",
+        status: "idle", state: "", created_at: "t", updated_at: "t", cost_usd: 0,
+      });
+    }
+    if (req.method === "GET" && p === "/sessions") {
+      seen.limits.push(url.searchParams.get("limit"));
+      return sendJSON(res, 200, []);
+    }
+    if (req.method === "GET" && (m = p.match(/^\/sessions\/([^/]+)\/events$/))) {
+      const id = decodeURIComponent(m[1]);
+      if (!["s1", "s2", "s3"].includes(id)) return sendJSON(res, 404, { error: "session not found" });
+      const afterN = Number(url.searchParams.get("after") ?? 0);
+      if (url.searchParams.get("format") === "json" || !String(req.headers.accept).includes("text/event-stream")) {
+        return sendJSON(res, 200, [{ session_id: id, seq: afterN + 1, type: "warning", time: "t", data: { message: "x" } }]);
+      }
+      return sse(req, res, id, afterN);
+    }
+    if (req.method === "POST" && p === "/sessions/s1/messages") return sendJSON(res, 409, { error: "session is busy; wait for the current task or cancel it" });
+    if (req.method === "POST" && (m = p.match(/^\/sessions\/s1\/approvals\/([^/]+)$/))) {
+      if (m[1] !== "apr_1") return sendJSON(res, 404, { error: "no pending approval with that id" });
+      seen.approvals.push(body);
+      return sendJSON(res, 200, { ok: true });
+    }
+    if (req.method === "GET" && p === "/cost") return sendJSON(res, 429, { error: "rate limit exceeded" }, { "Retry-After": "10" });
+    if (req.method === "GET" && p === "/models") {
+      res.writeHead(500, { "Content-Type": "text/plain" });
+      return res.end("boom");
+    }
+    if (req.method === "GET" && p === "/files") {
+      return sendJSON(res, 200, { files: [`${url.searchParams.get("workspace")}:${url.searchParams.get("q")}`] });
+    }
+    if (req.method === "POST" && p === "/keys") {
+      return sendJSON(res, 201, { key: { id: "key_2", name: body.name, prefix: "kite_ab", created_at: "t", last_used: "t", revoked: false }, token: "kite_secret" });
+    }
+    return sendJSON(res, 404, { error: "not found" });
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  base = `http://127.0.0.1:${server.address().port}/`; // trailing slash on purpose
+});
+
+after(() => {
+  server.closeAllConnections();
+  server.close();
+});
+
+const client = () => new KiteClient({ baseUrl: base, apiKey: KEY });
+
+test("health works without a key", async () => {
+  const h = await new KiteClient({ baseUrl: base }).health();
+  assert.deepEqual(h, { ok: true, version: "test" });
+});
+
+test("createSession sends the body and returns the session", async () => {
+  const s = await client().createSession({ workspace: "/w", task: "fix it", mode: "fast" });
+  assert.equal(s.id, "ses_1");
+  assert.equal(s.workspace, "/w");
+  assert.equal(s.mode, "fast");
+  assert.deepEqual(seen.sessionBodies.at(-1), { workspace: "/w", task: "fix it", mode: "fast" });
+});
+
+test("listSessions passes limit", async () => {
+  assert.deepEqual(await client().listSessions({ limit: 5 }), []);
+  assert.equal(seen.limits.at(-1), "5");
+});
+
+test("errors carry status and server message", async () => {
+  await assert.rejects(new KiteClient({ baseUrl: base, apiKey: "bad" }).createSession({ workspace: "/w" }), (e) => {
+    assert.ok(e instanceof KiteError);
+    assert.equal(e.status, 401);
+    assert.equal(e.message, "invalid or revoked API key");
+    return true;
+  });
+  await assert.rejects(client().createSession({ workspace: "" }), { name: "KiteError", status: 400, message: /workspace is required/ });
+  await assert.rejects(client().sendMessage("s1", "more"), { status: 409, message: /busy/ });
+  await assert.rejects(client().cost(), (e) => e instanceof KiteError && e.status === 429 && e.retryAfter === 10);
+  await assert.rejects(client().models(), { status: 500, message: "boom" });
+  await assert.rejects(client().approve("s1", "apr_nope"), { status: 404 });
+});
+
+test("stream parses SSE: multi-line data, comments, ids, CRLF, split chunks", async () => {
+  const got = [];
+  for await (const e of client().stream("s1")) {
+    got.push(e);
+    if (e.type === "done") break;
+  }
+  assert.deepEqual(got.map((e) => e.type), ["state", "assistant", "delta", "approval_request", "done"]);
+  assert.deepEqual(got.map((e) => e.seq), [1, 2, undefined, 3, 4]);
+  assert.equal(got[1].data.content, "line1\nline2");
+  assert.equal(got[2].data.text, "hi");
+  assert.equal(got[3].data.action.command, "rm -rf build");
+  assert.equal(got[4].data.verified, true);
+  assert.deepEqual(seen.afters.s1, [0]);
+  // breaking out of the loop closes the connection
+  await waitFor(() => seen.closed.s1 === 1);
+});
+
+test("approve and deny post the decision", async () => {
+  const c = client();
+  assert.deepEqual(await c.approve("s1", "apr_1"), { ok: true });
+  await c.approve("s1", "apr_1", "always");
+  await c.deny("s1", "apr_1");
+  assert.deepEqual(seen.approvals.map((b) => b.decision), ["allow", "always", "deny"]);
+});
+
+test("stream resumes with after and reconnects after the last seq", async () => {
+  const got = [];
+  const t0 = Date.now();
+  for await (const e of client().stream("s2", { reconnect: true, retryDelayMs: 5000 })) {
+    got.push(e.seq);
+    if (e.type === "done") break;
+  }
+  assert.deepEqual(got, [1, 2, 3]); // the duplicate 2 is skipped
+  assert.ok(Date.now() - t0 < 2000, "retry: 10 should override the 5 s delay");
+  assert.deepEqual(seen.afters.s2, [0, 2]);
+
+  const resumed = [];
+  for await (const e of client().stream("s2", { after: 2 })) {
+    resumed.push(e.seq);
+    if (e.type === "done") break;
+  }
+  assert.deepEqual(resumed, [3]);
+  assert.equal(seen.afters.s2.at(-1), 2);
+});
+
+test("stream stops quietly on abort and closes the connection", async () => {
+  const ac = new AbortController();
+  const got = [];
+  for await (const e of client().stream("s3", { signal: ac.signal })) {
+    got.push(e.type);
+    ac.abort();
+  }
+  assert.deepEqual(got, ["warning"]);
+  await waitFor(() => seen.closed.s3 === 1);
+});
+
+test("stream throws KiteError for HTTP errors", async () => {
+  await assert.rejects(async () => {
+    for await (const _ of client().stream("missing", { reconnect: true })) {
+      // unreachable
+    }
+  }, { name: "KiteError", status: 404, message: "session not found" });
+});
+
+test("events, files and keys", async () => {
+  const c = client();
+  const evs = await c.events("s1", { after: 7 });
+  assert.equal(evs[0].seq, 8);
+  assert.deepEqual(await c.files("/my app", "main"), ["/my app:main"]);
+  const k = await c.createKey("ci");
+  assert.equal(k.token, "kite_secret");
+  assert.equal(k.key.name, "ci");
+});
+
+test("parseSSE: BOM, CR-only lines, id carry-over, bare field, retry, partial tail", async () => {
+  const enc = new TextEncoder();
+  const chunks = ["﻿id: 9\rdata: a\r", "data\r\r", "retry: 42\n\n", "event: x\ndata: b\n\n", "data: never dispatched"];
+  const body = new ReadableStream({
+    start(ctrl) {
+      for (const c of chunks) ctrl.enqueue(enc.encode(c));
+      ctrl.close();
+    },
+  });
+  const msgs = [];
+  const retries = [];
+  for await (const m of parseSSE(body, (ms) => retries.push(ms))) msgs.push(m);
+  assert.deepEqual(retries, [42]);
+  assert.deepEqual(msgs, [
+    { event: "message", data: "a\n", id: "9" },
+    { event: "x", data: "b", id: "9" },
+  ]);
+});

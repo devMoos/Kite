@@ -1092,7 +1092,7 @@ async function renderSession(id) {
       }
       case "policy":
         if (data.decision === "allow") break;
-        row("shield", data.decision === "deny" ? "bad" : "warn", tag(data.decision), " ", data.tool, h("div", { class: "sub" }, data.reason));
+        row("shield", data.decision === "deny" ? "bad" : "warn", tag(data.decision), " ", data.tool, data.by === "invariant" ? [" ", tag("invariant", "bad")] : null, h("div", { class: "sub" }, data.reason));
         break;
       case "approval_request": showApproval(data); break;
       case "approval":
@@ -1148,6 +1148,24 @@ async function renderSession(id) {
           h("details", { open: !data.ok }, h("summary", { class: "sub" }, "report"), h("pre", {}, data.report || "")));
         if (planFromSpec) { planSteps = planSteps.map(x => ({ ...x, status: data.ok ? "done" : "pending" })); paintPlan(); }
         break;
+      case "precheck": {
+        const checks = data.checks || [];
+        const bad = checks.filter(c => !c.ok).length;
+        row(bad ? "alert" : "check", bad ? "warn" : "quiet", bad ? `Preconditions: ${bad} of ${checks.length} failed` : `Preconditions: all ${checks.length} hold`,
+          h("details", { open: bad > 0 }, h("summary", { class: "sub" }, "checks"), h("pre", {}, checks.map(c => `${c.ok ? "PASS" : "FAIL"}  ${c.name}`).join("\n"))));
+        break;
+      }
+      case "trajectory": {
+        if (data.phase !== "final" && data.ok) break; // the verify report already lists a passing check
+        const v = data.violations || [];
+        const inv = data.invariants || [];
+        row(data.ok ? "shieldCheck" : "alert", data.ok ? "ok" : "bad",
+          tag(data.ok ? "invariants hold" : `${v.length} invariant violation${v.length === 1 ? "" : "s"}`, data.ok ? "ok" : "bad"),
+          " ", h("span", { class: "muted" }, `${data.rules} rules over ${data.facts} facts`),
+          inv.length ? h("div", { class: "sub" }, "Run invariants: ", ...inv.map(x => h("code", {}, x)).flatMap((c, i) => i ? [" ", c] : [c])) : null,
+          v.length ? h("pre", {}, v.map(x => `${x.rule}: ${x.subject}`).join("\n")) : null);
+        break;
+      }
       case "file_changed": {
         const el = row("pencil", "", citeTag(data.path), h("code", {}, data.path), " ", h("span", { class: "add-n" }, "+" + data.added), " ", h("span", { class: "del-n" }, "−" + data.removed));
         linkPath(el, data.path);
@@ -1218,7 +1236,7 @@ async function renderSession(id) {
   api(`/sessions/${s.id}/approvals`).then(list => list.forEach(r => showApproval({ id: r.id, action: r.action, reason: r.reason, prediction: r.prediction }))).catch(() => {});
   const es = new EventSource(`/sessions/${encodeURIComponent(s.id)}/events?token=${encodeURIComponent(state.key)}`);
   state.es = es;
-  const types = ["delta", "assistant", "tool_call", "tool_result", "policy", "approval_request", "approval", "state", "route", "fallback", "usage", "spec", "schedule", "plan", "foresight", "verify", "file_changed", "changes", "subagent", "memory", "compact", "warning", "model_error", "error", "done", "session"];
+  const types = ["delta", "assistant", "tool_call", "tool_result", "policy", "approval_request", "approval", "state", "route", "fallback", "usage", "spec", "schedule", "plan", "foresight", "verify", "precheck", "trajectory", "file_changed", "changes", "subagent", "memory", "compact", "warning", "model_error", "done", "session"];
   for (const t of types) es.addEventListener(t, (e) => {
     const ev = JSON.parse(e.data);
     add(ev.type, ev.data, ev.time);

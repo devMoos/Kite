@@ -77,6 +77,9 @@ type Options struct {
 	Foresight string // off, risky, all (default from config: risky)
 	Subagent  bool
 	APIKeyID  string
+	// Invariants are added to the run's trajectory rules (see trajectory.go),
+	// e.g. "only_write:src/**" for a writer subagent with a file scope.
+	Invariants []string
 }
 
 // Deps are the shared services an agent needs.
@@ -110,6 +113,7 @@ type Result struct {
 	Repairs      int                `json:"repairs"`
 	Error        string             `json:"error,omitempty"`
 	Spec         *Spec              `json:"spec,omitempty"`
+	Trajectory   *TrajectoryReport  `json:"trajectory,omitempty"`
 }
 
 // Agent runs tasks in one session.
@@ -144,6 +148,7 @@ type Agent struct {
 	denials         int
 	toolErrors      []string
 	foresightMode   string
+	traj            *Trajectory
 	parent          *Agent
 	lastWindow      int
 	lastModel       string // cache affinity for the router
@@ -339,6 +344,9 @@ func (a *Agent) SetMode(m string) { a.opts.Mode = m; a.sess.Mode = m }
 
 func (a *Agent) emit(typ string, data map[string]any) {
 	ev := Event{SessionID: a.sess.ID, Type: typ, Time: time.Now(), Data: data}
+	if t := a.traj; t != nil {
+		t.Observe(typ, data)
+	}
 	if !ephemeral[typ] && a.deps.Store != nil {
 		if stored, err := a.deps.Store.AppendEvent(context.Background(), a.sess.ID, typ, data); err == nil {
 			ev.Seq = stored.Seq
@@ -382,6 +390,8 @@ func (a *Agent) Run(ctx context.Context, input string) (*Result, error) {
 	a.sess.Status = store.StatusRunning
 	_ = a.deps.Store.UpdateSession(ctx, a.sess)
 	a.emit("session", map[string]any{"id": a.sess.ID, "workspace": a.ws.Root, "mode": a.opts.Mode, "permission": a.engine.Mode(), "task": input})
+	// the compile state is the machine's initial state; record it as a transition too
+	a.emit("state", map[string]any{"from": "", "to": StateCompile, "reason": "task received", "step": 0})
 
 	res, runErr := a.run(ctx, input)
 
@@ -413,8 +423,15 @@ func (a *Agent) Run(ctx context.Context, input string) (*Result, error) {
 	if !a.opts.Subagent {
 		a.learn(context.Background(), input, res)
 	}
+	// Final trajectory check over the whole run, emitted before "done" (the
+	// last event clients wait for). It is reproducible from the event log.
+	a.traj.Observe("done", map[string]any{"state": res.State})
+	tr := a.traj.Check()
+	res.Trajectory = &tr
+	a.emit("trajectory", map[string]any{"phase": "final", "ok": tr.OK, "facts": tr.Facts, "rules": tr.Rules,
+		"invariants": tr.Invariants, "violations": tr.Violations})
 	a.emit("done", map[string]any{"state": res.State, "cost_usd": res.CostUSD, "steps": res.Steps, "repairs": res.Repairs,
-		"verified": res.Verified, "error": res.Error, "files_changed": len(res.Changes)})
+		"verified": res.Verified, "error": res.Error, "files_changed": len(res.Changes), "invariants_hold": tr.OK})
 	return res, runErr
 }
 
@@ -424,6 +441,7 @@ func (a *Agent) resetRunState(ctx context.Context) {
 		maxSteps = a.cfg.Agent.MaxSteps
 	}
 	a.fsm = NewFSM(Bounds{MaxSteps: maxSteps, MaxRepairs: a.cfg.Agent.MaxRepairs})
+	a.traj = NewTrajectory(a.opts.Invariants)
 	a.fsm.OnTransition = func(t Transition) {
 		a.sess.State = string(t.To)
 		_ = a.deps.Store.Checkpoint(context.Background(), a.sess.ID, string(t.To), map[string]any{
@@ -484,8 +502,11 @@ func (a *Agent) run(ctx context.Context, input string) (*Result, error) {
 	if brief != "" {
 		userMsg.WriteString("\n\n<memory>\n" + brief + "</memory>")
 	}
-	if a.spec.Compiled || len(a.spec.Postconditions) > 0 {
+	if a.spec.Compiled || len(a.spec.Postconditions) > 0 || len(a.spec.Invariants) > 0 {
 		userMsg.WriteString("\n\n" + a.spec.Markdown())
+	}
+	if pre := a.checkPreconditions(ctx); pre != "" {
+		userMsg.WriteString("\n\n" + pre)
 	}
 	if plan.Workflow == WorkflowParallel {
 		reports, err := a.spawn(ctx, a.spec.Subtasks)

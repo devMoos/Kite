@@ -37,6 +37,7 @@ func init() {
 	register(command{name: "sessions", summary: "list recent sessions", usage: "sessions [--limit N]", run: cmdSessions})
 	register(command{name: "show", summary: "show a session's event log", usage: "show <session-id> [-v]", run: cmdShow})
 	register(command{name: "diff", summary: "show the file changes of a session", usage: "diff <session-id>", run: cmdDiff})
+	register(command{name: "check", summary: "re-verify a session's trajectory against its invariants (offline, from the event log)", usage: "check <session-id> [--program] [--json]", run: cmdCheck})
 	register(command{name: "cost", summary: "cost dashboard: per session, model, provider, day", usage: "cost [--session id] [--days N]", run: cmdCost})
 	register(command{name: "audit", summary: "permission log (every policy decision)", usage: "audit [--session id] [--limit N]", run: cmdAudit})
 	register(command{name: "auth", summary: "manage model provider API keys (stored encrypted, locally)", usage: "auth set <provider> | auth list | auth remove <provider>", run: cmdAuth})
@@ -119,6 +120,56 @@ func cmdShow(ctx context.Context, app *App, args []string) error {
 		}
 	}
 	return nil
+}
+
+func cmdCheck(ctx context.Context, app *App, args []string) error {
+	fs := flag.NewFlagSet("check", flag.ContinueOnError)
+	program := fs.Bool("program", false, "print the logic program (rules) that was checked")
+	asJSON := fs.Bool("json", false, "print the report as JSON")
+	id, rest := splitID(args)
+	if err := fs.Parse(rest); err != nil {
+		return err
+	}
+	if id == "" && fs.NArg() > 0 {
+		id = fs.Arg(0)
+	}
+	if id == "" {
+		return errors.New("usage: kite check <session-id> [--program] [--json]")
+	}
+	sess, err := app.Store.GetSession(ctx, id)
+	if err != nil {
+		return err
+	}
+	rep, err := agent.CheckSession(ctx, app.Store, sess.ID)
+	if err != nil {
+		return err
+	}
+	if *asJSON {
+		enc := json.NewEncoder(app.Out)
+		enc.SetIndent("", "  ")
+		return enc.Encode(rep)
+	}
+	fmt.Fprintf(app.Out, "session   %s\nfacts     %d\nrules     %d\n", sess.ID, rep.Facts, rep.Rules)
+	if len(rep.Invariants) > 0 {
+		fmt.Fprintf(app.Out, "invariants %s\n", strings.Join(rep.Invariants, ", "))
+	}
+	if *program {
+		fmt.Fprintf(app.Out, "\n%s\n", rep.Program)
+	}
+	if rep.OK {
+		fmt.Fprintln(app.Out, "\nOK: no invariant is violated")
+		return nil
+	}
+	fmt.Fprintf(app.Out, "\n%s\n", rep.Text())
+	return exitError(1)
+}
+
+// splitID takes a leading positional argument so flags may follow it.
+func splitID(args []string) (string, []string) {
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		return args[0], args[1:]
+	}
+	return "", args
 }
 
 func cmdDiff(ctx context.Context, app *App, args []string) error {

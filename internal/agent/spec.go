@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/devmoos/kite/internal/llm"
@@ -26,9 +27,22 @@ type Spec struct {
 	Acceptance     []string    `json:"acceptance_criteria,omitempty"`
 	// Subtasks are independent read-only investigations that can run in parallel.
 	Subtasks []string `json:"parallel_subtasks,omitempty"`
-	Critical bool     `json:"critical,omitempty"`
+	// Edits are independent changes with disjoint file scopes that writer
+	// subagents can make in parallel, each in an isolated copy of the workspace.
+	Edits []EditTask `json:"parallel_edits,omitempty"`
+	// Invariants must hold over the whole run; Kite checks them before every
+	// action and in the verifier (see trajectory.go).
+	Invariants []string `json:"invariants,omitempty"`
+	Critical   bool     `json:"critical,omitempty"`
 	// Compiled is false when the spec was derived heuristically (no model call).
 	Compiled bool `json:"compiled"`
+}
+
+// EditTask is one parallel edit: what to change and which files it may touch.
+type EditTask struct {
+	Task  string   `json:"task"`
+	Files []string `json:"files"`           // globs relative to the workspace
+	After []int    `json:"after,omitempty"` // indexes of edits that must finish first
 }
 
 // Condition is a predicate over the workspace. Machine-checkable forms:
@@ -80,6 +94,11 @@ func (s *Spec) Formal() string {
 	for _, a := range s.Acceptance {
 		fmt.Fprintf(&sb, "accept(%s).\n", quote(a))
 	}
+	if rules, kept := invariantRules(s.Invariants); len(kept) > 0 {
+		for _, r := range rules {
+			sb.WriteString(r.String() + "\n")
+		}
+	}
 	return sb.String()
 }
 
@@ -108,6 +127,7 @@ func (s *Spec) Markdown() string {
 	list("Postconditions (Kite verifies these when you finish)", post)
 	list("Constraints", s.Constraints)
 	list("Risky actions (expect approval or refusal)", s.RiskyActions)
+	list("Invariants (Kite refuses any action that would break one)", s.Invariants)
 	list("Acceptance criteria", s.Acceptance)
 	return sb.String()
 }
@@ -122,11 +142,17 @@ Respond with ONE JSON object and nothing else, using exactly these keys:
  "risky_actions": [string],
  "acceptance_criteria": [string],
  "parallel_subtasks": [string],
+ "parallel_edits": [{"task": string, "files": [string], "after": [int]}],
+ "invariants": [string],
  "critical": boolean}
 Rules for "check": use one of "command:<shell command that exits 0 on success>", "file_exists:<path>", "file_absent:<path>",
 "file_contains:<path>::<text>", "file_not_contains:<path>::<text>", or "manual:<what a reviewer should confirm>".
 Only use commands that obviously exist in this project. Paths are relative to the workspace.
 "parallel_subtasks": at most 4 independent READ-ONLY investigations worth running in parallel before editing (empty for small tasks).
+"parallel_edits": only when the change splits into 2-4 independent edits whose file sets do not overlap; "files" are globs
+(e.g. "src/api/**"), "after" lists indexes of edits that must finish first. Empty for small or tightly coupled changes.
+"invariants": rules that must hold for the whole run, only when the user states or clearly implies them. Forms:
+"no_write:<glob>", "only_write:<glob>", "no_command:<text>", "no_network". Example: "do not touch the tests" → "no_write:tests/**".
 "risky_actions": actions in this task that could destroy data, touch secrets, use the network or affect production.
 Keep every list short (max 6 items).`
 
@@ -179,6 +205,8 @@ func (a *Agent) compileSpec(ctx context.Context, task string, class router.Class
 	if len(spec.Subtasks) > 4 {
 		spec.Subtasks = spec.Subtasks[:4]
 	}
+	spec.Invariants = sanitizeInvariants(append(spec.Invariants, base.Invariants...))
+	spec.Edits = sanitizeEdits(spec.Edits)
 	return &spec
 }
 
@@ -187,11 +215,73 @@ func heuristicSpec(task string, class router.Class, verify []string) *Spec {
 	if len(goal) > 300 {
 		goal = goal[:300] + "…"
 	}
-	s := &Spec{Goal: goal, Kind: string(class.Kind), Critical: class.Critical}
+	s := &Spec{Goal: goal, Kind: string(class.Kind), Critical: class.Critical, Invariants: sanitizeInvariants(statedInvariants(task))}
 	for _, v := range verify {
 		s.Postconditions = append(s.Postconditions, Condition{Description: "project verification passes: " + v, Check: "command:" + v})
 	}
 	return s
+}
+
+// statedInvariants picks up constraints the user wrote in plain words, so they
+// hold even when the intent compiler is unavailable.
+var dontTouchRE = regexp.MustCompile(`(?i)\b(?:do not|don't|dont|never)\s+(?:touch|modify|change|edit)\s+(?:the\s+)?([\w./*-]+)`)
+
+func statedInvariants(task string) []string {
+	var out []string
+	for _, m := range dontTouchRE.FindAllStringSubmatch(task, -1) {
+		p := strings.Trim(m[1], "./")
+		if p == "" || p == "anything" || p == "it" || p == "them" || p == "files" {
+			continue
+		}
+		if !strings.ContainsAny(p, "*.") {
+			p += "/**" // a directory name like "tests"
+		}
+		out = append(out, "no_write:"+p)
+	}
+	if regexp.MustCompile(`(?i)\b(?:no|without|offline|don't use the|do not use the)\s+(?:network|internet)\b`).MatchString(task) {
+		out = append(out, "no_network")
+	}
+	return out
+}
+
+func sanitizeInvariants(in []string) []string {
+	_, kept := invariantRules(in)
+	seen := map[string]bool{}
+	var out []string
+	for _, v := range kept {
+		if !seen[v] && len(out) < 8 {
+			seen[v] = true
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+func sanitizeEdits(in []EditTask) []EditTask {
+	var out []EditTask
+	for _, e := range in {
+		e.Task = strings.TrimSpace(e.Task)
+		if e.Task == "" || len(e.Files) == 0 {
+			continue
+		}
+		out = append(out, e)
+		if len(out) == 4 {
+			break
+		}
+	}
+	for i := range out {
+		var deps []int
+		for _, d := range out[i].After {
+			if d >= 0 && d < len(out) && d != i {
+				deps = append(deps, d)
+			}
+		}
+		out[i].After = deps
+	}
+	if len(out) < 2 {
+		return nil
+	}
+	return out
 }
 
 func sanitizeConditions(in []Condition, ws *sandbox.Workspace) []Condition {
