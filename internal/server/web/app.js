@@ -177,9 +177,90 @@ $("#login-form").addEventListener("submit", (e) => {
   route();
 });
 $("#logout").append(icon("logout"));
-$("#logout").addEventListener("click", () => { localStorage.removeItem("kite_key"); state.key = ""; showLogin(); });
+$("#logout").addEventListener("click", () => { localStorage.removeItem("kite_key"); state.key = ""; stopNotifs(); showLogin(); });
 
-const NAV_ICONS = { home: "list", cost: "wallet", audit: "shieldCheck", models: "cpu", plugins: "box", keys: "key" };
+// ---------- notifications: a bell, a live stream, optional desktop alerts ----------
+const notif = { items: [], unread: 0, es: null, pop: null };
+const NOTIF_ICON = { approval: "shield", done: "check", failed: "x", violation: "alert", deferred: "clock", update: "spark" };
+const bellCount = h("span", { class: "bell-n", hidden: true });
+$("#bell").append(icon("bell"), bellCount);
+function paintBell() {
+  bellCount.hidden = !notif.unread;
+  bellCount.textContent = notif.unread > 9 ? "9+" : String(notif.unread);
+  if (notif.pop) paintNotifs();
+}
+function closeNotifs() { if (notif.pop) { notif.pop.remove(); notif.pop = null; $("#bell").setAttribute("aria-expanded", "false"); } }
+async function markRead(ids) {
+  await api("/notifications/read", { method: "POST", body: JSON.stringify({ ids: ids || [] }) }).catch(() => {});
+  for (const n of notif.items) if (!ids || ids.includes(n.id)) n.read = true;
+  notif.unread = notif.items.filter(n => !n.read).length;
+  paintBell();
+}
+function paintNotifs() {
+  const desk = "Notification" in window && Notification.permission === "granted" && localStorage.getItem("kite_desktop") === "1";
+  const sw = h("button", { type: "button", class: "switch" + (desk ? " on" : ""), role: "switch", "aria-checked": String(desk), "aria-label": "Desktop alerts", onclick: async () => {
+    if (desk) localStorage.removeItem("kite_desktop");
+    else if (!("Notification" in window)) return toast("This browser has no desktop alerts", true);
+    else if ((await Notification.requestPermission()) === "granted") localStorage.setItem("kite_desktop", "1");
+    else toast("Desktop alerts are blocked in the browser settings", true);
+    paintNotifs();
+  } });
+  notif.pop.replaceChildren(
+    h("div", { class: "notif-head" }, h("b", {}, "Notifications"), h("span", { class: "spacer" }),
+      notif.unread ? h("button", { type: "button", class: "foot-btn", onclick: () => markRead() }, "Mark all read") : null),
+    h("div", { class: "notif-list" }, ...(notif.items.length ? notif.items.map(n =>
+      h("button", { type: "button", class: "notif-item" + (n.read ? "" : " new") + " k-" + n.kind, onclick: () => {
+        if (!n.read) markRead([n.id]);
+        closeNotifs();
+        if (n.session_id) location.hash = "#/session/" + n.session_id;
+        else if (n.url && /^https:\/\//.test(n.url)) window.open(n.url, "_blank", "noopener");
+      } },
+        h("span", { class: "notif-ico" }, icon(NOTIF_ICON[n.kind] || "bell")),
+        h("span", { class: "notif-main" }, h("span", { class: "notif-t" }, n.title), h("span", { class: "notif-b" }, n.body || "")),
+        h("span", { class: "notif-time" }, rel(n.created_at))))
+      : [h("div", { class: "notif-empty" }, "Nothing yet. Kite tells you here when a task needs you or is finished.")])),
+    h("label", { class: "notif-foot" }, sw, h("span", {}, "Desktop alerts when this tab is in the background")));
+}
+$("#bell").addEventListener("click", (e) => {
+  e.stopPropagation();
+  if (notif.pop) return closeNotifs();
+  notif.pop = h("div", { class: "notif-pop", role: "dialog", "aria-label": "Notifications" });
+  notif.pop.addEventListener("click", (ev) => ev.stopPropagation());
+  document.body.append(notif.pop);
+  const r = $("#bell").getBoundingClientRect();
+  const below = r.top < innerHeight / 2; // the bar is on top on small screens
+  notif.pop.style.left = Math.max(8, Math.min(r.left, innerWidth - 348)) + "px";
+  if (below) notif.pop.style.top = (r.bottom + 8) + "px"; else notif.pop.style.bottom = (innerHeight - r.top + 8) + "px";
+  $("#bell").setAttribute("aria-expanded", "true");
+  paintNotifs();
+});
+document.addEventListener("click", closeNotifs);
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeNotifs(); });
+function startNotifs() {
+  if (notif.es || !state.key) return;
+  api("/notifications?limit=30").then(r => { notif.items = r.items || []; notif.unread = r.unread || 0; paintBell(); }).catch(() => {});
+  notif.es = new EventSource(`/notifications/events?token=${encodeURIComponent(state.key)}`);
+  notif.es.addEventListener("notification", (e) => {
+    let n; try { n = JSON.parse(e.data); } catch { return; }
+    if (notif.items.some(x => x.id === n.id)) return;
+    notif.items.unshift(n);
+    notif.items.length = Math.min(notif.items.length, 30);
+    const here = n.session_id && location.hash === "#/session/" + n.session_id && !document.hidden;
+    if (here && n.kind !== "update") { markRead([n.id]); return; } // you are looking at it
+    notif.unread++;
+    paintBell();
+    nudge($("#bell"));
+    if (!document.hidden) toast(n.title + ": " + (n.body || ""), n.kind === "failed" || n.kind === "violation");
+    else if ("Notification" in window && Notification.permission === "granted" && localStorage.getItem("kite_desktop") === "1") {
+      const d = new Notification(n.title, { body: n.body || "", tag: n.id });
+      d.onclick = () => { window.focus(); if (n.session_id) location.hash = "#/session/" + n.session_id; d.close(); };
+    }
+  });
+  api("/update").catch(() => {}); // a new release, if any, arrives as a notification
+}
+function stopNotifs() { if (notif.es) { notif.es.close(); notif.es = null; } notif.items = []; notif.unread = 0; paintBell(); closeNotifs(); }
+
+const NAV_ICONS = { home: "list", stats: "activity", audit: "shieldCheck", models: "cpu", plugins: "box", keys: "key" };
 document.querySelectorAll("#nav a").forEach(a => a.prepend(icon(NAV_ICONS[a.dataset.view] || "spark")));
 $("#new-task").append(icon("plus"), "New task");
 
@@ -236,11 +317,12 @@ async function route() {
   $("#sidebar").hidden = false;
   const parts = (location.hash.slice(2) || "").split("/");
   const name = parts[0] || "home";
-  const navName = name === "session" || name === "sessions" ? "home" : name;
+  const navName = name === "session" || name === "sessions" ? "home" : name === "cost" ? "stats" : name;
+  startNotifs();
   document.querySelectorAll("#nav a").forEach(a => a.classList.toggle("active", a.dataset.view === navName));
   moveIndicator();
   paintRecent(name === "session" ? parts[1] : "");
-  const views = { home: renderHome, sessions: renderHome, new: renderHome, session: renderSession, cost: renderCost, audit: renderAudit, models: renderModels, plugins: renderPlugins, keys: renderKeys };
+  const views = { home: renderHome, sessions: renderHome, new: renderHome, session: renderSession, cost: renderCost, stats: renderCost, audit: renderAudit, models: renderModels, plugins: renderPlugins, keys: renderKeys };
   try {
     await (views[name] || renderHome)(parts[1]);
     scrollTo({ top: 0 });
@@ -403,6 +485,7 @@ function promptBox({ placeholder, onSubmit, recent = [], compact = false, note, 
     if (!ws) return;
     o.workspace = ws;
     saveOpts(o);
+    refreshAround();
     wsName.textContent = base(ws);
     wsPath.textContent = ws;
     pickerList.querySelectorAll(".picker-item").forEach(b => b.classList.toggle("sel", b.querySelector("small").textContent === ws));
@@ -502,6 +585,31 @@ function promptBox({ placeholder, onSubmit, recent = [], compact = false, note, 
     b.addEventListener("click", () => { o[key] = !o[key]; saveOpts(o); b.classList.toggle("on", o[key]); b.setAttribute("aria-pressed", String(o[key])); paintOpts(); });
     return b;
   };
+  // guards remembered for this project, and what similar runs cost
+  const savedGuards = h("div", { class: "saved-guards", hidden: true });
+  const forecastEl = h("div", { class: "forecast", hidden: true });
+  const paintSaved = (gs) => {
+    savedGuards.hidden = !gs.length;
+    savedGuards.replaceChildren(h("span", { class: "tray-desc" }, "Always on in this project:"), ...gs.map(g =>
+      h("button", { type: "button", class: "gchip on saved", "data-tip": (g.source ? g.source + ". " : "") + "Click to remove", onclick: () =>
+        api(`/guards?workspace=${encodeURIComponent(o.workspace)}&invariant=${encodeURIComponent(g.invariant)}`, { method: "DELETE" }).then(r => paintSaved(r.guards || [])).catch(ex => toast(ex.message, true)) },
+        h("code", {}, g.invariant), icon("x"))));
+  };
+  const refreshAround = debounce(() => {
+    if (!o.workspace || !form.isConnected) return;
+    api(`/guards?workspace=${encodeURIComponent(o.workspace)}`).then(r => paintSaved(r.guards || [])).catch(() => {});
+    if (!starters) return;
+    api(`/forecast?workspace=${encodeURIComponent(o.workspace)}&mode=${encodeURIComponent(o.mode)}`).then(r => {
+      const f = r.forecast || {}, op = r.off_peak;
+      const d = (x) => { x = Math.round(x); return x < 60 ? x + "s" : Math.round(x / 60) + " min"; };
+      const bits = [];
+      if (f.samples >= 3) bits.push(`Similar tasks${f.basis === "workspace" ? " here" : ""} took about ${d(f.seconds)}` + (f.cost_usd > 0 ? ` and cost about ${usd(f.cost_usd)}` : ""), `${Math.round(f.done_rate * 100)}% finished`);
+      if (op && !op.open && op.wait_s > 0) bits.push(`off-peak prices in ${op.wait_s < 3600 ? Math.round(op.wait_s / 60) + " min" : Math.round(op.wait_s / 3600) + " h"}`);
+      if (op && op.open) bits.push("off-peak prices now");
+      forecastEl.hidden = !bits.length;
+      forecastEl.textContent = bits.join(" · ");
+    }).catch(() => {});
+  }, 200);
   const protect = h("input", { class: "guard-in", type: "text", value: o.protect || "", placeholder: "Protected paths: migrations/**, *.lock", "aria-label": "Protected paths", spellcheck: "false" });
   protect.addEventListener("input", () => { o.protect = protect.value; saveOpts(o); paintOpts(); });
   protect.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); ta.focus(); } });
@@ -515,7 +623,7 @@ function promptBox({ placeholder, onSubmit, recent = [], compact = false, note, 
     h("span", { class: "tray-k" }, "Guards"), h("div", { class: "guards" },
       guard("noNet", "globe", "No network", "The run may not fetch anything from the network"),
       guard("keepTests", "shield", "Keep tests", "The run may not edit files under tests/"),
-      protect));
+      protect, savedGuards));
   const trayFold = fold(tray, false);
   trayFold.classList.add("tray");
   const optsLabel = h("span", {});
@@ -536,6 +644,7 @@ function promptBox({ placeholder, onSubmit, recent = [], compact = false, note, 
     const g = guardList(o).length;
     if (g) bits.push(g + (g === 1 ? " guard" : " guards"));
     optsLabel.textContent = bits.join(" · ");
+    refreshAround();
   };
   paintOpts();
 
@@ -700,7 +809,7 @@ function promptBox({ placeholder, onSubmit, recent = [], compact = false, note, 
   });
   sync(true);
   if (!o.workspace && recent.length === 0) setTimeout(() => togglePicker(true), 350);
-  const wrap = h("div", { class: "composer" }, intents, form, startersFold);
+  const wrap = h("div", { class: "composer" }, intents, form, starters ? forecastEl : null);
   return { el: wrap, focus: () => { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); } };
 }
 
@@ -929,13 +1038,28 @@ async function renderSession(id) {
     apBusy = false;
     paintApprovals();
   };
+  const guardsFor = (act) => {
+    const ws = s.workspace.replace(/\/+$/, "");
+    if (act.kind === "write" && act.paths && act.paths.length) return act.paths.map(p => "no_write:" + (p.startsWith(ws + "/") ? p.slice(ws.length + 1) : p));
+    if (act.kind === "exec" && act.command) return ["no_command:" + act.command.slice(0, 180)];
+    if (act.kind === "network") return ["no_network"];
+    return [];
+  };
+  const apBlock = h("button", { type: "button", class: "btn small ap-always", "data-tip": "Deny, and block the same thing in every later task in this project", onclick: async () => {
+    const picked = [...pending.values()].filter(it => it.on);
+    for (const it of picked) for (const inv of guardsFor(it.act)) {
+      await api("/guards", { method: "POST", body: JSON.stringify({ workspace: s.workspace, invariant: inv, source: "denied: " + (it.act.summary || it.act.tool || "") }) }).catch(ex => toast(ex.message, true));
+    }
+    await decide(() => "deny");
+    toast("Blocked in this project from now on");
+  } }, "Always block");
   const apAlways = h("button", { type: "button", class: "btn small ap-always", "data-tip": "Approve, and stop asking for the same kind of action in this session", onclick: () => decide(it => it.on ? "always" : "deny") }, "Always allow");
   const apCancel = h("button", { type: "button", class: "btn small", onclick: () => decide(() => "deny") }, "Cancel");
   const apApprove = h("button", { type: "button", class: "btn small primary", onclick: () => decide(it => it.on ? "allow" : "deny") }, "Approve");
   const apCard = h("div", { class: "ap-card" },
     h("div", { class: "ap-head" }, leadIcon(22), h("b", {}, "Kite"), h("span", { class: "ap-sub" }, "needs your approval"), h("span", { class: "spacer" }), apCount),
     apQ, apList,
-    h("div", { class: "ap-foot" }, apAlways, h("span", { class: "spacer" }), apCancel, apApprove));
+    h("div", { class: "ap-foot" }, apAlways, apBlock, h("span", { class: "spacer" }), apCancel, apApprove));
   const approvals = h("div", { class: "apbox", hidden: true }, apCard);
   function paintApprovals() {
     const all = [...pending.values()], on = all.filter(it => it.on).length;
@@ -945,6 +1069,8 @@ async function renderSession(id) {
     apCount.textContent = all.length > 1 ? `${on} of ${all.length} selected` : "";
     apApprove.textContent = all.length > 1 && on < all.length ? `Approve ${on}` : "Approve";
     apApprove.disabled = apAlways.disabled = apBusy || on === 0;
+    apBlock.hidden = !all.some(it => it.on && guardsFor(it.act).length);
+    apBlock.disabled = apBusy;
     apCancel.disabled = apBusy;
   }
   const dropApproval = (id) => {
@@ -1100,6 +1226,36 @@ async function renderSession(id) {
   const trailInv = h("div", { class: "tr-inv" });
   const trailList = h("div", { class: "tr-list" });
   const statGrid = h("div", { class: "stat-grid" });
+  // what-if: replay this run with one more guard and see what it would have stopped
+  const wiIn = h("input", { class: "guard-in", type: "text", placeholder: "Try a guard on this run: no_write:src/**", "aria-label": "Guard to try", spellcheck: "false" });
+  const wiOut = h("div", { class: "wi-out", hidden: true });
+  const tryGuard = async () => {
+    const inv = wiIn.value.trim();
+    if (!inv) return wiIn.focus();
+    try {
+      const r = await api(`/sessions/${s.id}/trajectory`, { method: "POST", body: JSON.stringify({ invariants: [inv] }) });
+      const b = r.would_block || [];
+      wiOut.hidden = false;
+      wiOut.replaceChildren(
+        h("div", { class: b.length ? "wi-hit" : "muted" }, b.length ? `Would have blocked ${b.length} action${b.length === 1 ? "" : "s"} of this run:` : "Nothing this run did would have been blocked."),
+        ...b.slice(0, 8).map(v => h("code", { class: "tr-rule" }, v.subject)),
+        h("button", { type: "button", class: "foot-btn", onclick: () => api("/guards", { method: "POST", body: JSON.stringify({ workspace: s.workspace, invariant: inv, source: "tried on " + (s.title || s.id) }) }).then(() => toast("Guard kept for this project")).catch(ex => toast(ex.message, true)) }, icon("shield"), "Keep for this project"));
+    } catch (ex) { toast(ex.message, true); }
+  };
+  wiIn.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); tryGuard(); } });
+  const getReceipt = async () => {
+    try {
+      const r = await api(`/sessions/${s.id}/receipt`);
+      const a = h("a", { href: URL.createObjectURL(new Blob([JSON.stringify(r, null, 2) + "\n"], { type: "application/json" })), download: `kite-receipt-${s.id}.json` });
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+      toast(`Receipt saved · ${r.events} events · ${r.head.slice(0, 12)}`);
+    } catch (ex) { toast(ex.message, true); }
+  };
+  const whatIf = h("div", { class: "dock-sec wi" },
+    h("div", { class: "wi-row" }, wiIn, h("button", { type: "button", class: "btn small", onclick: tryGuard }, "Test"),
+      h("button", { type: "button", class: "btn small", "data-tip": "A hash chain over every event plus the verdict. Check it later with: kite receipt --verify <file>", onclick: getReceipt }, icon("copy"), "Receipt")),
+    wiOut);
   const fmtDur = (ms) => { const x = Math.max(0, Math.round(ms / 1000)); return x < 60 ? x + "s" : x < 3600 ? `${Math.floor(x / 60)}m ${x % 60}s` : `${Math.floor(x / 3600)}h ${Math.floor(x % 3600 / 60)}m`; };
   const track = (type, d, time) => {
     const t = time ? Date.parse(time) : Date.now();
@@ -1184,7 +1340,7 @@ async function renderSession(id) {
     dockChip("plan", "target", "Plan", pipe, h("div", { class: "dock-sec" }, planEmpty, plan, h("div", { class: "progress", style: "margin-top:10px" }, planBar)), specBox),
     dockChip("changes", "pencil", "Changes", files),
     dockChip("agents", "users", "Agents", agentsCard),
-    dockChip("trajectory", "route", "Trajectory", trailHead, trailInv, trailList),
+    dockChip("trajectory", "route", "Trajectory", trailHead, trailInv, trailList, whatIf),
     dockChip("stats", "activity", "Stats", statGrid, costModels,
       h("div", { class: "s-meta" },
         h("span", { class: "chip", title: s.workspace }, icon("folder"), h("span", { class: "ell" }, base(s.workspace))),
@@ -1254,7 +1410,7 @@ async function renderSession(id) {
         h("span", { class: "ap-why" }, data.reason || "", outcome ? " · predicted: " + outcome : "")),
       p && p.risk ? tag("risk " + p.risk, high ? "bad" : p.risk === "medium" ? "warn" : "ok") : null,
       box);
-    const it = { on: true, high, el };
+    const it = { on: true, high, el, act };
     el.addEventListener("click", () => { it.on = !it.on; el.classList.toggle("on", it.on); el.setAttribute("aria-checked", String(it.on)); paintApprovals(); });
     pending.set(data.id, it);
     apList.append(el);
@@ -1461,7 +1617,11 @@ async function renderSession(id) {
         refreshChanges();
         break;
       }
-      case "changes": refreshChanges(); break;
+      case "changes":
+        if (!(data.files || []).length) { files.replaceChildren(emptyScene(sceneDoc(), "No file changes.")); feed.querySelectorAll(".undo-btn").forEach(b => b.remove()); }
+        refreshChanges();
+        break;
+      case "reverted": row("undo", "ok", h("b", {}, "Changes undone"), " ", h("span", { class: "muted" }, `${data.files} file${data.files === 1 ? "" : "s"} restored`)); break;
       case "subagent": {
         agentsCard.hidden = false;
         if (data.event === "start") say(`${data.role === "writer" ? "Writer" : "Researcher"}: ${data.task}`);
@@ -1519,6 +1679,8 @@ async function renderSession(id) {
             data.invariants_hold === false ? tag("invariant broken", "bad") : null,
             h("span", { class: "foot-meta" }, bits.join(" · ")),
             h("span", { class: "spacer" }),
+            data.files_changed ? h("button", { type: "button", class: "foot-btn undo-btn", "data-tip": "Put every file this task changed back as it was", onclick: () =>
+              api(`/sessions/${s.id}/revert`, { method: "POST" }).then(r => toast(r.reverted ? `Restored ${r.reverted} file${r.reverted === 1 ? "" : "s"}` : "Nothing to undo")).catch(ex => toast(ex.message, true)) }, icon("undo"), "Undo") : null,
             data.files_changed ? h("button", { type: "button", class: "foot-btn", onclick: () => { if (openPanel !== "changes") togglePanel("changes"); } }, icon("pencil"), "View changes") : null,
             text ? copy : null));
           if (data.error) turn.append(h("div", { class: "turn-err" }, data.error));
@@ -1547,7 +1709,7 @@ async function renderSession(id) {
   api(`/sessions/${s.id}/approvals`).then(list => list.forEach(r => showApproval({ id: r.id, action: r.action, reason: r.reason, prediction: r.prediction }))).catch(() => {});
   const es = new EventSource(`/sessions/${encodeURIComponent(s.id)}/events?token=${encodeURIComponent(state.key)}`);
   state.es = es;
-  const types = ["delta", "assistant", "tool_call", "tool_result", "policy", "approval_request", "approval", "state", "route", "fallback", "usage", "spec", "schedule", "plan", "foresight", "verify", "precheck", "trajectory", "merge", "deferred", "file_changed", "changes", "subagent", "memory", "compact", "warning", "model_error", "done", "session"];
+  const types = ["delta", "assistant", "tool_call", "tool_result", "policy", "approval_request", "approval", "state", "route", "fallback", "usage", "spec", "schedule", "plan", "foresight", "verify", "precheck", "trajectory", "merge", "deferred", "file_changed", "changes", "subagent", "memory", "compact", "warning", "model_error", "done", "session", "reverted"];
   for (const t of types) es.addEventListener(t, (e) => {
     const ev = JSON.parse(e.data);
     add(ev.type, ev.data, ev.time);
@@ -1618,7 +1780,8 @@ function barList(rows, fmt) {
 
 // ---------- cost ----------
 async function renderCost() {
-  const [c, sessions] = await Promise.all([api("/cost?days=30"), api("/sessions?limit=200").catch(() => []), loadModels()]);
+  const [c, sessions, sr] = await Promise.all([api("/cost?days=30"), api("/sessions?limit=200").catch(() => []), api("/stats?days=30").catch(() => null), loadModels()]);
+  const S = (sr && sr.stats) || { by_day: [] };
   const t = c.total[0] || {};
   const hit = t.prompt_tokens ? t.cached_tokens / t.prompt_tokens : 0;
   const secs = (v) => v ? (v / 1000).toFixed(1) + "s" : "—";
@@ -1694,11 +1857,38 @@ async function renderCost() {
       h("td", { class: "num muted" }, secs(r.p95_latency_ms)), h("td", { class: "num" }, usd(r.cost_usd))))))
     : h("p", { class: "empty" }, "No usage yet.");
 
+  // runs per day: finished and failed stacked
+  const maxRuns = Math.max(1, ...S.by_day.map(d => d.runs));
+  const runBars = h("div", { class: "bars runs" }, ...S.by_day.map((d, i) => {
+    const b = h("div", { class: "b" + (d.runs ? "" : " zero"), style: `height:${Math.max(3, d.runs / maxRuns * 100)}%;animation-delay:${i * 18}ms` },
+      d.failed ? h("i", { style: `height:${d.failed / d.runs * 100}%` }) : null);
+    b.addEventListener("pointerenter", () => {
+      tip = h("div", { class: "tip" }, `${d.day} · ${d.runs} task${d.runs === 1 ? "" : "s"} · ${d.done} done · ${d.failed} failed`);
+      document.body.append(tip);
+      const r = b.getBoundingClientRect();
+      tip.style.left = Math.min(innerWidth - tip.offsetWidth - 8, Math.max(8, r.left + r.width / 2 - tip.offsetWidth / 2)) + "px";
+      tip.style.top = (r.top - 34) + "px";
+    });
+    b.addEventListener("pointerleave", () => { if (tip) tip.remove(); tip = null; });
+    return b;
+  }));
+  const dur = (x) => { x = Math.round(x || 0); return x < 60 ? x + "s" : `${Math.floor(x / 60)}m ${x % 60}s`; };
+  const runsBand = h("div", { class: "band rise", style: "--i:1;margin-top:0;margin-bottom:12px" },
+    h("div", { class: "band-head" }, h("h2", {}, "Tasks"), h("p", {}, `${num(S.approvals || 0)} approved by you · ${num(S.repairs || 0)} repaired · ${num(S.files_changed || 0)} files changed · ${usd(S.cost_per_done_usd || 0)} per finished task`)),
+    h("div", { class: "stats" },
+      stat(S.runs || 0, num, "tasks", true),
+      stat(S.verified_rate || 0, pct, "finished and verified", true),
+      stat(S.blocked || 0, num, `actions blocked (${num(S.blocked_by_invariant || 0)} by a guard)`, true),
+      h("div", { class: "stat dark" }, h("div", { class: "v" }, S.median_seconds ? dur(S.median_seconds) : "—"), h("div", { class: "k" }, "median time to done"))),
+    S.by_day.length ? h("div", { class: "band-chart" }, h("div", { class: "band-sub" }, "Tasks per day", h("span", { class: "bars-key" }, h("span", { class: "sw", style: "background:var(--red)" }), "failed")), runBars,
+      h("div", { class: "bars-x" }, h("span", {}, S.by_day[0].day), h("span", {}, S.by_day[S.by_day.length - 1].day))) : null);
+
   view().replaceChildren(
-    pageHead("Cost", "Last 30 days, priced from config.yaml. Cached input is billed at the cache rate."),
+    pageHead("Stats", "Last 30 days: what ran, what was checked and blocked, and what it cost."),
+    runsBand,
     h("div", { class: "grid3 stagger" }, modelCard, taskCard, budgetCard),
     h("div", { class: "band rise", style: "--i:4" },
-      h("div", { class: "band-head" }, h("h2", {}, "Last 30 days")),
+      h("div", { class: "band-head" }, h("h2", {}, "Cost")),
       h("div", { class: "stats" },
         stat(t.cost_usd || 0, usd, "spent", true),
         stat(t.calls || 0, num, "model calls", true),
