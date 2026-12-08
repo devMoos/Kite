@@ -265,6 +265,15 @@ func (outlineTool) Run(ctx context.Context, env *Env, raw json.RawMessage) (stri
 	if err != nil {
 		return "", err
 	}
+	lines := declLines(abs, data)
+	if len(lines) == 0 {
+		return "no declarations found in " + a.Path, nil
+	}
+	return truncate(strings.Join(lines, "\n"), env.MaxOutput), nil
+}
+
+// declLines lists the declarations of a source file as "line  text".
+func declLines(abs string, data []byte) []string {
 	var lines []string
 	if strings.HasSuffix(abs, ".go") {
 		fset := token.NewFileSet()
@@ -294,10 +303,7 @@ func (outlineTool) Run(ctx context.Context, env *Env, raw json.RawMessage) (stri
 			}
 		}
 	}
-	if len(lines) == 0 {
-		return "no declarations found in " + a.Path, nil
-	}
-	return truncate(strings.Join(lines, "\n"), env.MaxOutput), nil
+	return lines
 }
 
 func exprString(e ast.Expr) string {

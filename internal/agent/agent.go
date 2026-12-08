@@ -298,6 +298,8 @@ func build(ctx context.Context, deps Deps, sess *store.Session, ws *sandbox.Work
 		MaxOutput: cfg.Policy.MaxOutputBytes,
 	}
 	a.env.Spawn = a.spawn
+	a.env.Procs = tools.NewProcs()
+	a.env.Search = a.searchConfig()
 	a.env.Ask = a.askUser
 	a.env.Verify = func(ctx context.Context) (string, bool, error) {
 		rep := a.verify(ctx)
@@ -309,7 +311,7 @@ func build(ctx context.Context, deps Deps, sess *store.Session, ws *sandbox.Work
 	if opts.Subagent && opts.Writer {
 		a.reg = a.reg.Filter(func(t tools.Tool) bool {
 			switch t.Name() {
-			case "spawn_subagents", "remember", "verify", "ask_user":
+			case "spawn_subagents", "remember", "verify", "ask_user", "git_commit", "git_branch", "start_process", "process_output", "stop_process":
 				return false
 			}
 			return true
@@ -318,7 +320,7 @@ func build(ctx context.Context, deps Deps, sess *store.Session, ws *sandbox.Work
 		a.reg = a.reg.Filter(func(t tools.Tool) bool {
 			switch t.Name() {
 			case "read_file", "list_files", "search", "git_status", "git_diff", "recall", "update_plan",
-				"glob", "read_many", "outline", "json_query":
+				"glob", "read_many", "outline", "json_query", "repo_map", "find_symbol", "git_log", "git_show", "git_blame", "sqlite_query", "calc":
 				return true
 			}
 			return false
@@ -353,7 +355,30 @@ func build(ctx context.Context, deps Deps, sess *store.Session, ws *sandbox.Work
 func (a *Agent) Plugins() []mcp.Status { return a.plugins.Statuses() }
 
 // Close releases plugin processes.
-func (a *Agent) Close() { a.plugins.Close() }
+func (a *Agent) Close() {
+	a.env.Procs.StopAll()
+	a.plugins.Close()
+}
+
+// Processes lists the session's background processes.
+func (a *Agent) Processes() []tools.ProcInfo { return a.env.Procs.List() }
+
+// StopProcess ends one background process.
+func (a *Agent) StopProcess(id string) bool { return a.env.Procs.Stop(id) }
+
+// searchConfig picks the web_search backend: a search key in the vault
+// (brave_api_key, tavily_api_key) if there is one, else keyless DuckDuckGo.
+// The key is used by Kite itself; the model never sees it.
+func (a *Agent) searchConfig() *tools.SearchConfig {
+	if a.deps.Vault != nil {
+		for _, p := range []string{"brave", "tavily"} {
+			if v, ok, err := a.deps.Vault.Get(p + "_api_key"); err == nil && ok && v != "" {
+				return &tools.SearchConfig{Provider: p, Key: v}
+			}
+		}
+	}
+	return nil
+}
 
 // Session returns the session record.
 func (a *Agent) Session() *store.Session { return a.sess }

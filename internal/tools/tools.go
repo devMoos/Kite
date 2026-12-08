@@ -38,6 +38,10 @@ type Env struct {
 	Spawn func(ctx context.Context, tasks []string) ([]string, error)
 	// Ask puts a question to the user and waits for the answer (nil when nobody can answer).
 	Ask func(ctx context.Context, question string, options []string) (string, error)
+	// Procs holds background processes started by start_process.
+	Procs *Procs
+	// Search configures web_search (nil: keyless DuckDuckGo).
+	Search *SearchConfig
 	// Verify runs the project's verification commands.
 	Verify func(ctx context.Context) (string, bool, error)
 }
@@ -119,7 +123,7 @@ func Builtins() []Tool {
 		gitTool{name: "git_diff", args: []string{"--no-pager", "diff", "--no-color"}, desc: "Show unstaged git changes in the workspace (optionally for one path).", hasPath: true},
 		fetchTool{}, updatePlan{}, remember{}, recall{}, spawnSubagents{}, verifyTool{},
 	}
-	return append(base, More()...)
+	return append(append(base, More()...), Extra()...)
 }
 
 func def(name, desc, schema string) llm.ToolDef {
@@ -150,7 +154,9 @@ type ChangeTracker struct {
 	mu    sync.Mutex
 	orig  map[string]*string // nil = file did not exist
 	order []string
-	ws    *sandbox.Workspace
+	// points are named checkpoints: file content at that moment (see extra.go).
+	points map[string]map[string]*string
+	ws     *sandbox.Workspace
 	// Version increases on every write (used to know whether verification is stale).
 	Version int
 }

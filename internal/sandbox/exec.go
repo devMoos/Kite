@@ -175,7 +175,10 @@ func ScrubEnv(env []string) []string {
 			continue
 		}
 		upper := strings.ToUpper(name)
-		secret := strings.HasPrefix(upper, "KITE_") || strings.HasPrefix(upper, "AWS_") || strings.HasPrefix(upper, "AZURE_") || strings.HasPrefix(upper, "GCP_") || strings.HasPrefix(upper, "GOOGLE_")
+		secret := strings.HasPrefix(upper, "KITE_") || strings.HasPrefix(upper, "AWS_") || strings.HasPrefix(upper, "AZURE_") || strings.HasPrefix(upper, "GCP_") || strings.HasPrefix(upper, "GOOGLE_") ||
+			// git's injected config comes as COUNT/KEY_n/VALUE_n; the values can carry
+			// credentials and half the set makes git fail, so the whole family goes.
+			strings.HasPrefix(upper, "GIT_CONFIG_")
 		for _, m := range secretEnvMarkers {
 			if strings.Contains(upper, m) {
 				secret = true

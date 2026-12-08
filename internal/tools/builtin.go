@@ -634,11 +634,7 @@ func (fetchTool) Run(ctx context.Context, env *Env, raw json.RawMessage) (string
 	}
 	text := string(body)
 	if strings.Contains(resp.Header.Get("Content-Type"), "html") {
-		text = reScript.ReplaceAllString(text, "")
-		text = reTag.ReplaceAllString(text, " ")
-		text = strings.NewReplacer("&nbsp;", " ", "&amp;", "&", "&lt;", "<", "&gt;", ">", "&quot;", `"`, "&#39;", "'").Replace(text)
-		text = reSpace.ReplaceAllString(text, " ")
-		text = reLines.ReplaceAllString(text, "\n\n")
+		text = htmlText(text)
 	}
 	return truncate(fmt.Sprintf("HTTP %d\n%s", resp.StatusCode, strings.TrimSpace(text)), env.MaxOutput), nil
 }
@@ -843,4 +839,13 @@ func SortedNames(r *Registry) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// htmlText reduces HTML to readable text.
+func htmlText(text string) string {
+	text = reScript.ReplaceAllString(text, "")
+	text = reTag.ReplaceAllString(text, " ")
+	text = strings.NewReplacer("&nbsp;", " ", "&amp;", "&", "&lt;", "<", "&gt;", ">", "&quot;", `"`, "&#39;", "'", "&#x27;", "'").Replace(text)
+	text = reSpace.ReplaceAllString(text, " ")
+	return reLines.ReplaceAllString(text, "\n\n")
 }

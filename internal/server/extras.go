@@ -38,6 +38,8 @@ func (s *Server) extraRoutes(api func(string, http.HandlerFunc)) {
 	api("POST /sessions/{id}/trajectory", s.whatIf)
 	api("POST /sessions/{id}/revert", s.revert)
 	api("GET /sessions/{id}/receipt", s.receipt)
+	api("GET /sessions/{id}/processes", s.listProcesses)
+	api("POST /sessions/{id}/processes/{pid}/stop", s.stopProcess)
 	api("POST /plugins", s.installPlugin)
 	api("PATCH /plugins/{name}", s.togglePlugin)
 	api("DELETE /plugins/{name}", s.removePlugin)
@@ -713,4 +715,31 @@ func (s *Server) testPlugin(w http.ResponseWriter, r *http.Request) {
 	}
 	sort.Strings(names)
 	writeJSON(w, 200, map[string]any{"name": st.Name, "ok": st.State == "ready", "status": st.State, "error": st.Error, "ms": st.Ms, "tools": names})
+}
+
+// ---------- background processes and apps of a session ----------
+
+func (s *Server) liveRun(id string) *run {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.runs[id]
+}
+
+// listProcesses returns the session's background processes and app states.
+func (s *Server) listProcesses(w http.ResponseWriter, r *http.Request) {
+	rn := s.liveRun(r.PathValue("id"))
+	if rn == nil {
+		writeJSON(w, 200, map[string]any{"processes": []any{}, "apps": []any{}})
+		return
+	}
+	writeJSON(w, 200, map[string]any{"processes": nonNil(rn.agent.Processes()), "apps": nonNil(rn.agent.Plugins())})
+}
+
+func (s *Server) stopProcess(w http.ResponseWriter, r *http.Request) {
+	rn := s.liveRun(r.PathValue("id"))
+	if rn == nil || !rn.agent.StopProcess(r.PathValue("pid")) {
+		writeErr(w, 404, "no such process")
+		return
+	}
+	writeJSON(w, 200, map[string]any{"ok": true, "processes": nonNil(rn.agent.Processes())})
 }
