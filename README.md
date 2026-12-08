@@ -122,7 +122,24 @@ Tokens live in an encrypted vault in `~/.kite` (optionally behind a passphrase).
 
 ## Tools
 
-Built in: read, write and edit files, `multi_edit`, `apply_patch` (all files or none), `move_path`, `delete_path`, `glob`, `search`, `read_many`, `outline`, `json_query`, shell, `run_tests` and `diagnostics` (detect the project's own commands), `fetch`, `http_request`, git status and diff, plan, memory, subagents, and `ask_user` when a decision is yours. Read-only calls of one step run in parallel. The app catalog (`kite plugin catalog`) adds 23 MCP servers, from GitHub, GitLab, Slack, Notion and Stripe to Postgres, MongoDB, Redis and Kubernetes.
+42 built-in tools, each behind the policy gate. The full list with permission kinds is in [docs/TOOLS.md](docs/TOOLS.md).
+
+- **Files:** read, write, `edit_file`, `multi_edit`, `apply_patch` (all files or none), `move_path`, `delete_path`, `glob`, `search`, `read_many`, `outline`, `json_query`.
+- **Codebase:** `repo_map`, `find_symbol`, `sqlite_query`.
+- **Commands:** shell, `run_tests` and `diagnostics` (detect the project's own commands), and `start_process` for dev servers that keep running.
+- **Git:** status, diff, log, show, blame, `git_commit` (only the files named, never a push), `git_branch`.
+- **Web:** `fetch`, `http_request`, `web_search`, `render_page` (through a local Chrome).
+- **Method:** plan, `checkpoint` and `restore_checkpoint`, `calc`, memory, subagents, and `ask_user` when a decision is yours.
+
+Read-only calls of one step run in parallel.
+
+**Apps.** The catalog (`kite plugin catalog`) has 23 MCP servers, from GitHub, GitLab, Slack, Notion and Stripe to Postgres, MongoDB, Redis and Kubernetes. They start in the background, so a task never waits for them, and the dashboard can test, turn off or remove each one. With many apps, their tools are looked up on demand instead of filling the prompt.
+
+![Apps in the dashboard](docs/img/dashboard-apps.png)
+
+**Skills** are instructions the agent reads only when a task needs them: `.kite/skills/<name>/SKILL.md`. **Hooks** in `.kite/project.yaml` run your formatter after every edit and your linter before a task may finish.
+
+![A task with its apps and a background command](docs/img/dashboard-running.png)
 
 ## Commands
 
@@ -137,6 +154,7 @@ kite auth set|list|remove <provider>
 kite models [--check]     models, prices, tiers, availability
 kite plugin add github    MCP plugins: add | list | catalog | remove | permissions | tools | enable | disable
 kite secrets              local vault: set | list | remove | lock | unlock | passwd | export | import
+kite skills               instructions loaded on demand: list | new <name> | show <name>
 kite receipt <session>    signed-off summary of a run (--verify <file>)
 kite update               check for a newer release
 kite serve                HTTP API + dashboard
@@ -168,6 +186,7 @@ A TypeScript SDK (no dependencies, Node 18+ and browsers) is in [`sdk/typescript
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): components and the life of a task
 - [docs/SECURITY.md](docs/SECURITY.md): threat model and policy gate
 - [docs/API.md](docs/API.md): HTTP API
+- [docs/TOOLS.md](docs/TOOLS.md): every tool with its permission kind, plus skills, hooks and apps
 - [docs/SECRETS.md](docs/SECRETS.md): the local vault and how tasks use a secret without the model seeing it
 - [docs/AGENT-OS.md](docs/AGENT-OS.md): the "Agent OS" vision, item by item, and what is implemented
 - [docs/INVENTION.md](docs/INVENTION.md): invention disclosure mapped to the code

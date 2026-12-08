@@ -86,6 +86,7 @@ const usd = (v) => {
 const pct = (v) => Math.round(Number(v || 0) * 100) + "%";
 const num = (v) => Math.round(Number(v || 0)).toLocaleString();
 const when = (t) => t ? new Date(t).toLocaleString() : "";
+const fmtDur = (ms) => { const x = Math.max(0, Math.round(ms / 1000)); return x < 60 ? x + "s" : x < 3600 ? `${Math.floor(x / 60)}m ${x % 60}s` : `${Math.floor(x / 3600)}h ${Math.floor(x % 3600 / 60)}m`; };
 const base = (p) => (p || "").replace(/[\\/]+$/, "").split(/[\\/]/).pop() || p;
 function rel(t) {
   if (!t) return "";
@@ -260,7 +261,7 @@ function startNotifs() {
 }
 function stopNotifs() { if (notif.es) { notif.es.close(); notif.es = null; } notif.items = []; notif.unread = 0; paintBell(); closeNotifs(); }
 
-const NAV_ICONS = { home: "list", stats: "activity", audit: "shieldCheck", models: "cpu", plugins: "box", keys: "key", secrets: "shield" };
+const NAV_ICONS = { home: "list", stats: "activity", audit: "shieldCheck", models: "cpu", plugins: "box", keys: "key", secrets: "shield", skills: "spark" };
 document.querySelectorAll("#nav a").forEach(a => a.prepend(icon(NAV_ICONS[a.dataset.view] || "spark")));
 $("#new-task").append(icon("plus"), "New task");
 
@@ -322,7 +323,7 @@ async function route() {
   document.querySelectorAll("#nav a").forEach(a => a.classList.toggle("active", a.dataset.view === navName));
   moveIndicator();
   paintRecent(name === "session" ? parts[1] : "");
-  const views = { home: renderHome, sessions: renderHome, new: renderHome, session: renderSession, cost: renderCost, stats: renderCost, audit: renderAudit, models: renderModels, plugins: renderPlugins, keys: renderKeys, secrets: renderSecrets };
+  const views = { home: renderHome, sessions: renderHome, new: renderHome, session: renderSession, cost: renderCost, stats: renderCost, audit: renderAudit, models: renderModels, plugins: renderPlugins, keys: renderKeys, secrets: renderSecrets, skills: renderSkills };
   try {
     await (views[name] || renderHome)(parts[1]);
     scrollTo({ top: 0 });
@@ -1281,7 +1282,6 @@ async function renderSession(id) {
     h("div", { class: "wi-row" }, wiIn, h("button", { type: "button", class: "btn small", onclick: tryGuard }, "Test"),
       h("button", { type: "button", class: "btn small", "data-tip": "A hash chain over every event plus the verdict. Check it later with: kite receipt --verify <file>", onclick: getReceipt }, icon("copy"), "Receipt")),
     wiOut);
-  const fmtDur = (ms) => { const x = Math.max(0, Math.round(ms / 1000)); return x < 60 ? x + "s" : x < 3600 ? `${Math.floor(x / 60)}m ${x % 60}s` : `${Math.floor(x / 3600)}h ${Math.floor(x % 3600 / 60)}m`; };
   const track = (type, d, time) => {
     const t = time ? Date.parse(time) : Date.now();
     if (!stat.t0) stat.t0 = t;
@@ -1359,12 +1359,44 @@ async function renderSession(id) {
     panels[key] = { btn, badge, body: wrap };
     return btn;
   };
+  // Apps this task started and commands it left running in the background.
+  const apps = new Map(), earlyApps = [];
+  const titleEl = h("h1", {}, s.title || s.id);
+  let procs = [];
+  const runApps = h("div", { class: "run-list" }), runProcs = h("div", { class: "run-list" });
+  const paintRunning = () => {
+    runApps.replaceChildren(...[...apps.values()].map(a => h("div", { class: "run-row" },
+      h("span", { class: "app-tile" }, logo(a.name, 16)),
+      h("span", { class: "t" }, h("b", {}, a.name), h("span", {}, a.status === "ready" ? `${a.tools} tool${a.tools === 1 ? "" : "s"} · started in ${fmtDur(a.ms || 0)}` : a.status === "failed" ? (a.error || "did not start") : "starting…")),
+      tag(a.status, a.status === "ready" ? "ok" : a.status === "failed" ? "bad" : "", a.status === "starting"))));
+    runProcs.replaceChildren(...procs.map(pr => h("div", { class: "run-row" },
+      h("span", { class: "app-tile" }, icon("terminal")),
+      h("span", { class: "t" }, h("b", {}, h("code", {}, pr.command)), h("span", {}, pr.running ? `${pr.id} · running for ${fmtDur(pr.seconds * 1000)}` : pr.exit < 0 ? `${pr.id} · stopped` : `${pr.id} · exited with code ${pr.exit}`)),
+      pr.running ? h("button", { type: "button", class: "btn small danger", onclick: () => api(`/sessions/${s.id}/processes/${encodeURIComponent(pr.id)}/stop`, { method: "POST" }).then(r => { procs = r.processes || []; paintRunning(); toast("Stopped " + pr.id); }).catch(ex => toast(ex.message, true)) }, icon("stop"), "Stop") : tag(pr.exit < 0 ? "stopped" : "exited"))));
+    runAppsSec.hidden = apps.size === 0;
+    runProcsSec.hidden = procs.length === 0;
+    if (panels.running) {
+      const live = procs.filter(x => x.running).length, starting = [...apps.values()].filter(a => a.status === "starting").length, failed = [...apps.values()].filter(a => a.status === "failed").length;
+      panels.running.btn.hidden = apps.size === 0 && procs.length === 0;
+      panels.running.badge.textContent = starting ? "starting…" : failed ? `${failed} failed` : live ? `${live} running` : apps.size ? `${apps.size} app${apps.size === 1 ? "" : "s"}` : "";
+      panels.running.btn.classList.toggle("busy", starting > 0 || live > 0);
+    }
+  };
+  const runAppsSec = h("div", { class: "dock-sec", hidden: true }, h("div", { class: "run-h" }, "Apps"), runApps);
+  const runProcsSec = h("div", { class: "dock-sec", hidden: true }, h("div", { class: "run-h" }, "Background commands"), runProcs, h("p", { class: "faint run-note" }, "They keep running after the task so you can use the result, and stop after 30 minutes without a new message."));
+  const refreshRunning = () => api(`/sessions/${s.id}/processes`).then(r => {
+    procs = r.processes || [];
+    for (const a of r.apps || []) apps.set(a.name, a);
+    paintRunning();
+  }).catch(() => {});
+
   const detailsBtn = h("button", { type: "button", class: "dock-chip", title: "Show routing, state changes and timestamps in the conversation", onclick: () => setVerbose(!feed.classList.contains("verbose")) }, icon("list"), h("span", {}, "Details"));
   const setVerbose = (v) => { feed.classList.toggle("verbose", v); detailsBtn.classList.toggle("on", v); localStorage.setItem("kite_verbose", v ? "1" : ""); };
   const dock = h("div", { class: "dock" },
     dockChip("plan", "target", "Plan", pipe, h("div", { class: "dock-sec" }, planEmpty, plan, h("div", { class: "progress", style: "margin-top:10px" }, planBar)), specBox),
     dockChip("changes", "pencil", "Changes", files),
     dockChip("agents", "users", "Agents", agentsCard),
+    dockChip("running", "terminal", "Running", runAppsSec, runProcsSec),
     dockChip("trajectory", "route", "Trajectory", trailHead, trailInv, trailList, whatIf),
     dockChip("stats", "activity", "Stats", statGrid, costModels,
       h("div", { class: "s-meta" },
@@ -1375,6 +1407,8 @@ async function renderSession(id) {
         h("button", { class: "chip", title: "Copy session ID", onclick: () => navigator.clipboard.writeText(s.id).then(() => toast("Copied")) }, icon("copy"), s.id.slice(0, 12)))),
     h("span", { class: "spacer" }), detailsBtn);
   panels.agents.btn.hidden = true;
+  panels.running.btn.hidden = true;
+  panels.running.btn.addEventListener("click", () => { if (openPanel === "running") refreshRunning(); });
   // the checker can always be asked again: it re-proves the run from the stored event log
   panels.trajectory.btn.addEventListener("click", () => { if (openPanel === "trajectory") api(`/sessions/${s.id}/trajectory`).then(r => { verdict = r; paintTrail(); }).catch(() => {}); });
   setVerbose(!!localStorage.getItem("kite_verbose"));
@@ -1394,7 +1428,7 @@ async function renderSession(id) {
     h("div", { class: "s-head rise" },
       h("button", { class: "icon-btn back", "aria-label": "Back", onclick: () => { location.hash = "#/"; } }, icon("back")),
       agentIcon(s.id, 22),
-      h("h1", {}, s.title || s.id),
+      titleEl,
       h("div", { style: "display:flex;gap:8px;align-items:center" }, statusSlot, stopBtn)),
     feed,
     h("div", { class: "chat-foot" }, askBox, approvals, sheet, follow.el, dock)));
@@ -1509,7 +1543,11 @@ async function renderSession(id) {
     data = data || {};
     track(type, data, time);
     switch (type) {
-      case "session": userBubble(data.task || ""); startTurn(time); ensureGroup(); setStatus("running"); break;
+      case "session":
+        userBubble(data.task || ""); startTurn(time); ensureGroup(); setStatus("running");
+        if (!s.title && data.task) { s.title = data.task.split("\n")[0].slice(0, 80); titleEl.textContent = s.title; paintRecent(s.id); }
+        for (const [d, t] of earlyApps.splice(0)) add("plugin", d, t);
+        break;
       case "delta":
         if (!live) {
           if (!turn) startTurn(time);
@@ -1533,7 +1571,24 @@ async function renderSession(id) {
         if (data.id) calls.set(data.id, el);
         break;
       }
+      case "plugin": {
+        apps.set(data.name, data);
+        paintRunning();
+        // an app can report before the first message of the task is on screen
+        if (!turn) { if (data.status !== "starting") earlyApps.push([data, time]); return; }
+        if (data.status === "ready") row(logo(data.name, 13), "quiet", `App ${data.name} is ready `, h("span", { class: "faint" }, `· ${data.tools} tool${data.tools === 1 ? "" : "s"} · ${fmtDur(data.ms || 0)}`));
+        else if (data.status === "failed") row("plug", "warn", h("b", {}, `App ${data.name} did not start`), h("div", { class: "sub" }, data.error || ""), h("div", { class: "sub" }, "The task goes on without it."));
+        break;
+      }
+      case "skill": row("spark", "blue", "Loaded skill ", h("b", {}, data.name), data.description ? h("span", { class: "faint" }, " · " + data.description) : null); break;
+      case "tools_found": row("search", "quiet", `Looked up app tools for "${data.query}" `, h("span", { class: "faint" }, (data.tools || []).length ? "· " + data.tools.join(", ") : "· nothing matched")); break;
+      case "hook":
+        if (data.skipped) row("terminal", "warn", "Hook not run ", h("code", {}, data.command), h("div", { class: "sub" }, data.reason || ""));
+        else if (data.ok) row("terminal", "quiet", "Hook ", h("code", {}, data.command));
+        else row("terminal", "bad", h("b", {}, "Hook failed "), h("code", {}, data.command), h("details", {}, h("summary", { class: "sub" }, `exit ${data.exit}`), h("pre", {}, data.output || "")));
+        break;
       case "tool_result": {
+        if (/_process$/.test(data.tool || "")) refreshRunning();
         const el = calls.get(data.id);
         const det = h("details", {}, h("summary", { class: "sub" }, data.denied ? "denied" : data.ok ? "output" : "failed"), h("pre", {}, data.output || ""));
         if (el) { el.classList.add(data.ok ? "ok" : "bad"); el.querySelector(".ev-main").append(det); }
@@ -1721,6 +1776,7 @@ async function renderSession(id) {
         if (ok && planSteps.length) paintPlan(true); // marking done ticks every step
         refreshChanges();
         refreshCost();
+        setTimeout(refreshRunning, 400);
         break;
       }
       default: return;
@@ -1734,10 +1790,11 @@ async function renderSession(id) {
 
   refreshCost();
   refreshChanges();
+  refreshRunning();
   api(`/sessions/${s.id}/approvals`).then(list => list.forEach(r => showApproval(r))).catch(() => {});
   const es = new EventSource(`/sessions/${encodeURIComponent(s.id)}/events?token=${encodeURIComponent(state.key)}`);
   state.es = es;
-  const types = ["delta", "assistant", "tool_call", "tool_result", "policy", "approval_request", "approval", "state", "route", "fallback", "usage", "spec", "schedule", "plan", "foresight", "verify", "precheck", "trajectory", "merge", "deferred", "file_changed", "changes", "subagent", "memory", "compact", "warning", "model_error", "done", "session", "reverted", "secret_use"];
+  const types = ["delta", "assistant", "tool_call", "tool_result", "policy", "approval_request", "approval", "state", "route", "fallback", "usage", "spec", "schedule", "plan", "foresight", "verify", "precheck", "trajectory", "merge", "deferred", "file_changed", "changes", "subagent", "memory", "compact", "warning", "model_error", "done", "session", "reverted", "secret_use", "plugin", "skill", "hook", "tools_found"];
   for (const t of types) es.addEventListener(t, (e) => {
     const ev = JSON.parse(e.data);
     add(ev.type, ev.data, ev.time);
@@ -2034,27 +2091,107 @@ async function renderModels() {
 
 // ---------- apps ----------
 async function renderPlugins() {
-  const [p, sec] = await Promise.all([api("/plugins"), api("/secrets").catch(() => null)]);
-  state.plugins = p;
-  const missing = new Map((sec && sec.wanted || []).flatMap(w => w.by.map(app => [app + "\n" + w.name, w.name])));
-  const needs = (m) => [...missing].filter(([k]) => k.startsWith(m.name + "\n")).map(([, n]) => n);
-  view().replaceChildren(
-    pageHead("Apps", ["MCP plugins, each in its own process behind the policy gate. Install with ", h("code", {}, "kite plugin add <name>")]),
-    h("div", { class: "card rise", style: "--i:1" },
-      h("div", { class: "card-head" }, h("h3", {}, "Connected"), h("span", { class: "faint" }, String(p.installed.length))),
-      p.installed.length ? h("div", { class: "agents" }, ...p.installed.map((m, i) => h("div", { class: "agent", style: `--i:${i}` },
-        h("div", { class: "agent-row", style: "cursor:default" },
-          h("span", { class: "app-tile" }, logo(m.name, 18)),
-          h("span", { class: "t" }, h("b", {}, m.name), h("span", {}, m.description || [m.command, ...(m.args || [])].join(" "))),
-          h("span", { class: "muted", style: "font-size:12px" }, (m.permissions || []).join(", ") || "no extra permissions"),
-          ...needs(m).map(n => h("a", { class: "btn small need-secret", href: "#/secrets?add=" + encodeURIComponent(n) }, icon("key"), "Add " + n)),
-          m.enabled ? tag("on", "ok") : tag("off")))))
-        : emptyScene(scenePlug(), "No apps connected yet. Pick one from the catalog.")),
-    h("div", { class: "card rise", style: "--i:2" },
-      h("div", { class: "card-head" }, h("h3", {}, "Catalog"), h("span", { class: "faint" }, "click to copy the install command")),
-      h("div", { class: "catalog" }, ...p.catalog.map(n => h("button", { class: "cat", title: "kite plugin add " + n,
-        onclick: () => navigator.clipboard.writeText("kite plugin add " + n).then(() => toast("Copied: kite plugin add " + n)) },
-        h("span", { class: "app-tile" }, logo(n, 18)), h("span", {}, n), h("code", {}, "kite plugin add " + n))))));
+  const tested = new Map();
+  const paint = async () => {
+    const [p, sec] = await Promise.all([api("/plugins"), api("/secrets").catch(() => null)]);
+    state.plugins = p;
+    const missing = new Map((sec && sec.wanted || []).flatMap(w => w.by.map(app => [app + "\n" + w.name, w.name])));
+    const needs = (name) => [...missing].filter(([k]) => k.startsWith(name + "\n")).map(([, n]) => n);
+    const infoOf = new Map((p.catalog_info || []).map(c => [c.name, c]));
+    const have = new Set(p.installed.map(m => m.name));
+    const act = (promise, msg) => promise.then(() => { if (msg) toast(msg); return paint(); }).catch(ex => toast(ex.message, true));
+    const test = (m) => {
+      tested.set(m.name, { busy: true });
+      paint();
+      api(`/plugins/${encodeURIComponent(m.name)}/test`, { method: "POST" }).then(r => tested.set(m.name, r)).catch(ex => tested.set(m.name, { ok: false, error: ex.message })).then(paint);
+    };
+    const result = (m) => {
+      const r = tested.get(m.name);
+      if (!r) return null;
+      if (r.busy) return h("div", { class: "app-test" }, h("span", { class: "spin-dot" }), "Starting it once to check…");
+      if (!r.ok) return h("div", { class: "app-test bad" }, h("b", {}, "Did not start. "), r.error || "");
+      return h("div", { class: "app-test ok" }, h("b", {}, `Works. ${r.tools.length} tool${r.tools.length === 1 ? "" : "s"}, started in ${fmtDur(r.ms || 0)}. `), h("span", { class: "muted" }, r.tools.slice(0, 40).join(", ") + (r.tools.length > 40 ? " …" : "")));
+    };
+    const install = (n) => {
+      if (!p.local) return navigator.clipboard.writeText("kite plugin add " + n).then(() => toast("Copied: kite plugin add " + n));
+      return api("/plugins", { method: "POST", body: JSON.stringify({ name: n }) }).then(() => {
+        const sx = (infoOf.get(n) || {}).secrets || [];
+        toast(sx.length ? `Connected ${n}. It needs ${sx.join(", ")}` : `Connected ${n}`);
+        return paint();
+      }).catch(ex => toast(ex.message, true));
+    };
+    view().replaceChildren(
+      pageHead("Apps", p.local ? "MCP plugins, each in its own process behind the policy gate. A task starts right away; its apps join when they are ready."
+        : ["MCP plugins, each in its own process behind the policy gate. Open the dashboard on the machine Kite runs on to change them, or use ", h("code", {}, "kite plugin add <name>")]),
+      h("div", { class: "card rise", style: "--i:1" },
+        h("div", { class: "card-head" }, h("h3", {}, "Connected"), h("span", { class: "faint" }, String(p.installed.length))),
+        p.installed.length ? h("div", { class: "agents" }, ...p.installed.map((m, i) => h("div", { class: "agent", style: `--i:${i}` },
+          h("div", { class: "agent-row", style: "cursor:default" },
+            h("span", { class: "app-tile" }, logo(m.name, 18)),
+            h("span", { class: "t" }, h("b", {}, m.name), h("span", {}, m.description || [m.command, ...(m.args || [])].join(" "))),
+            h("span", { class: "muted app-perms" }, (m.permissions || []).join(", ") || "no extra permissions"),
+            ...needs(m.name).map(n => h("a", { class: "btn small need-secret", href: "#/secrets?add=" + encodeURIComponent(n) }, icon("key"), "Add " + n)),
+            m.enabled ? tag("on", "ok") : tag("off"),
+            p.local ? h("button", { type: "button", class: "btn small", disabled: !!(tested.get(m.name) || {}).busy, onclick: () => test(m) }, "Test") : null,
+            p.local ? h("button", { class: "icon-btn", "aria-label": "Actions for " + m.name, onclick: (e) => menu(e.currentTarget, [
+              m.enabled ? { label: "Turn off", icon: "stop", desc: "New tasks will not start it", pick: () => act(api(`/plugins/${encodeURIComponent(m.name)}`, { method: "PATCH", body: JSON.stringify({ enabled: false }) }), `${m.name} is off`) }
+                : { label: "Turn on", icon: "check", desc: "New tasks start it in the background", pick: () => act(api(`/plugins/${encodeURIComponent(m.name)}`, { method: "PATCH", body: JSON.stringify({ enabled: true }) }), `${m.name} is on`) },
+              "-",
+              { label: "Remove " + m.name, icon: "x", red: true, desc: "Its secrets stay in the vault", pick: () => { tested.delete(m.name); act(api(`/plugins/${encodeURIComponent(m.name)}`, { method: "DELETE" }), `Removed ${m.name}`); } }], "right") }, icon("more")) : null),
+          result(m))))
+          : emptyScene(scenePlug(), "No apps connected yet. Pick one from the catalog.")),
+      h("div", { class: "card rise", style: "--i:2" },
+        h("div", { class: "card-head" }, h("h3", {}, "Catalog"), h("span", { class: "faint" }, p.local ? "click to connect" : "click to copy the install command")),
+        h("div", { class: "catalog" }, ...p.catalog.map(n => {
+          const info = infoOf.get(n) || {};
+          return h("button", { class: "cat" + (have.has(n) ? " have" : ""), disabled: have.has(n), title: info.setup || ("kite plugin add " + n), onclick: () => install(n) },
+            h("span", { class: "app-tile" }, logo(n, 18)), h("span", {}, n, have.has(n) ? h("em", {}, "connected") : null), h("code", {}, info.description || ("kite plugin add " + n)));
+        }))));
+  };
+  await paint();
+}
+
+// ---------- skills ----------
+async function renderSkills() {
+  const sessions = await api("/sessions").catch(() => []);
+  const spaces = recentWorkspaces(Array.isArray(sessions) ? sessions : sessions.sessions || []);
+  let ws = localStorage.getItem("kite_skill_ws") || spaces[0] || "";
+  if (ws && !spaces.includes(ws)) spaces.unshift(ws);
+  const open = new Map();
+  const paint = async () => {
+    const d = await api("/skills" + (ws ? "?workspace=" + encodeURIComponent(ws) : ""));
+    const pick = h("select", { class: "sel", "aria-label": "Project", onchange: (e) => { ws = e.target.value; localStorage.setItem("kite_skill_ws", ws); open.clear(); paint(); } },
+      h("option", { value: "" }, "Only my own skills"), ...spaces.map(x => h("option", { value: x, selected: x === ws }, base(x))));
+    const name = h("input", { placeholder: "name, e.g. release-notes", "aria-label": "Skill name", autocomplete: "off", spellcheck: "false" });
+    const desc = h("input", { placeholder: "When should the agent use it? One sentence.", "aria-label": "Description", autocomplete: "off" });
+    const where = h("select", { class: "sel", "aria-label": "Where to save" }, ws ? h("option", { value: "project" }, "In this project") : null, h("option", { value: "user" }, "For all my projects"));
+    const create = (e) => {
+      e.preventDefault();
+      api("/skills", { method: "POST", body: JSON.stringify({ name: name.value.trim(), description: desc.value.trim(), workspace: where.value === "project" ? ws : "" }) })
+        .then(r => { toast("Created " + r.path); return paint(); }).catch(ex => toast(ex.message, true));
+    };
+    const toggle = (sk) => {
+      if (open.has(sk.name)) { open.delete(sk.name); return paint(); }
+      api(`/skills/${encodeURIComponent(sk.name)}` + (ws ? "?workspace=" + encodeURIComponent(ws) : "")).then(r => { open.set(sk.name, r.body); paint(); }).catch(ex => toast(ex.message, true));
+    };
+    view().replaceChildren(
+      pageHead("Skills", "Instructions the agent reads only when a task calls for them. It sees each skill's name and one line; the rest costs nothing until it is used.", pick),
+      h("div", { class: "card rise", style: "--i:1" },
+        h("div", { class: "card-head" }, h("h3", {}, "Skills"), h("span", { class: "faint" }, String(d.skills.length))),
+        d.skills.length ? h("div", { class: "agents" }, ...d.skills.map((sk, i) => h("div", { class: "agent" + (open.has(sk.name) ? " open" : ""), style: `--i:${i}` },
+          h("button", { type: "button", class: "agent-row skill-row", "aria-expanded": String(open.has(sk.name)), onclick: () => toggle(sk) },
+            h("span", { class: "app-tile" }, icon("spark")),
+            h("span", { class: "t" }, h("b", {}, sk.name), h("span", {}, sk.description || "No description: the agent will not know when to use it.")),
+            tag(sk.source === "project" ? "project" : "mine"), icon("chevron")),
+          open.has(sk.name) ? h("div", { class: "skill-body" }, h("div", { class: "md" }, ...renderMarkdown(open.get(sk.name) || "*empty*")), h("p", { class: "faint" }, h("code", {}, sk.path))) : null)))
+          : emptyScene(scenePlug(), "No skills here yet.")),
+      h("div", { class: "card rise", style: "--i:2" },
+        h("div", { class: "card-head" }, h("h3", {}, "New skill")),
+        d.local ? h("form", { class: "inline-form skill-form", onsubmit: create }, name, desc, where, h("button", { class: "btn primary", type: "submit" }, icon("plus"), "Create"))
+          : h("p", { class: "muted" }, "Create skills on the machine Kite runs on: ", h("code", {}, "kite skills new <name>")),
+        h("p", { class: "faint", style: "margin-top:10px" }, "A skill is a folder with a SKILL.md file. Project skills live in ", h("code", {}, d.project_dir || ".kite/skills"), ", yours in ", h("code", {}, d.user_dir), ". Edit the file in your editor.")));
+  };
+  await paint();
 }
 
 // ---------- keys ----------

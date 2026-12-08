@@ -426,3 +426,54 @@ export interface SecretsResponse {
   secrets: SecretInfo[];
   wanted: Array<{ name: string; by: string[] }>;
 }
+
+/** State of one app in a session, or the outcome of `POST /plugins/{name}/test`. */
+export interface AppStatus {
+  name: string;
+  status: "starting" | "ready" | "failed";
+  tools: number;
+  error?: string;
+  ms: number;
+}
+
+/** `POST /plugins/{name}/test`. */
+export interface PluginTest {
+  name: string;
+  ok: boolean;
+  status: "ready" | "failed";
+  error?: string;
+  ms: number;
+  /** Tool names as the agent sees them (`mcp__<app>__<tool>`). */
+  tools: string[];
+}
+
+/** A background command started with the `start_process` tool. */
+export interface ProcessInfo {
+  id: string;
+  command: string;
+  running: boolean;
+  exit: number;
+  seconds: number;
+}
+
+/** `GET /sessions/{id}/processes`. */
+export interface ProcessesResponse {
+  processes: ProcessInfo[];
+  apps: AppStatus[];
+}
+
+export interface Skill {
+  name: string;
+  description: string;
+  source: "project" | "user";
+  /** Path of the SKILL.md file on the Kite machine. */
+  path: string;
+}
+
+/** `GET /skills`. */
+export interface SkillsResponse {
+  skills: Skill[];
+  user_dir: string;
+  project_dir?: string;
+  local: boolean;
+}

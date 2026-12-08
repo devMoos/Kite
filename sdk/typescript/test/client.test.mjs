@@ -299,3 +299,32 @@ test("secrets, guards and answers use the documented routes", async () => {
     ["POST", "/sessions/ses_1/trajectory", { invariants: ["no_network"] }],
   ]);
 });
+
+test("apps, skills and processes use the documented routes", async () => {
+  const seen = [];
+  const fetchFn = async (url, init) => {
+    seen.push([init.method, new URL(url).pathname + new URL(url).search, init.body ? JSON.parse(init.body) : undefined]);
+    return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  const c = new KiteClient({ baseUrl: "http://kite.test", apiKey: "kite_x", fetch: fetchFn });
+  await c.installPlugin("github");
+  await c.setPluginEnabled("github", false);
+  await c.testPlugin("github");
+  await c.removePlugin("github");
+  await c.skills("/w");
+  await c.skill("deploy");
+  await c.createSkill("deploy", "How we deploy", "/w");
+  await c.processes("ses_1");
+  await c.stopProcess("ses_1", "p1");
+  assert.deepEqual(seen, [
+    ["POST", "/plugins", { name: "github" }],
+    ["PATCH", "/plugins/github", { enabled: false }],
+    ["POST", "/plugins/github/test", undefined],
+    ["DELETE", "/plugins/github", undefined],
+    ["GET", "/skills?workspace=%2Fw", undefined],
+    ["GET", "/skills/deploy", undefined],
+    ["POST", "/skills", { name: "deploy", description: "How we deploy", workspace: "/w" }],
+    ["GET", "/sessions/ses_1/processes", undefined],
+    ["POST", "/sessions/ses_1/processes/p1/stop", undefined],
+  ]);
+});

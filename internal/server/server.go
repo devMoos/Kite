@@ -45,9 +45,14 @@ type run struct {
 	agent     *agent.Agent
 	cancel    context.CancelFunc
 	busy      bool
+	turns     int // counts started turns, so an idle timer can tell if it is stale
 	approvals map[string]chan agent.Approval
 	pending   map[string]agent.ApprovalRequest
 }
+
+// processIdle is how long a session's background commands keep running after
+// its last turn ended.
+var processIdle = 30 * time.Minute
 
 // New creates a server. deps.Sink and deps.Approver are set by the server.
 func New(deps agent.Deps) *Server {
@@ -220,6 +225,8 @@ func (s *Server) start(rn *run, task string) bool {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	rn.busy, rn.cancel = true, cancel
+	rn.turns++
+	turn := rn.turns
 	rn.mu.Unlock()
 	go func() {
 		defer func() {
@@ -227,6 +234,16 @@ func (s *Server) start(rn *run, task string) bool {
 			rn.busy, rn.cancel = false, nil
 			rn.mu.Unlock()
 			cancel()
+			// Background commands outlive the turn so their result can be
+			// used (a preview server), but not forever.
+			time.AfterFunc(processIdle, func() {
+				rn.mu.Lock()
+				stale := rn.busy || rn.turns != turn
+				rn.mu.Unlock()
+				if !stale {
+					rn.agent.StopProcesses()
+				}
+			})
 		}()
 		_, _ = rn.agent.Run(ctx, task)
 	}()

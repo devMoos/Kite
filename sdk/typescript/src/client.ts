@@ -24,7 +24,13 @@ import type {
   HealthResponse,
   Memory,
   ModelsResponse,
+  PluginManifest,
   PluginsResponse,
+  PluginTest,
+  ProcessInfo,
+  ProcessesResponse,
+  Skill,
+  SkillsResponse,
   RevokeKeyResponse,
   SendMessageResponse,
   Session,
@@ -318,6 +324,55 @@ export class KiteClient {
   /** `GET /plugins`: installed MCP plugins and the catalog. */
   plugins(): Promise<PluginsResponse> {
     return this.request("GET", "/plugins");
+  }
+
+  /** Connects an app from the built-in catalog. Only accepted from the machine Kite runs on. */
+  installPlugin(name: string): Promise<PluginManifest> {
+    return this.request("POST", "/plugins", { body: { name } });
+  }
+
+  /** Turns an installed app on or off for new tasks. Local only. */
+  setPluginEnabled(name: string, enabled: boolean): Promise<PluginManifest> {
+    return this.request("PATCH", `/plugins/${seg(name)}`, { body: { enabled } });
+  }
+
+  /** Removes an installed app. Its secrets stay in the vault. Local only. */
+  removePlugin(name: string): Promise<{ ok: boolean }> {
+    return this.request("DELETE", `/plugins/${seg(name)}`);
+  }
+
+  /** Starts the app once, lists its tools and stops it. Local only. */
+  testPlugin(name: string): Promise<PluginTest> {
+    return this.request("POST", `/plugins/${seg(name)}/test`);
+  }
+
+  // ---------- skills ----------
+
+  /** Skills of a project (and the user's own). Without a workspace, only the user's. */
+  skills(workspace?: string): Promise<SkillsResponse> {
+    return this.request("GET", "/skills", { query: workspace ? { workspace } : undefined });
+  }
+
+  /** One skill with its full text. */
+  skill(name: string, workspace?: string): Promise<{ skill: Skill; body: string }> {
+    return this.request("GET", `/skills/${seg(name)}`, { query: workspace ? { workspace } : undefined });
+  }
+
+  /** Writes a starter SKILL.md, in the project when a workspace is given. Local only. */
+  createSkill(name: string, description?: string, workspace?: string): Promise<{ path: string }> {
+    return this.request("POST", "/skills", { body: { name, description: description ?? "", workspace: workspace ?? "" } });
+  }
+
+  // ---------- background processes ----------
+
+  /** Background commands and app states of a live session. */
+  processes(id: string): Promise<ProcessesResponse> {
+    return this.request("GET", `/sessions/${seg(id)}/processes`);
+  }
+
+  /** Stops one background command. */
+  stopProcess(id: string, processId: string): Promise<{ ok: boolean; processes: ProcessInfo[] }> {
+    return this.request("POST", `/sessions/${seg(id)}/processes/${seg(processId)}/stop`);
   }
 
   /** `GET /keys`. */

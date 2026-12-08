@@ -368,6 +368,9 @@ func (a *Agent) Close() {
 // Processes lists the session's background processes.
 func (a *Agent) Processes() []tools.ProcInfo { return a.env.Procs.List() }
 
+// StopProcesses ends every background process of the session.
+func (a *Agent) StopProcesses() { a.env.Procs.StopAll() }
+
 // StopProcess ends one background process.
 func (a *Agent) StopProcess(id string) bool { return a.env.Procs.Stop(id) }
 
@@ -449,14 +452,14 @@ func (a *Agent) Run(ctx context.Context, input string) (*Result, error) {
 		return nil, errors.New("empty task")
 	}
 	a.resetRunState(ctx)
-	// give quick apps a moment so their tools are there for the first step
-	a.plugins.WaitReady(2 * time.Second)
 	if a.sess.Title == "" {
 		a.sess.Title = titleFrom(input)
 	}
 	a.sess.Status = store.StatusRunning
 	_ = a.deps.Store.UpdateSession(ctx, a.sess)
 	a.emit("session", map[string]any{"id": a.sess.ID, "workspace": a.ws.Root, "mode": a.opts.Mode, "permission": a.engine.Mode(), "task": input, "invariants": a.opts.Invariants})
+	// give quick apps a moment so their tools are there for the first step
+	a.plugins.WaitReady(2 * time.Second)
 	// the compile state is the machine's initial state; record it as a transition too
 	a.emit("state", map[string]any{"from": "", "to": StateCompile, "reason": "task received", "step": 0})
 

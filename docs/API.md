@@ -84,7 +84,11 @@ Cancels the running task. Returns `{"cancelled": true|false}`.
 | `trajectory` | `phase` (`verify`, `final`), `ok, facts, rules, invariants, violations[{rule, subject}]`: the runtime trajectory check |
 | `changes` | `files`: the run's file changes, sent once before `done` |
 | `memory` | `learned` lessons |
-| `warning` | `message`: non-fatal problems (e.g. a plugin failed to start) |
+| `warning` | `message`: non-fatal problems |
+| `plugin` | `name, status` (`starting`, `ready`, `failed`), `tools, error, ms`: an app of this session changed state. Apps start in the background, so these can come before `session` |
+| `skill` | `name, source, description`: the agent loaded a skill |
+| `tools_found` | `query, tools[]`: app tools made callable by `find_tools` |
+| `hook` | `when` (`after_write`), `command, ok, exit, output`; or `skipped, reason` when the gate refused it |
 | `deferred` | `until, wait_s, model, reason`: an `off_peak` run waits for the discounted price window |
 | `done` | `state, cost_usd, steps, repairs, verified, error, files_changed, invariants_hold`; always the last event of a run |
 
@@ -112,6 +116,25 @@ Secrets live encrypted on the machine Kite runs on (see [SECRETS.md](SECRETS.md)
 | `PUT /secrets/{name}` | body `{"value": "…"}`: adds or replaces. Local only |
 | `DELETE /secrets/{name}` | removes. Local only |
 | `POST /secrets/unlock` | body `{"passphrase": "…"}`: opens a passphrase-locked vault until the server stops. Local only; `403` for a wrong passphrase, `423` from the other routes while locked |
+
+## Apps, skills and background commands
+
+`POST /sessions` returns as soon as the session exists. Its apps start in the background and report through `plugin` events.
+
+Changing apps or creating skills runs commands or writes files on the Kite machine, so those routes are local only (`403` otherwise), like secrets.
+
+| Endpoint | Does |
+|---|---|
+| `GET /plugins` | `installed[]` (manifests), `catalog[]` (names), `catalog_info[{name, description, setup, permissions, secrets}]`, `local` |
+| `POST /plugins` | body `{"name": "github"}`: connects an app from the catalog. Local only |
+| `PATCH /plugins/{name}` | body `{"enabled": true \| false}`. Local only |
+| `DELETE /plugins/{name}` | removes the app; its secrets stay. Local only |
+| `POST /plugins/{name}/test` | starts the app once and stops it: `ok, status, error, ms, tools[]`. Local only |
+| `GET /skills?workspace=/path` | `skills[{name, description, source, path}]`, `user_dir`, `project_dir`, `local`. Without `workspace`, only the user's own skills |
+| `GET /skills/{name}?workspace=/path` | `skill`, `body` (the full text) |
+| `POST /skills` | body `{"name", "description", "workspace"}`: writes a starter `SKILL.md`, in the project when `workspace` is set. Local only |
+| `GET /sessions/{id}/processes` | `processes[{id, command, running, exit, seconds}]` started with `start_process`, and `apps[{name, status, tools, error, ms}]`. Empty when the session is not loaded |
+| `POST /sessions/{id}/processes/{pid}/stop` | stops one background command |
 
 ## Notifications, stats and guards
 
