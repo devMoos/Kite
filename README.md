@@ -1,0 +1,171 @@
+# Kite
+
+**A lightweight, secure, cost-aware agent runtime for coding and automation.**
+Single Go binary, runs on Linux, Windows and macOS. Model-agnostic, DeepSeek by default.
+
+> Compile the intent. Verify the plan. Execute safely. Learn from every run.
+
+![Kite dashboard](docs/img/dashboard-home.png)
+
+Kite takes a task in plain language and works through it in a fixed order:
+1. **Compiles** it into a spec with checkable pre- and postconditions.
+2. **Plans** and **executes** with real tools: files, shell, git, fetch and MCP plugins. A host-side policy gate checks every action first.
+3. **Verifies** the result against the spec and the project's own build and test commands.
+4. **Repairs** what failed, then **learns** a lesson for next time.
+
+You see every step, cost and permission decision in the CLI, the web dashboard or the HTTP API.
+
+- **Cheap by default.** DeepSeek V4 Flash handles most of the work. Kite escalates to Pro or Kimi only when the task is complex or keeps failing, and drops a tier when the budget runs low. It stays on the model that holds the provider's prompt cache.
+- **Secure by default.** The policy gate runs on the host, outside the model. It enforces a workspace jail, protected paths, a command allow/ask/deny list and network rules. Secrets are scrubbed from the environment and redacted from output, and every decision is logged.
+- **Local-first.** API keys, sessions, memory and cost history live in your user profile, encrypted where it matters. `--mode local` uses only Ollama or vLLM.
+- **Verified, not just "done".** A task counts as done only after its postconditions and the project's checks pass. Otherwise Kite enters a bounded repair loop.
+
+## Install
+
+**From source (any OS, Go 1.24+):**
+
+```bash
+go install github.com/devmoos/kite/cmd/kite@latest
+```
+
+**Linux / macOS (release binary):**
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/devmoos/kite/main/scripts/install.sh | sh
+```
+
+**Windows (PowerShell):**
+
+```powershell
+irm https://raw.githubusercontent.com/devmoos/kite/main/scripts/install.ps1 | iex
+```
+
+The install scripts need a tagged release. Until one exists, use `go install` or build locally:
+
+```bash
+make build          # ./kite
+make dist           # cross-compile linux/windows/darwin × amd64/arm64 into dist/
+```
+
+On Windows without make, run `.\scripts\build.ps1`, which produces `kite.exe`. The build is pure Go (no cgo), so cross-compiling needs no extra toolchains.
+
+## Quick start
+
+```bash
+kite auth set deepseek            # paste your key; stored encrypted on this machine
+cd my-project
+kite init                         # optional: detects build/test commands, writes .kite/project.yaml and KITE.md
+kite run "fix the failing test and run the test suite"
+kite                              # interactive session (slash commands: /diff /undo /cost /mode /tools /memory)
+kite serve                        # HTTP API + dashboard on http://127.0.0.1:7878
+```
+
+Other providers: `kite auth set qwen|glm|kimi|openrouter`. Environment variables also work, for example `DEEPSEEK_API_KEY`, `KITE_DEEPSEEK_API_KEY`, `DASHSCOPE_API_KEY`, `ZAI_API_KEY`, `MOONSHOT_API_KEY` and `OPENROUTER_API_KEY`. Local models need no key: start Ollama or vLLM and use `--mode local`.
+
+## Where your data lives
+
+Everything is per user, on your machine. Nothing is sent anywhere except to the model providers you configure.
+
+| OS | Directory |
+|---|---|
+| Linux | `~/.config/kite` (or `$XDG_CONFIG_HOME/kite`) |
+| macOS | `~/Library/Application Support/kite` |
+| Windows | `%AppData%\kite` |
+
+Override it with `KITE_HOME`. The directory holds:
+- `config.yaml`: providers, models, prices, tiers, policy and budget.
+- `kite.db`: SQLite with sessions, messages, events, usage, the audit log, memory and API-key hashes.
+- `secrets.enc`: provider and plugin keys, AES-256-GCM.
+- `master.key`: 0600 on Unix, additionally DPAPI-wrapped on Windows.
+- `plugins/`: MCP plugin manifests.
+
+## Router modes
+
+| Mode | What it does |
+|---|---|
+| `auto` (default) | Classifies the task. Questions go to the fast tier, coding to standard (Flash), complex or critical work to strong (Pro / Kimi), long research to long-context models. |
+| `fast` | The cheapest, quickest model. |
+| `smart` | Flash by default. Escalates to strong after repeated failures or for complex tasks. |
+| `max` | The strongest available model. |
+| `cheap` | The lowest tier with a hard budget. |
+| `local` | Ollama / vLLM only. Nothing leaves the machine. |
+
+Each tier is an ordered fallback chain:
+- A provider that keeps failing trips a circuit breaker.
+- A provider whose p95 time-to-first-token is too high is demoted.
+- At 80% of the budget the router drops a tier.
+
+Prices live in `config.yaml`. They are seeded from the providers' public pages, but **check them**: providers change prices often.
+
+## Permissions
+
+| Level | Reads | Edits in workspace | Commands | Network |
+|---|---|---|---|---|
+| `read-only` | ✓ | ✗ | ✗ | ✗ |
+| `ask` | ✓ | ask | ask | ask |
+| `workspace-write` (default) | ✓ | ✓ | allowlist runs, the rest asks | ask (off by default) |
+| `full` | ✓ (also outside) | ✓ (also outside) | ✓ | ✓ |
+
+Below `full`:
+- Writes outside the workspace are refused (or asked in `ask`).
+- Reads outside the workspace and anything touching protected paths (`.env`, keys, `.ssh`, cloud credentials) ask first.
+
+No level lifts the command denylist: `sudo`, `rm -rf /`, `git push --force`, `mkfs`, `diskpart`, …. The HTTP API refuses `full` unless you raise `server.max_permission`. See [docs/SECURITY.md](docs/SECURITY.md).
+
+## Commands
+
+```
+kite                      interactive session in the current directory
+kite run "<task>"         run a task to completion (--mode --permission --model --budget --yes --json --foresight)
+kite resume [id]          continue a session (with full history and memory)
+kite sessions | show | diff | cost | audit
+kite auth set|list|remove <provider>
+kite models [--check]     models, prices, tiers, availability
+kite plugin add github    MCP plugins: add | list | catalog | remove | permissions | tools | enable | disable
+kite secrets              plugin secrets in the vault
+kite serve                HTTP API + dashboard
+kite keys create <name>   API keys for the HTTP API
+kite init [--template]    nextjs | python-api | landing | data | go
+kite memory | feedback    persistent project memory and lessons
+kite doctor               check config, keys, shell, sandbox
+```
+
+## HTTP API and SDK
+
+`kite serve` exposes the full runtime with:
+- API keys (stored as hashes) and per-key rate limits;
+- server-sent events and remote approvals;
+- the dashboard at the root URL.
+
+See [docs/API.md](docs/API.md). A Go client is in [`pkg/client`](pkg/client):
+
+```go
+c := client.New("http://127.0.0.1:7878", os.Getenv("KITE_API_KEY"))
+s, _ := c.CreateSession(ctx, client.CreateSession{Workspace: "/path/to/repo", Task: "add input validation to the signup form"})
+c.Stream(ctx, s.ID, 0, func(e client.Event) bool { fmt.Println(e.Type); return e.Type != "done" })
+```
+
+## Documentation
+
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): components and the life of a task
+- [docs/SECURITY.md](docs/SECURITY.md): threat model and policy gate
+- [docs/API.md](docs/API.md): HTTP API
+- [docs/AGENT-OS.md](docs/AGENT-OS.md): the "Agent OS" vision, item by item, and what is implemented
+- [docs/INVENTION.md](docs/INVENTION.md): invention disclosure mapped to the code
+
+## Status
+
+Kite is an early MVP (`0.1.0-dev`). Known limits:
+- OS-level isolation is optional and Linux-only (bubblewrap). On Windows and macOS the policy gate is the boundary.
+- There is no TypeScript SDK and no team/Postgres mode yet.
+- Model prices in the default config must be verified against the providers.
+
+## Development
+
+```bash
+go test ./...          # unit + end-to-end tests (fake model provider, fake MCP server)
+go test -race ./...
+GOOS=windows go vet ./...
+```
+
+No license has been chosen yet. Until one is added, all rights are reserved by the author.

@@ -1,0 +1,113 @@
+# HTTP API
+
+Start the server with `kite serve [--addr 127.0.0.1:7878]`. On first start it creates an API key and prints it once. Manage keys with `kite keys create|list|revoke`.
+
+Every endpoint below needs `Authorization: Bearer <key>`. The only exceptions are `GET /api/health` and the dashboard at `/`. Requests are rate-limited per key (`server.rate_per_minute`, default 120); over the limit you get `429` with `Retry-After`. Errors look like `{"error": "message"}`.
+
+A Go client is in [`pkg/client`](../pkg/client).
+
+## Sessions
+
+### `POST /sessions`
+
+Creates a session and, if `task` is set, starts it right away.
+
+```json
+{
+  "workspace": "/home/me/app",        // required: absolute path to an existing directory on the server machine
+  "task": "fix the failing test",     // optional: start immediately
+  "mode": "auto",                     // auto | fast | smart | max | cheap | local
+  "permission": "workspace-write",    // read-only | ask | workspace-write | full (capped by server.max_permission → 403)
+  "model": "",                        // optional model alias to pin (see GET /models)
+  "budget_usd": 0.5,                  // optional per-task budget; 0 = config default
+  "no_verify": false
+}
+```
+
+Returns `201` and the session object:
+
+```json
+{"id": "ses_…", "title": "…", "workspace": "…", "mode": "auto", "permission": "workspace-write",
+ "status": "running", "state": "compile", "created_at": "…", "updated_at": "…", "cost_usd": 0}
+```
+
+### `GET /sessions?limit=50`
+Lists recent sessions, newest first. Subagent sessions carry a `parent_id`.
+
+### `GET /sessions/{id}`
+Returns `{"session": {…}, "busy": true|false}`. `{id}` can be a unique prefix.
+
+### `POST /sessions/{id}/messages`
+Sends a follow-up message. The session continues with its full history and memory. Body: `{"content": "now add a test for it"}`. Returns `202 {"accepted": true}`, or `409` if a task is already running.
+
+### `POST /sessions/{id}/cancel`
+Cancels the running task. Returns `{"cancelled": true|false}`.
+
+## Events
+
+### `GET /sessions/{id}/events`
+
+- With `Accept: text/event-stream`, this is a **Server-Sent Events** stream. It replays the stored events after `?after=<seq>`, then streams live ones. Every event has an `id:` (its sequence number), an `event:` (its type) and a JSON `data:` field: `{"seq", "type", "time", "data"}`. A `: ping` comment is sent every 15 s.
+- Browsers' `EventSource` cannot set headers, so the key may be passed as `?token=` on this endpoint only.
+- With `?format=json` (or no SSE `Accept` header), it returns the stored events as a JSON array.
+
+`delta` and `reasoning` are live-only (not stored) and carry no `seq`.
+
+| Type | Data |
+|---|---|
+| `session` | `id, workspace, mode, permission, task` (a new task started) |
+| `spec` | `spec` (compiled intent), `formal` (Prolog-style rendering), `class` |
+| `schedule` | `workflow` (direct/single/parallel), `reason`, `verify`, `foresight` |
+| `state` | FSM transition `from, to, reason, step` |
+| `route` | `model, tier, candidates, reason` |
+| `fallback`, `model_error` | model failover details |
+| `delta`, `reasoning` | streamed text (live only) |
+| `assistant` | complete assistant message |
+| `tool_call` | `id, tool, kind, summary, args` (args redacted) |
+| `policy` | `id, tool, decision, reason, by` |
+| `foresight` | world-model `prediction` for a risky action |
+| `approval_request` | `id, action, reason, prediction`: answer it (see below) |
+| `approval` | `id, decision, reason` |
+| `tool_result` | `id, tool, ok, output` (redacted), `denied` |
+| `file_changed` | `path, added, removed, diff` |
+| `plan` | `steps[{id, title, status}]` |
+| `subagent` | `subagent, task, event` (start, tool_call, done, result), `result` |
+| `usage` | `model, prompt_tokens, cached_tokens, completion_tokens, cache_hit_rate, cost_usd, task_cost_usd, latency_ms` |
+| `compact` | context compaction stats |
+| `verify` | `ok, checked, failed, summary, report` |
+| `memory` | `learned` lessons |
+| `warning` | non-fatal problems (e.g. a plugin failed to start) |
+| `done` | `state, cost_usd, steps, repairs, verified, error, files_changed` |
+
+## Approvals
+
+When the policy gate says *ask*, an API session emits `approval_request` and waits.
+
+- `GET /sessions/{id}/approvals` lists the pending requests.
+- `POST /sessions/{id}/approvals/{approval_id}` answers one. Body: `{"decision": "allow" | "always" | "deny"}`. `always` grants the same command prefix or tool for the rest of the session.
+
+A request with no answer is denied after 15 minutes.
+
+## Results and accounting
+
+| Endpoint | Returns |
+|---|---|
+| `GET /sessions/{id}/cost` | `total`, `by_model`, `cache_hit_rate` for the session |
+| `GET /sessions/{id}/diff` | `files[{path, added, removed, created, diff}]` |
+| `GET /sessions/{id}/audit` | the session's permission decisions |
+| `GET /cost?days=30` | usage grouped by `total`, `model`, `provider` and `day`: calls, tokens, cached tokens, p95 latency, cost |
+| `GET /audit` | recent permission decisions across sessions |
+| `GET /models` | models with provider, id, context window, prices, tiers, `available` (key present) |
+| `GET /plugins` | installed MCP plugins and the catalog |
+| `GET /keys` | API keys (name, prefix, created, last used, revoked); never the key itself |
+| `GET /memory?workspace=/path` | persistent memory entries for a project |
+| `GET /api/health` | `{"ok": true, "version": "…"}` (no auth) |
+
+## Example
+
+```bash
+KEY=kite_…
+curl -s -X POST localhost:7878/sessions -H "Authorization: Bearer $KEY" \
+  -d '{"workspace":"/home/me/app","task":"add a /health endpoint with a test"}'
+curl -N localhost:7878/sessions/ses_…/events -H "Authorization: Bearer $KEY" -H "Accept: text/event-stream"
+```
