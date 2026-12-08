@@ -37,6 +37,10 @@ function icon(name, cls) {
   s.innerHTML = ICONS[name] || "";
   return s;
 }
+// a few more Lucide icons (ISC) used by the composer
+Object.assign(ICONS, {
+  file: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/>',
+});
 // Real brand logos (see kit.js); falls back to a lettered tile when none is bundled.
 const PROVIDER_LOGO = { deepseek: "deepseek", qwen: "qwen", glm: "glm", kimi: "kimi", openrouter: "openrouter", ollama: "ollama", vllm: "vllm" };
 const PLUGIN_ICON = { filesystem: "folderOpen", fetch: "globe", browser: "window" };
@@ -92,7 +96,7 @@ function rel(t) {
   if (s < 86400 * 7) return Math.round(s / 86400) + "d ago";
   return new Date(t).toLocaleDateString();
 }
-const tag = (text, cls, dot) => h("span", { class: "tag " + (cls || text) }, dot ? h("span", { class: "dot" }) : null, text);
+const tag = (text, cls, dot) => h("span", { class: "tag " + (cls || text), "data-tip-key": text }, dot ? h("span", { class: "dot" }) : null, text);
 const view = () => $("#view");
 const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
 const nextFrame = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
@@ -201,6 +205,8 @@ function moveIndicator() {
 addEventListener("resize", debounce(moveIndicator, 80));
 
 window.addEventListener("hashchange", route);
+$("#brand-word").replaceChildren(mark(22), wordmark());
+$("#login-mark").replaceChildren(mark(44));
 fetch("/api/health").then(r => r.json()).then(j => { $("#version").textContent = "v" + j.version; }).catch(() => {});
 
 async function route() {
@@ -308,9 +314,19 @@ function segmented(options, value, onPick) {
 }
 const nudge = (el) => { el.classList.remove("nudge"); void el.offsetWidth; el.classList.add("nudge"); };
 
+const EXAMPLES = [
+  "Describe a task. Kite plans it, edits, runs the checks and verifies the result",
+  "Fix the failing test in the auth module",
+  "Add a /health endpoint with a test",
+  "Explain how billing works in this project",
+  "Upgrade the logger and run the test suite",
+];
+const HIST_KEY = "kite_hist", DRAFT_KEY = "kite_draft";
+const loadHist = () => { try { return JSON.parse(localStorage.getItem(HIST_KEY) || "[]"); } catch { return []; } };
+
 function promptBox({ placeholder, onSubmit, recent = [], compact = false, note, starters = false }) {
   const o = loadOpts();
-  const ta = h("textarea", { rows: 1, placeholder, "aria-label": "Task" });
+  const ta = h("textarea", { rows: 1, placeholder: compact ? placeholder : "", "aria-label": "Task" });
   const send = h("button", { class: "send", type: "submit", disabled: true, "aria-label": "Run" }, icon("arrowUp"));
   const autosize = () => { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 300) + "px"; };
   const form = h("form", { class: "prompt" + (compact ? " compact" : "") });
@@ -346,8 +362,7 @@ function promptBox({ placeholder, onSubmit, recent = [], compact = false, note, 
   }
   const wsName = h("b", {}, o.workspace ? base(o.workspace) : "Choose a project");
   const wsPath = h("span", { class: "path" }, o.workspace || "");
-  const wsChev = h("span", { class: "chev" }, icon("chevron"));
-  const wsBtn = h("button", { type: "button", class: "ctx-project", title: "Project", onclick: () => togglePicker() }, icon("folder"), wsName, wsPath, wsChev);
+  const wsBtn = h("button", { type: "button", class: "ctx-project", "data-tip": "Project Kite works in", onclick: () => togglePicker() }, icon("folder"), wsName, wsPath, h("span", { class: "chev" }, icon("chevron")));
   const togglePicker = (open) => {
     const isOpen = !pickerFold.classList.contains("closed");
     open = open == null ? !isOpen : open;
@@ -367,7 +382,7 @@ function promptBox({ placeholder, onSubmit, recent = [], compact = false, note, 
     ta.focus();
   }
   // connected apps as a stack of logos
-  const appsBtn = h("a", { class: "ctx-apps", href: "#/plugins", title: "Apps" }, h("span", { class: "faint" }, "…"));
+  const appsBtn = h("a", { class: "ctx-apps", href: "#/plugins", "data-tip": "Apps the agent can use" }, h("span", { class: "faint" }, "…"));
   loadPlugins().then(p => {
     const list = (p.installed || []).filter(m => m.enabled);
     appsBtn.replaceChildren(...(list.length
@@ -376,30 +391,61 @@ function promptBox({ placeholder, onSubmit, recent = [], compact = false, note, 
   });
   const ctx = h("div", { class: "prompt-ctx" }, wsBtn, h("span", { class: "spacer" }), appsBtn);
 
-  // ---- slash palette
-  const slashList = h("div", { class: "slash-list", role: "listbox" });
-  const slashFold = fold(h("div", { class: "slash" }, h("div", { class: "slash-title" }, "Commands"), slashList), false);
-  slashFold.classList.add("prompt-slash");
-  let slashItems = [], slashSel = 0;
-  const slashQuery = () => { const m = ta.value.slice(0, ta.selectionStart).match(/(?:^|\s)\/([a-z-]*)$/i); return m ? m[1].toLowerCase() : null; };
-  const paintSlash = () => {
-    const q = slashQuery();
-    slashItems = q == null ? [] : [...SLASH.filter(c => c.cmd.startsWith(q)), ...(q ? SLASH.filter(c => !c.cmd.startsWith(q) && c.label.toLowerCase().split(/\s+/).some(w => w.startsWith(q))) : [])];
-    slashSel = Math.max(0, Math.min(slashSel, slashItems.length - 1));
-    if (slashItems.length) {
-      slashList.replaceChildren(...slashItems.map((c, i) => h("button", { type: "button", role: "option", class: "slash-item" + (i === slashSel ? " sel" : ""),
-        onmousedown: (e) => { e.preventDefault(); runSlash(c); }, onmouseenter: () => { slashSel = i; slashList.querySelectorAll(".slash-item").forEach((b, j) => b.classList.toggle("sel", j === i)); } },
-        icon(c.icon), h("span", { class: "c" }, "/" + c.cmd), h("span", { class: "l" }, c.label), h("span", { class: "d" }, c.desc || ""))));
-    }
-    setFold(slashFold, slashItems.length > 0);
+  // ---- palette: "/" for commands, "@" for files in the project
+  const palTitle = h("div", { class: "slash-title" }, "Commands");
+  const palList = h("div", { class: "slash-list", role: "listbox" });
+  const palFold = fold(h("div", { class: "slash" }, palTitle, palList), false);
+  palFold.classList.add("prompt-slash");
+  let palItems = [], palSel = 0, fileTimer = 0, fileSeq = 0;
+  const fileCache = new Map();
+  const tokenAt = () => {
+    const before = ta.value.slice(0, ta.selectionStart);
+    const m = before.match(/(^|\s)([/@])([\w./-]*)$/);
+    if (!m || (m[2] === "/" && /[./]/.test(m[3]))) return null;
+    return { kind: m[2], q: m[3], start: before.length - m[3].length - 1, end: ta.selectionStart };
   };
-  function runSlash(c) {
-    const pos = ta.selectionStart;
-    const before = ta.value.slice(0, pos).replace(/(^|\s)\/[a-z-]*$/i, "$1");
-    ta.value = before + ta.value.slice(pos);
-    ta.setSelectionRange(before.length, before.length);
-    slashSel = 0;
-    sync();
+  const replaceToken = (text) => {
+    const t = tokenAt();
+    if (!t) return;
+    ta.value = ta.value.slice(0, t.start) + text + ta.value.slice(t.end);
+    ta.setSelectionRange(t.start + text.length, t.start + text.length);
+  };
+  const selPal = (i) => {
+    palSel = i;
+    palList.querySelectorAll(".slash-item").forEach((b, j) => { b.classList.toggle("sel", j === i); if (j === i) b.scrollIntoView({ block: "nearest" }); });
+  };
+  const showPal = (title, items) => {
+    palItems = items;
+    palSel = Math.max(0, Math.min(palSel, items.length - 1));
+    palTitle.textContent = title;
+    palList.replaceChildren(...items.map((it, i) => h("button", { type: "button", role: "option", class: "slash-item" + (it.c ? "" : " f") + (i === palSel ? " sel" : ""),
+      onmousedown: (e) => { e.preventDefault(); pickPal(it); }, onmouseenter: () => selPal(i) },
+      icon(it.icon), it.c ? h("span", { class: "c" }, it.c) : null, h("span", { class: "l" }, it.l), h("span", { class: "d" }, it.d || ""))));
+    setFold(palFold, items.length > 0);
+  };
+  const hidePal = () => { palItems = []; setFold(palFold, false); };
+  function pickPal(it) { palSel = 0; it.run(); sync(); }
+  const paintPal = () => {
+    const t = tokenAt();
+    if (!t) return hidePal();
+    if (t.kind === "/") {
+      const q = t.q.toLowerCase();
+      const cmds = [...SLASH.filter(c => c.cmd.startsWith(q)), ...(q ? SLASH.filter(c => !c.cmd.startsWith(q) && c.label.toLowerCase().split(/\s+/).some(w => w.startsWith(q))) : [])];
+      return showPal("Commands", cmds.map(c => ({ icon: c.icon, c: "/" + c.cmd, l: c.label, d: c.desc, run: () => { replaceToken(""); applyCmd(c); } })));
+    }
+    if (!o.workspace) return showPal("Files", [{ icon: "folder", l: "Choose a project first", run: () => { replaceToken(""); togglePicker(true); } }]);
+    const key = o.workspace + "\n" + t.q;
+    const render = (files) => showPal(files.length ? "Files in " + base(o.workspace) : "No matching files",
+      files.map(f => ({ icon: "file", l: base(f), d: base(f) === f ? "" : f, run: () => replaceToken("@" + f + " ") })));
+    if (fileCache.has(key)) return render(fileCache.get(key));
+    const my = ++fileSeq;
+    clearTimeout(fileTimer);
+    fileTimer = setTimeout(() => api(`/files?workspace=${encodeURIComponent(o.workspace)}&q=${encodeURIComponent(t.q)}`).then(r => {
+      fileCache.set(key, r.files || []);
+      if (my === fileSeq && tokenAt()) render(r.files || []);
+    }).catch(() => {}), 110);
+  };
+  function applyCmd(c) {
     if (c.kind === "mode") modeSeg.set(c.value);
     else if (c.kind === "perm") setPerm(c.value);
     else if (c.kind === "model") modelChip.click();
@@ -422,7 +468,7 @@ function promptBox({ placeholder, onSubmit, recent = [], compact = false, note, 
   const trayFold = fold(tray, false);
   trayFold.classList.add("tray");
   const optsLabel = h("span", {});
-  const optsChip = h("button", { type: "button", class: "chip opts-chip", title: "Options", "aria-expanded": "false", onclick: () => toggleTray() }, icon("sliders"), optsLabel, h("span", { class: "chev" }, icon("chevron")));
+  const optsChip = h("button", { type: "button", class: "chip opts-chip", "data-tip": "Mode, budget and verification", "aria-expanded": "false", onclick: () => toggleTray() }, icon("sliders"), optsLabel, h("span", { class: "chev" }, icon("chevron")));
   const toggleTray = (open) => {
     const isOpen = !trayFold.classList.contains("closed");
     open = open == null ? !isOpen : open;
@@ -440,15 +486,15 @@ function promptBox({ placeholder, onSubmit, recent = [], compact = false, note, 
   paintOpts();
 
   // ---- permission (flips red for full access)
-  const permLabel = h("span", { class: "ell" }, PERMS[o.permission]?.label || o.permission);
   const PERM_ICON = { "read-only": "eye", ask: "shield", "workspace-write": "pencil", full: "alert" };
+  const permLabel = h("span", { class: "ell" }, PERMS[o.permission]?.label || o.permission);
   const permMenu = (anchor) => menu(anchor, Object.entries(PERMS).map(([p, d]) => ({
     label: d.label, desc: d.desc, on: o.permission === p, red: p === "full", pick: () => setPerm(p),
   })));
   const permIco = h("span", { class: "chip-ico" }, icon(PERM_ICON[o.permission] || "shield"));
   const front = h("button", { type: "button", class: "chip face", onclick: (e) => permMenu(e.currentTarget) }, permIco, permLabel);
   const back = h("button", { type: "button", class: "chip face back", onclick: (e) => permMenu(e.currentTarget) }, icon("alert"), "Full access");
-  const flip = h("span", { class: "flip", title: "Permission" }, h("span", { class: "flip-inner" }, front, back));
+  const flip = h("span", { class: "flip", "data-tip": "What Kite may do without asking" }, h("span", { class: "flip-inner" }, front, back));
   function setPerm(p) {
     o.permission = p;
     saveOpts(o);
@@ -470,7 +516,7 @@ function promptBox({ placeholder, onSubmit, recent = [], compact = false, note, 
     modelIco.replaceChildren(name ? modelLogo(name, 14) : icon("route"));
     nudge(modelChip);
   };
-  const modelChip = h("button", { type: "button", class: "chip", title: "Model", onclick: async () => {
+  const modelChip = h("button", { type: "button", class: "chip", "data-tip": "Model, or let the router pick per step", onclick: async () => {
     const ms = await loadModels();
     const avail = ms.models.filter(m => m.available);
     menu(modelChip, [{ label: "Router decides", icon: "route", desc: "By task, budget, provider health and cache", on: !o.model, pick: () => setModel("") }, "-",
@@ -478,9 +524,21 @@ function promptBox({ placeholder, onSubmit, recent = [], compact = false, note, 
       ...(avail.length ? [] : [{ label: "No models ready", icon: "key", desc: "Add a key: kite auth set deepseek", pick: () => {} }])]);
   } }, modelIco, modelLabel);
 
-  const hint = h("span", { class: "hint" }, h("kbd", {}, "/"), "commands", h("kbd", {}, "↵"), "run");
-  const row = h("div", { class: "prompt-row" }, modelChip, flip, optsChip, h("span", { class: "spacer" }), hint, send);
-  form.append(ctx, pickerFold, slashFold, ta, trayFold, row);
+  // ---- textarea with a rotating example placeholder
+  const ph = h("span", { class: "ph", "aria-hidden": "true" }, placeholder || EXAMPLES[0]);
+  const taWrap = h("div", { class: "ta-wrap" }, ph, ta);
+  let exI = 0;
+  const rotate = setInterval(() => {
+    if (!form.isConnected) return clearInterval(rotate);
+    if (ta.value || document.hidden || reduced || !form.matches(":focus-within")) return;
+    exI = (exI + 1) % EXAMPLES.length;
+    morph(ph, EXAMPLES[exI], false);
+  }, 3600);
+
+  const hint = h("span", { class: "hint" }, h("kbd", {}, "/"), "commands", h("kbd", {}, "@"), "files", h("kbd", {}, "↵"), "run");
+  const launch = h("span", { class: "launch", hidden: true, role: "status" });
+  const row = h("div", { class: "prompt-row" }, modelChip, flip, optsChip, h("span", { class: "spacer" }), hint, launch, send);
+  form.append(ctx, pickerFold, palFold, taWrap, trayFold, row);
 
   // ---- starter prompts under the composer
   let startersFold = null;
@@ -491,45 +549,80 @@ function promptBox({ placeholder, onSubmit, recent = [], compact = false, note, 
     startersFold.classList.add("starters-fold");
   }
 
-  const sync = () => {
+  // ---- history (↑ / ↓ on the first line) and a saved draft
+  let histAt = -1;
+  const recall = (i) => {
+    const hs = loadHist();
+    histAt = Math.max(-1, Math.min(i, hs.length - 1));
+    ta.value = histAt < 0 ? "" : hs[histAt];
+    ta.setSelectionRange(ta.value.length, ta.value.length);
+    sync(true);
+  };
+  ta.value = localStorage.getItem(DRAFT_KEY) || "";
+
+  const sync = (fromHistory) => {
     autosize();
-    send.disabled = !ta.value.trim();
-    if (startersFold) setFold(startersFold, !ta.value.trim());
-    paintSlash();
+    const empty = !ta.value.trim();
+    send.disabled = empty;
+    ph.hidden = !!ta.value;
+    if (startersFold) setFold(startersFold, empty);
+    if (fromHistory !== true) { histAt = -1; localStorage.setItem(DRAFT_KEY, ta.value); }
+    paintPal();
   };
   ta.addEventListener("input", sync);
-  ta.addEventListener("click", paintSlash);
-  ta.addEventListener("blur", () => setTimeout(() => setFold(slashFold, false), 120));
+  ta.addEventListener("click", paintPal);
+  ta.addEventListener("blur", () => setTimeout(hidePal, 120));
   ta.addEventListener("keydown", (e) => {
-    const slashOpen = !slashFold.classList.contains("closed") && slashItems.length;
-    if (slashOpen && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+    const palOpen = !palFold.classList.contains("closed") && palItems.length;
+    if (palOpen && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
       e.preventDefault();
-      slashSel = (slashSel + (e.key === "ArrowDown" ? 1 : -1) + slashItems.length) % slashItems.length;
-      slashList.querySelectorAll(".slash-item").forEach((b, j) => { b.classList.toggle("sel", j === slashSel); if (j === slashSel) b.scrollIntoView({ block: "nearest" }); });
+      selPal((palSel + (e.key === "ArrowDown" ? 1 : -1) + palItems.length) % palItems.length);
       return;
     }
-    if (slashOpen && (e.key === "Enter" || e.key === "Tab") && !e.isComposing) { e.preventDefault(); runSlash(slashItems[slashSel]); return; }
-    if (e.key === "Escape") { setFold(slashFold, false); toggleTray(false); togglePicker(false); return; }
+    if (palOpen && (e.key === "Enter" || e.key === "Tab") && !e.isComposing) { e.preventDefault(); pickPal(palItems[palSel]); return; }
+    const firstLine = !ta.value.slice(0, ta.selectionStart).includes("\n");
+    if (e.key === "ArrowUp" && firstLine && (!ta.value || histAt >= 0) && loadHist().length) { e.preventDefault(); recall(histAt + 1); return; }
+    if (e.key === "ArrowDown" && histAt >= 0) { e.preventDefault(); recall(histAt - 1); return; }
+    if (e.key === "Escape") { hidePal(); toggleTray(false); togglePicker(false); return; }
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); }
   });
+
+  // ---- submit: a dotted loader that morphs into the result
+  const setLaunch = (state, text) => {
+    launch.className = "launch " + state;
+    launch.replaceChildren(state === "busy" ? braille() : icon(state === "ok" ? "check" : "x"), launch.querySelector(".launch-t") || h("span", { class: "launch-t" }, ""));
+    morph(launch.querySelector(".launch-t"), text);
+    launch.hidden = false;
+    hint.hidden = true;
+  };
+  const resetLaunch = () => { launch.hidden = true; hint.hidden = false; launch.replaceChildren(); };
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     const text = ta.value.trim();
     if (!text) return;
     if (!o.workspace) { togglePicker(true); nudge(wsBtn); toast("Choose a project first"); return; }
     send.disabled = true;
+    setLaunch("busy", "Starting task");
     try {
-      await onSubmit(text, o);
+      const next = await onSubmit(text, o);
+      localStorage.setItem(HIST_KEY, JSON.stringify([text, ...loadHist().filter(x => x !== text)].slice(0, 30)));
+      localStorage.removeItem(DRAFT_KEY);
+      setLaunch("ok", "Created");
       ta.value = "";
-      sync();
+      sync(true);
+      if (typeof next === "function") setTimeout(next, reduced ? 0 : 700);
+      else setTimeout(resetLaunch, 1400);
     } catch (ex) {
+      setLaunch("bad", "Failed");
       toast(ex.message, true);
       send.disabled = false;
+      setTimeout(resetLaunch, 1800);
     }
   });
+  sync(true);
   if (!o.workspace && recent.length === 0) setTimeout(() => togglePicker(true), 350);
   const wrap = h("div", { class: "composer" }, form, startersFold);
-  return { el: wrap, focus: () => ta.focus() };
+  return { el: wrap, focus: () => { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); } };
 }
 
 // ---------- shared widgets ----------
@@ -616,7 +709,7 @@ async function renderHome() {
         workspace: o.workspace, task: text, mode: o.mode, permission: o.permission, model: o.model, budget_usd: Number(o.budget || 0), no_verify: !o.verify,
       }) });
       rememberWorkspace(o.workspace);
-      location.hash = "#/session/" + s.id;
+      return () => { location.hash = "#/session/" + s.id; };
     },
   });
   const cards = h("div", { class: "cards" }, ...sessions.map((s, i) => sessionCard(s, i)));
@@ -624,9 +717,20 @@ async function renderHome() {
     h("div", { class: "hero stagger" },
       h("h1", {}, "What should Kite do?"),
       pb.el),
-    h("div", { class: "section-head rise", style: "--i:3" }, h("h2", {}, "Recent tasks"), h("span", { class: "muted" }, sessions.length ? String(sessions.length) : "")),
-    sessions.length ? cards : h("div", { class: "card empty rise", style: "--i:4" }, "No tasks yet. Describe one above."));
+    h("div", { class: "section-head rise", style: "--i:3" }, h("h2", {}, sessions.length ? "Recent tasks" : "How a task runs"), h("span", { class: "muted" }, sessions.length ? String(sessions.length) : "hover a card")),
+    sessions.length ? cards : bento());
   pb.focus();
+}
+
+// Empty home: four cards that show Kite at work, playing only on hover.
+function bento() {
+  const F = [
+    [sceneRoute(), "Picks the model per step", "Cheap models first. It escalates only when a step needs it."],
+    [sceneApprove(), "Asks before risky actions", "Deletes, pushes and writes outside the project wait for you."],
+    [sceneVerify(), "Checks its own work", "Runs your tests and acceptance checks before it says done."],
+    [sceneCost(), "Counts every token", "Spend per task and model, and what the cache saved."],
+  ];
+  return h("div", { class: "bento stagger" }, ...F.map(([sc, t, d], i) => h("div", { class: "feat scene-host", tabindex: "0", style: `--i:${i + 4}` }, sc, h("h3", {}, t), h("p", {}, d))));
 }
 
 function sessionCard(s, i) {
@@ -742,13 +846,14 @@ async function renderSession(id) {
 
   // run pipeline: each stage lights up as the state machine reaches it
   const STAGES = [["compile", "Compile", "target"], ["plan", "Plan", "list"], ["execute", "Execute", "terminal"], ["verify", "Verify", "shieldCheck"], ["done", "Done", "check"]];
+  const STAGE_TIP = { compile: "Turns your request into a spec with acceptance checks", plan: "The model writes a step-by-step plan", execute: "Tools run, each one checked by the policy gate", verify: "Tests and acceptance checks; a failure goes back to repair", done: "Finished, or stopped with a reason" };
   const pipe = h("div", { class: "pipe rise", style: "--i:1" });
   const stages = {};
   STAGES.forEach(([k, label, ic], i) => {
     const line = i ? h("span", { class: "pipe-line" }, h("i")) : null;
     if (line) pipe.append(line);
     const sub = h("small", {}, "");
-    const el = h("button", { type: "button", class: "pipe-node", title: "Jump to " + label.toLowerCase(), onclick: () => jumpTo(k) },
+    const el = h("button", { type: "button", class: "pipe-node", "data-tip": STAGE_TIP[k], "aria-label": "Jump to " + label.toLowerCase(), onclick: () => jumpTo(k) },
       h("span", { class: "pipe-dot" }, icon(ic)), h("span", { class: "pipe-t" }, label, sub));
     stages[k] = { el, sub, line };
     pipe.append(el);
@@ -848,7 +953,7 @@ async function renderSession(id) {
   const costModels = h("div", { style: "margin-top:10px" });
   const specPre = h("pre", { class: "spec-pre" }, "—");
   const specCard = h("div", { class: "card", hidden: true }, h("details", {}, h("summary", { style: "cursor:pointer;list-style:none" }, h("h3", { style: "display:inline" }, "Task spec "), h("span", { class: "faint", style: "font-size:12px" }, "pre/postconditions")), specPre));
-  const files = h("div", { class: "files" }, h("p", { class: "muted", style: "margin:0;font-size:12.5px" }, "No file changes."));
+  const files = h("div", { class: "files" }, emptyScene(sceneDoc(), "No file changes yet."));
 
   const follow = promptBox({
     compact: true,
@@ -935,7 +1040,8 @@ async function renderSession(id) {
     feed.append(el);
     return el;
   };
-  const stick = () => { if (innerHeight + scrollY > document.body.scrollHeight - 220) scrollTo({ top: document.body.scrollHeight }); };
+  // follow live output only once the reader has scrolled down to it
+  const stick = () => { if (scrollY > 40 && innerHeight + scrollY > document.body.scrollHeight - 220) scrollTo({ top: document.body.scrollHeight }); };
 
   const add = (type, data, time) => {
     data = data || {};
@@ -1180,7 +1286,7 @@ async function renderCost() {
       h("div", { class: "legend" }, ...parts.map(p => h("div", { class: "legend-row" },
         h("span", { class: "sw", style: `background:${p.color}` }), h("span", { class: "with-logo ell" }, modelLogo(p.label, 14), p.label),
         h("span", { class: "tab muted" }, partTotal ? Math.round(p.value / partTotal * 100) + "%" : "—")))))
-      : h("p", { class: "empty" }, "No usage yet."));
+      : emptyScene(sceneCost(), "No usage yet."));
 
   // spend by task
   const sessCost = c.session.some(r => r.cost_usd > 0);
@@ -1370,7 +1476,7 @@ async function renderPlugins() {
           h("span", { class: "t" }, h("b", {}, m.name), h("span", {}, m.description || [m.command, ...(m.args || [])].join(" "))),
           h("span", { class: "muted", style: "font-size:12px" }, (m.permissions || []).join(", ") || "no extra permissions"),
           m.enabled ? tag("on", "ok") : tag("off")))))
-        : h("p", { class: "empty" }, "No apps connected yet.")),
+        : emptyScene(scenePlug(), "No apps connected yet. Pick one from the catalog.")),
     h("div", { class: "card rise", style: "--i:2" },
       h("div", { class: "card-head" }, h("h3", {}, "Catalog"), h("span", { class: "faint" }, "click to copy the install command")),
       h("div", { class: "catalog" }, ...p.catalog.map(n => h("button", { class: "cat", title: "kite plugin add " + n,
@@ -1383,19 +1489,30 @@ async function renderKeys() {
   const ks = await api("/keys");
   const name = h("input", { placeholder: "Key name, e.g. ci or laptop", maxlength: "60" });
   const reveal = h("div", {});
+  const createLabel = h("span", { class: "launch-t" }, "Create key");
+  const createBtn = h("button", { type: "submit", class: "btn primary" }, createLabel);
   const create = h("form", { class: "inline-form", onsubmit: async (e) => {
     e.preventDefault();
     if (!name.value.trim()) return;
+    createBtn.disabled = true;
+    createBtn.prepend(braille());
+    morph(createLabel, "Creating");
+    const done = (ok) => {
+      createBtn.querySelector(".braille")?.replaceWith(icon(ok ? "check" : "x"));
+      morph(createLabel, ok ? "Created" : "Failed");
+      setTimeout(() => { createBtn.querySelector("svg")?.remove(); morph(createLabel, "Create key"); createBtn.disabled = false; }, 1500);
+    };
     try {
       const r = await api("/keys", { method: "POST", body: JSON.stringify({ name: name.value.trim() }) });
+      done(true);
       const code = h("code", {}, r.token);
       reveal.replaceChildren(h("div", { class: "token-box" },
         h("div", {}, h("b", {}, "Copy this key now. "), h("span", { class: "muted" }, "Only its hash is stored; it will not be shown again.")),
         h("div", { class: "token-row" }, code, h("button", { type: "button", class: "btn small primary", onclick: () => navigator.clipboard.writeText(r.token).then(() => toast("Key copied")) }, icon("copy"), "Copy"))));
       name.value = "";
       paintList(await api("/keys"));
-    } catch (ex) { toast(ex.message, true); }
-  } }, name, h("button", { type: "submit", class: "btn primary" }, "Create key"));
+    } catch (ex) { done(false); toast(ex.message, true); }
+  } }, name, createBtn);
   const list = h("div", {});
   const paintList = (keys) => list.replaceChildren(tableOf(["Name", "Prefix", "Created", "Last used", "", ""],
     keys.map(k => {

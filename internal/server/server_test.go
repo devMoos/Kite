@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -132,6 +134,27 @@ func TestAPI(t *testing.T) {
 	}
 	if rec := do("POST", "/keys/nope/revoke", nil, true); rec.Code != 404 {
 		t.Fatalf("revoke unknown: %d", rec.Code)
+	}
+	proj := t.TempDir()
+	_ = os.MkdirAll(filepath.Join(proj, "src"), 0o755)
+	_ = os.MkdirAll(filepath.Join(proj, "node_modules", "x"), 0o755)
+	_ = os.WriteFile(filepath.Join(proj, "src", "main.go"), []byte("package main"), 0o644)
+	_ = os.WriteFile(filepath.Join(proj, "README.md"), []byte("hi"), 0o644)
+	_ = os.WriteFile(filepath.Join(proj, ".env"), []byte("SECRET=1"), 0o644)
+	_ = os.WriteFile(filepath.Join(proj, "node_modules", "x", "main.js"), []byte(""), 0o644)
+	rec = do("GET", "/files?workspace="+url.QueryEscape(proj)+"&q=main", nil, true)
+	var fl struct{ Files []string }
+	_ = json.Unmarshal(rec.Body.Bytes(), &fl)
+	if rec.Code != 200 || len(fl.Files) != 1 || fl.Files[0] != "src/main.go" {
+		t.Fatalf("files: %d %s", rec.Code, rec.Body)
+	}
+	rec = do("GET", "/files?workspace="+url.QueryEscape(proj), nil, true)
+	_ = json.Unmarshal(rec.Body.Bytes(), &fl)
+	if len(fl.Files) != 2 || fl.Files[0] != "README.md" {
+		t.Fatalf("files (no query): %s", rec.Body)
+	}
+	if rec := do("GET", "/files?workspace=relative", nil, true); rec.Code != 400 {
+		t.Fatalf("files relative: %d", rec.Code)
 	}
 	if rec := do("GET", "/", nil, false); rec.Code != 200 || !bytes.Contains(rec.Body.Bytes(), []byte("Kite")) {
 		t.Fatalf("dashboard: %d", rec.Code)

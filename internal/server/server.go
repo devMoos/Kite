@@ -88,6 +88,7 @@ func (s *Server) routes() {
 	api("POST /keys", s.createKey)
 	api("POST /keys/{id}/revoke", s.revokeKey)
 	api("GET /memory", s.memoryList)
+	api("GET /files", s.listFiles)
 	s.mux = m
 }
 

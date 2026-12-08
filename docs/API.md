@@ -103,6 +103,7 @@ A request with no answer is denied after 15 minutes.
 | `POST /keys` | body `{"name": "ci"}`: creates a key, returns `{"key": {…}, "token": "kite_…"}`. The token is shown only once |
 | `POST /keys/{id}/revoke` | revokes a key by id or prefix (`409` for the key making the request) |
 | `GET /memory?workspace=/path` | persistent memory entries for a project |
+| `GET /files?workspace=/path&q=text` | up to 20 file paths in the project that match `q`, for `@` mentions in the dashboard. Names only, never contents; hidden files and dependency folders are skipped |
 | `GET /api/health` | `{"ok": true, "version": "…"}` (no auth) |
 
 ## Example

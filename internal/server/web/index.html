@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Kite</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 2 29 14 16 30 3 14Z' fill='%23111'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%2317150f'/%3E%3Crect x='18' y='7' width='7' height='7' rx='1.3' fill='%23f6f5f2'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="style.css">
 <script>
   // apply the saved theme before first paint
@@ -14,9 +14,8 @@
 </head>
 <body>
 <header class="top">
-  <a class="brand" href="#/">
-    <svg viewBox="0 0 32 32" width="18" height="18" aria-hidden="true"><path d="M16 2 29 14 16 30 3 14Z" fill="currentColor"/><path d="M16 2v28M3 14h26" stroke="var(--bg)" stroke-width="1.6"/></svg>
-    <span>Kite</span><span class="ver" id="version"></span>
+  <a class="brand" href="#/" aria-label="Kite home">
+    <span id="brand-word" class="brand-word"></span><span class="ver" id="version"></span>
   </a>
   <nav id="nav" class="seg" hidden>
     <span class="seg-ind" aria-hidden="true"></span>
@@ -36,7 +35,7 @@
 <main id="app">
   <section id="login" class="login" hidden>
     <div class="login-card rise">
-      <div class="login-mark"><svg viewBox="0 0 32 32" width="28" height="28" aria-hidden="true"><path d="M16 2 29 14 16 30 3 14Z" fill="currentColor"/></svg></div>
+      <div class="login-mark" id="login-mark"></div>
       <h1>Connect to your Kite</h1>
       <p class="muted">Paste an API key. Create one with <code>kite keys create dashboard</code>. It stays in this browser.</p>
       <form id="login-form" class="login-form">
@@ -50,6 +49,7 @@
 </main>
 <div id="toasts" aria-live="polite"></div>
 <script src="kit.js"></script>
+<script src="brand.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

@@ -60,7 +60,7 @@ kite                              # interactive session (slash commands: /diff /
 kite serve                        # HTTP API + dashboard on http://127.0.0.1:7878
 ```
 
-In the dashboard's composer, type `/` for commands: `/fast`, `/smart`, `/local` and the other modes, `/readonly`, `/ask`, `/edit`, `/full`, `/model`, `/project`, `/budget` and `/verify`. The options button opens mode, budget and verification settings.
+In the dashboard's composer, type `/` for commands: `/fast`, `/smart`, `/local` and the other modes, `/readonly`, `/ask`, `/edit`, `/full`, `/model`, `/project`, `/budget` and `/verify`. Type `@` to mention a file in the project. Press ↑ in an empty composer to recall earlier tasks; an unsent draft is kept. The options button opens mode, budget and verification settings.
 
 Other providers: `kite auth set qwen|glm|kimi|openrouter`. Environment variables also work, for example `DEEPSEEK_API_KEY`, `KITE_DEEPSEEK_API_KEY`, `DASHSCOPE_API_KEY`, `ZAI_API_KEY`, `MOONSHOT_API_KEY` and `OPENROUTER_API_KEY`. Local models need no key: start Ollama or vLLM and use `--mode local`.
 
