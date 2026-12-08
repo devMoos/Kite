@@ -180,10 +180,85 @@ func (r *Renderer) Handle(ev agent.Event) {
 			fmt.Fprintf(r.out, "%s✘ verify: %s%s\n", c.red, str(d["summary"]), c.reset)
 			fmt.Fprint(r.out, c.dim+indent(short(str(d["report"]), 2500), "  ")+c.reset)
 		}
+	case "precheck":
+		r.endText()
+		var p struct {
+			OK     bool `json:"ok"`
+			Checks []struct {
+				Name string `json:"name"`
+				OK   bool   `json:"ok"`
+			} `json:"checks"`
+		}
+		decode(d, &p)
+		if p.OK {
+			fmt.Fprintf(r.out, "%s✔ preconditions: all %d hold%s\n", c.dim, len(p.Checks), c.reset)
+		} else {
+			fmt.Fprintf(r.out, "%s! preconditions failed:%s\n", c.yellow, c.reset)
+			for _, ch := range p.Checks {
+				if !ch.OK {
+					fmt.Fprintf(r.out, "%s    %s%s\n", c.dim, ch.Name, c.reset)
+				}
+			}
+		}
+	case "trajectory":
+		var t struct {
+			Phase      string `json:"phase"`
+			OK         bool   `json:"ok"`
+			Facts      int    `json:"facts"`
+			Rules      int    `json:"rules"`
+			Violations []struct {
+				Rule    string `json:"rule"`
+				Subject string `json:"subject"`
+			} `json:"violations"`
+		}
+		decode(d, &t)
+		if t.OK && (t.Phase != "final" || !r.Verbose) {
+			break
+		}
+		r.endText()
+		if t.OK {
+			fmt.Fprintf(r.out, "%s✔ invariants hold (%d rules over %d facts)%s\n", c.dim, t.Rules, t.Facts, c.reset)
+			break
+		}
+		fmt.Fprintf(r.out, "%s✘ %d invariant violation(s)%s\n", c.red, len(t.Violations), c.reset)
+		for _, v := range t.Violations {
+			fmt.Fprintf(r.out, "    %s: %s\n", v.Rule, v.Subject)
+		}
+	case "merge":
+		r.endText()
+		var m struct {
+			Wave   int `json:"wave"`
+			Merged []struct {
+				Path string `json:"path"`
+			} `json:"merged"`
+			Conflicts []struct {
+				Path   string `json:"path"`
+				Reason string `json:"reason"`
+			} `json:"conflicts"`
+			Refused []struct {
+				Path   string `json:"path"`
+				Reason string `json:"reason"`
+			} `json:"refused"`
+		}
+		decode(d, &m)
+		fmt.Fprintf(r.out, "%s⇇ merge (wave %d):%s %d merged, %d conflict(s), %d refused\n", c.magenta, m.Wave, c.reset, len(m.Merged), len(m.Conflicts), len(m.Refused))
+		for _, x := range m.Conflicts {
+			fmt.Fprintf(r.out, "%s    conflict %s: %s%s\n", c.yellow, x.Path, x.Reason, c.reset)
+		}
+		for _, x := range m.Refused {
+			fmt.Fprintf(r.out, "%s    refused %s: %s%s\n", c.red, x.Path, x.Reason, c.reset)
+		}
+	case "deferred":
+		r.endText()
+		fmt.Fprintf(r.out, "%s⏲ waiting for off-peak prices until %s (%s)%s\n", c.yellow, str(d["until"]), str(d["model"]), c.reset)
 	case "subagent":
 		r.endText()
 		if str(d["event"]) == "start" {
-			fmt.Fprintf(r.out, "%s⇉ subagent%s %s\n", c.magenta, c.reset, short(str(d["task"]), 120))
+			role := str(d["role"])
+			if role == "" {
+				role = "subagent"
+			}
+			fmt.Fprintf(r.out, "%s⇉ %s%s %s\n", c.magenta, role, c.reset, short(str(d["task"]), 120))
 		} else if r.Verbose {
 			fmt.Fprintf(r.out, "%s  ⇉ %s: %s%s\n", c.dim, str(d["event"]), short(str(d["task"]), 60), c.reset)
 		}
@@ -375,3 +450,12 @@ func (p palette) Red() string    { return p.red }
 func (p palette) Green() string  { return p.green }
 func (p palette) Yellow() string { return p.yellow }
 func (p palette) Cyan() string   { return p.cyan }
+
+// decode converts event data (typed in a live run, generic when replayed
+// from the store) into a struct.
+func decode(d map[string]any, v any) {
+	b, err := json.Marshal(d)
+	if err == nil {
+		_ = json.Unmarshal(b, v)
+	}
+}

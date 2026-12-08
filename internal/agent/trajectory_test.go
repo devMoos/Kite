@@ -128,6 +128,7 @@ func TestTrajectoryFindsViolationsInEventLog(t *testing.T) {
 	add("tool_call", map[string]any{"id": "x2", "tool": "write_file", "kind": "write", "paths": []string{"a.txt"}})
 	add("policy", map[string]any{"id": "x2", "decision": "allow", "by": "policy"})
 	add("tool_result", map[string]any{"id": "x2", "ok": true})
+	add("verify", map[string]any{"ok": false})
 	add("state", map[string]any{"from": "execute", "to": "plan"}) // not a legal edge
 	add("done", map[string]any{"state": "done"})
 
@@ -136,7 +137,8 @@ func TestTrajectoryFindsViolationsInEventLog(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{"gate: a tool ran without a policy decision", "sandbox: write outside the workspace",
-		"controller: illegal state transition", "verifier: finished done with changes made after the last passing verification"}
+		"controller: illegal state transition", "verifier: finished done with changes made after the last passing verification",
+		"verifier: finished done after a verification that failed and never passed"}
 	got := map[string]bool{}
 	for _, v := range rep.Violations {
 		got[v.Rule] = true
@@ -161,5 +163,39 @@ func TestStatedInvariants(t *testing.T) {
 		if !want[g] {
 			t.Fatalf("unexpected %q in %v", g, got)
 		}
+	}
+}
+
+// A model that answers "done" again after a failed verification, without
+// changing anything, does not get the run accepted.
+func TestFailedVerificationIsNeverWavedThrough(t *testing.T) {
+	fake := &fakeProvider{aux: func(kind string, req llm.Request) string {
+		if kind == "compile" {
+			return `{"goal":"create out.txt","postconditions":[{"description":"file exists","check":"file_exists:out.txt"}]}`
+		}
+		return "{}"
+	}}
+	fake.script = func(n int, req llm.Request) (string, []llm.ToolCall) { return "All done.", nil }
+	srv := httptest.NewServer(fake)
+	defer srv.Close()
+	st, err := store.Open(filepath.Join(t.TempDir(), "kite.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ctx := context.Background()
+	a, err := New(ctx, Deps{Config: testConfig(srv.URL), Store: st}, t.TempDir(), "workspace-write", Options{Mode: "auto"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := a.Run(ctx, "Create the file out.txt with any content in this project")
+	if err == nil || res.State != StateFailed || res.Verified {
+		t.Fatalf("want a failed run, got state %s verified %v err %v", res.State, res.Verified, err)
+	}
+	if res.Repairs == 0 {
+		t.Fatal("no repair was attempted")
+	}
+	if res.Trajectory == nil || !res.Trajectory.OK {
+		t.Fatalf("trajectory: %+v", res.Trajectory)
 	}
 }

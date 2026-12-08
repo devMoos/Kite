@@ -8,9 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -246,7 +248,7 @@ func decodeWhole(r io.Reader, onDelta func(Delta)) (*Response, error) {
 
 // Retryable reports whether err is worth retrying (rate limit, server or network error).
 func Retryable(err error) bool {
-	if err == nil {
+	if err == nil || Unreachable(err) {
 		return false
 	}
 	var api *APIError
@@ -257,4 +259,21 @@ func Retryable(err error) bool {
 		return false
 	}
 	return true // network errors, timeouts, broken streams
+}
+
+// Unreachable reports that the provider could not be connected to at all
+// (nothing listens there, or the host does not resolve). Retrying the same
+// provider right away is pointless; the caller should fail over.
+func Unreachable(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, syscall.ECONNREFUSED) {
+		return true
+	}
+	var dns *net.DNSError
+	if errors.As(err, &dns) {
+		return dns.IsNotFound
+	}
+	return false
 }

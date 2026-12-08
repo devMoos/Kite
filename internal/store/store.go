@@ -25,8 +25,12 @@ type Store struct {
 // Open opens (and migrates) the database at path. Use ":memory:" for tests.
 func Open(path string) (*Store, error) {
 	dsn := path
+	// Transactions begin IMMEDIATE: one that reads and then writes would
+	// otherwise fail with SQLITE_BUSY_SNAPSHOT when another connection (a
+	// parallel subagent, another kite process) commits in between, and
+	// busy_timeout does not cover that case.
 	if path != ":memory:" {
-		dsn = "file:" + path + "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)"
+		dsn = "file:" + path + "?_txlock=immediate&_pragma=busy_timeout(15000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)"
 	} else {
 		dsn = "file::memory:?cache=shared&_pragma=foreign_keys(1)"
 	}

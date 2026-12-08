@@ -109,6 +109,7 @@ func (a *Agent) verify(ctx context.Context) VerifyReport {
 	}
 
 	a.verifiedVersion = a.env.Changes.Version
+	a.verifyFailed = failed > 0
 	rep := VerifyReport{OK: failed == 0, Checked: checked}
 	switch {
 	case failed == 0 && checked == 0:

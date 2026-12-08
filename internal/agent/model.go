@@ -54,8 +54,12 @@ func (a *Agent) callModel(ctx context.Context, class router.Class) (*llm.Respons
 	a.emit("route", map[string]any{"tier": dec.Tier, "model": dec.Primary(), "candidates": dec.Candidates, "reason": dec.Reason, "step": a.fsm.Steps})
 	defs := a.reg.Defs()
 	var lastErr error
+	down := map[string]bool{} // providers that refused the connection in this call
 	for i, name := range dec.Candidates {
 		m := a.cfg.Models[name]
+		if down[m.Provider] {
+			continue
+		}
 		if i > 0 {
 			a.emit("fallback", map[string]any{"model": name, "reason": errString(lastErr)})
 		}
@@ -116,6 +120,9 @@ func (a *Agent) callModel(ctx context.Context, class router.Class) (*llm.Respons
 			}
 			a.router.Health().Failure(m.Provider)
 			a.emit("model_error", map[string]any{"model": name, "attempt": attempt + 1, "error": err.Error()})
+			if llm.Unreachable(err) {
+				down[m.Provider] = true
+			}
 			if !llm.Retryable(err) {
 				break
 			}
@@ -147,8 +154,12 @@ func (a *Agent) auxCall(ctx context.Context, purpose string, msgs []llm.Message,
 		return "", errors.New(why)
 	}
 	var lastErr error
+	down := map[string]bool{}
 	for _, name := range dec.Candidates {
 		m := a.cfg.Models[name]
+		if down[m.Provider] {
+			continue
+		}
 		c, err := a.client(m.Provider)
 		if err != nil {
 			lastErr = err
@@ -162,6 +173,7 @@ func (a *Agent) auxCall(ctx context.Context, purpose string, msgs []llm.Message,
 		if err != nil {
 			lastErr = err
 			a.router.Health().Failure(m.Provider)
+			down[m.Provider] = llm.Unreachable(err)
 			continue
 		}
 		if shared {

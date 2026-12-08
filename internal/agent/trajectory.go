@@ -50,6 +50,8 @@ violation("controller: illegal state transition", F) :- transition(F, T), not le
 written_at(S) :- wrote(Id, _), at(Id, S).
 verified_after(S) :- written_at(S), verify_ok(V), lt(S, V).
 violation("verifier: finished done with changes made after the last passing verification", S) :- finished("done"), verify_planned, written_at(S), not verified_after(S).
+passed_after(F) :- verify_failed(F), verify_ok(V), lt(F, V).
+violation("verifier: finished done after a verification that failed and never passed", F) :- finished("done"), verify_failed(F), not passed_after(F).
 `
 
 var systemRuleSet = logic.MustParse(systemRules)

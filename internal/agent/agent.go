@@ -149,6 +149,7 @@ type Agent struct {
 	spec            *Spec
 	failures        int
 	verifiedVersion int
+	verifyFailed    bool
 	lastVerify      string
 	usedMemories    []int64
 	denials         int
@@ -467,6 +468,7 @@ func (a *Agent) resetRunState(ctx context.Context) {
 	a.failures, a.denials = 0, 0
 	a.toolErrors = nil
 	a.verifiedVersion = -1
+	a.verifyFailed = false
 	a.lastVerify = ""
 	if a.parent == nil {
 		a.budget.mu.Lock()
@@ -645,6 +647,9 @@ func onlyPlanCalls(calls []llm.ToolCall) bool {
 }
 
 func (a *Agent) needsVerify() bool {
+	if a.verifyFailed {
+		return true // a failed verification is never waved through, changed files or not
+	}
 	if a.env.Changes.Version == a.verifiedVersion {
 		return false
 	}

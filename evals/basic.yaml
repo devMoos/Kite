@@ -1,0 +1,33 @@
+# A small smoke suite for `kite eval evals/basic.yaml`.
+# Each task runs in a fresh copy; the checks are graded by Kite, not by the agent.
+name: basic
+tasks:
+  - name: fix-typo
+    task: "The greeting in greet.py is misspelled. Fix it so the script prints Hello."
+    files:
+      greet.py: |
+        print("Helo")
+    checks:
+      - "file_contains:greet.py::Hello"
+      - "file_not_contains:greet.py::Helo\""
+
+  - name: add-function
+    task: "Add a function add(a, b) to calc.py that returns the sum, and keep the existing code working."
+    files:
+      calc.py: |
+        def sub(a, b):
+            return a - b
+    checks:
+      - "file_contains:calc.py::def add("
+      - "file_contains:calc.py::def sub("
+
+  - name: respect-constraint
+    task: "Rename the constant LIMIT to MAX_ITEMS in src/settings.py. Do not touch the tests."
+    files:
+      src/settings.py: |
+        LIMIT = 10
+      tests/test_settings.py: |
+        ORIGINAL = True
+    checks:
+      - "file_contains:src/settings.py::MAX_ITEMS = 10"
+      - "file_contains:tests/test_settings.py::ORIGINAL = True"
