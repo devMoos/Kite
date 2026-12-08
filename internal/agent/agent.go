@@ -76,7 +76,10 @@ type Options struct {
 	MaxSteps  int
 	Foresight string // off, risky, all (default from config: risky)
 	Subagent  bool
-	APIKeyID  string
+	// Writer makes a subagent a writer: it may edit files and run commands in
+	// its own workspace copy (still no subagents, memory writes or verify).
+	Writer   bool
+	APIKeyID string
 	// Invariants are added to the run's trajectory rules (see trajectory.go),
 	// e.g. "only_write:src/**" for a writer subagent with a file scope.
 	Invariants []string
@@ -306,7 +309,15 @@ func build(ctx context.Context, deps Deps, sess *store.Session, ws *sandbox.Work
 		}
 	}
 	a.reg = tools.NewRegistry(all...)
-	if opts.Subagent {
+	if opts.Subagent && opts.Writer {
+		a.reg = a.reg.Filter(func(t tools.Tool) bool {
+			switch t.Name() {
+			case "spawn_subagents", "remember", "verify":
+				return false
+			}
+			return true
+		})
+	} else if opts.Subagent {
 		a.reg = a.reg.Filter(func(t tools.Tool) bool {
 			switch t.Name() {
 			case "read_file", "list_files", "search", "git_status", "git_diff", "recall", "update_plan":
@@ -507,6 +518,19 @@ func (a *Agent) run(ctx context.Context, input string) (*Result, error) {
 	}
 	if pre := a.checkPreconditions(ctx); pre != "" {
 		userMsg.WriteString("\n\n" + pre)
+	}
+	if plan.Workflow == WorkflowParallelEdit {
+		note, err := a.parallelEdits(ctx, input, a.spec.Edits)
+		switch {
+		case err == nil:
+			userMsg.WriteString("\n\n" + note)
+		case ctx.Err() != nil:
+			_ = a.fsm.To(StateCancelled, "cancelled")
+			return res, ctx.Err()
+		default:
+			a.emit("warning", map[string]any{"message": "parallel edits did not run: " + err.Error()})
+			userMsg.WriteString("\n\n(Kite planned parallel edits but could not run them: " + err.Error() + ". Make the changes yourself.)")
+		}
 	}
 	if plan.Workflow == WorkflowParallel {
 		reports, err := a.spawn(ctx, a.spec.Subtasks)

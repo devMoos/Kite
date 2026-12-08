@@ -150,7 +150,7 @@ Rules for "check": use one of "command:<shell command that exits 0 on success>",
 Only use commands that obviously exist in this project. Paths are relative to the workspace.
 "parallel_subtasks": at most 4 independent READ-ONLY investigations worth running in parallel before editing (empty for small tasks).
 "parallel_edits": only when the change splits into 2-4 independent edits whose file sets do not overlap; "files" are globs
-(e.g. "src/api/**"), "after" lists indexes of edits that must finish first. Empty for small or tightly coupled changes.
+(e.g. "src/api/**"), "after" lists the 0-based indexes of edits that must finish first. Empty for small or tightly coupled changes.
 "invariants": rules that must hold for the whole run, only when the user states or clearly implies them. Forms:
 "no_write:<glob>", "only_write:<glob>", "no_command:<text>", "no_network". Example: "do not touch the tests" → "no_write:tests/**".
 "risky_actions": actions in this task that could destroy data, touch secrets, use the network or affect production.

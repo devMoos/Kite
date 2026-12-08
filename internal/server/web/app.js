@@ -1148,6 +1148,19 @@ async function renderSession(id) {
           h("details", { open: !data.ok }, h("summary", { class: "sub" }, "report"), h("pre", {}, data.report || "")));
         if (planFromSpec) { planSteps = planSteps.map(x => ({ ...x, status: data.ok ? "done" : "pending" })); paintPlan(); }
         break;
+      case "merge": {
+        const m = data.merged || [], c = data.conflicts || [], r = data.refused || [];
+        const bad = c.length + r.length;
+        const lines = [...m.map(x => `${x.deleted ? "deleted" : "merged "}  ${x.path}  (writer ${x.writer})`),
+          ...r.map(x => `refused  ${x.path}  (writer ${x.writer}): ${x.reason}`),
+          ...c.map(x => `conflict ${x.path}  (writers ${(x.writers || []).join(", ")}): ${x.reason}`)];
+        row("layers", bad ? "warn" : "ok", h("b", {}, `Merge, wave ${data.wave}: `), `${m.length} file${m.length === 1 ? "" : "s"} merged`,
+          c.length ? [" · ", tag(`${c.length} conflict${c.length === 1 ? "" : "s"}`, "warn")] : null,
+          r.length ? [" · ", tag(`${r.length} refused`, "bad")] : null,
+          lines.length ? h("details", { open: bad > 0 }, h("summary", { class: "sub" }, "files"), h("pre", {}, lines.join("\n"))) : null);
+        refreshChanges();
+        break;
+      }
       case "precheck": {
         const checks = data.checks || [];
         const bad = checks.filter(c => !c.ok).length;
@@ -1180,7 +1193,7 @@ async function renderSession(id) {
           const ico = agentIcon(data.subagent, 22);
           ico.classList.add("busy");
           const ind = h("span", { class: "ag-wrap" }, ico, h("span", { class: "ag-badge" }, icon("check")));
-          const title = h("b", {}, data.task);
+          const title = h("b", {}, data.task, data.role === "writer" ? [" ", tag("writer")] : null);
           const sub = h("span", { class: "working" }, "Working…");
           const resPre = h("pre", {});
           const body = fold(h("div", {}, resPre), false);
@@ -1236,7 +1249,7 @@ async function renderSession(id) {
   api(`/sessions/${s.id}/approvals`).then(list => list.forEach(r => showApproval({ id: r.id, action: r.action, reason: r.reason, prediction: r.prediction }))).catch(() => {});
   const es = new EventSource(`/sessions/${encodeURIComponent(s.id)}/events?token=${encodeURIComponent(state.key)}`);
   state.es = es;
-  const types = ["delta", "assistant", "tool_call", "tool_result", "policy", "approval_request", "approval", "state", "route", "fallback", "usage", "spec", "schedule", "plan", "foresight", "verify", "precheck", "trajectory", "file_changed", "changes", "subagent", "memory", "compact", "warning", "model_error", "done", "session"];
+  const types = ["delta", "assistant", "tool_call", "tool_result", "policy", "approval_request", "approval", "state", "route", "fallback", "usage", "spec", "schedule", "plan", "foresight", "verify", "precheck", "trajectory", "merge", "file_changed", "changes", "subagent", "memory", "compact", "warning", "model_error", "done", "session"];
   for (const t of types) es.addEventListener(t, (e) => {
     const ev = JSON.parse(e.data);
     add(ev.type, ev.data, ev.time);

@@ -104,66 +104,7 @@ func (a *Agent) execOne(ctx context.Context, call llm.ToolCall) callOutcome {
 	a.emit("tool_call", map[string]any{"id": call.ID, "tool": name, "kind": act.Kind, "summary": act.Summary, "args": a.redact.Redact(truncateStr(string(args), 2000)),
 		"paths": facts.paths, "outside_paths": facts.outside, "protected_paths": facts.protected, "command": a.redact.Redact(act.Command), "url": act.URL})
 
-	verdict := a.engine.Evaluate(act)
-	decidedBy := "policy"
-	if strings.HasPrefix(verdict.Reason, policy.GrantedPrefix) {
-		decidedBy = "grant"
-	}
-
-	// Runtime verification: would this action break an invariant of the run
-	// (spec invariants such as "no_write:tests/**", or Kite's own)? Invariants
-	// are hard rules: no approval can override them, so check before asking.
-	if verdict.Decision != policy.Deny && act.Kind != policy.KindRead && act.Kind != policy.KindMeta && a.traj != nil {
-		by := decidedBy
-		if verdict.Decision == policy.Ask {
-			by = "user"
-		}
-		if vs := a.traj.WouldViolate(name, string(act.Kind), facts.paths, facts.outside, facts.protected, act.Command, act.URL, by); len(vs) > 0 {
-			verdict = policy.Verdict{Decision: policy.Deny, Reason: "breaks a run invariant: " + vs[0].Rule + " (" + vs[0].Subject + ")"}
-			decidedBy = "invariant"
-		}
-	}
-
-	// World model: predict the outcome of risky actions before running them.
-	var pred *Prediction
-	if a.shouldForesee(act, verdict) {
-		pred = a.foresee(ctx, act)
-		if pred != nil && pred.Blocks() && verdict.Decision != policy.Deny {
-			if verdict.Decision == policy.Allow {
-				verdict = policy.Verdict{Decision: policy.Ask, Reason: "world model predicts a harmful outcome: " + pred.Outcome}
-			}
-		}
-	}
-
-	if verdict.Decision == policy.Ask {
-		if a.deps.Approver == nil || a.opts.Subagent {
-			verdict = policy.Verdict{Decision: policy.Deny, Reason: verdict.Reason + " (needs approval, but this run is non-interactive)"}
-		} else {
-			req := ApprovalRequest{ID: store.NewID("apr"), SessionID: a.sess.ID, Action: act, Reason: verdict.Reason, Prediction: pred}
-			a.emit("approval_request", map[string]any{"id": req.ID, "action": act, "reason": verdict.Reason, "prediction": pred})
-			ans, err := a.deps.Approver.Approve(ctx, req)
-			decidedBy = "user"
-			switch {
-			case err != nil:
-				verdict = policy.Verdict{Decision: policy.Deny, Reason: "approval failed: " + err.Error()}
-			case ans == ApproveAlways:
-				a.engine.Grant(act)
-				verdict = policy.Verdict{Decision: policy.Allow, Reason: "approved by user for this session"}
-			case ans == ApproveOnce:
-				verdict = policy.Verdict{Decision: policy.Allow, Reason: "approved by user"}
-			default:
-				verdict = policy.Verdict{Decision: policy.Deny, Reason: "denied by user"}
-			}
-			a.emit("approval", map[string]any{"id": req.ID, "decision": verdict.Decision, "reason": verdict.Reason})
-		}
-	}
-
-	auditID, _ := a.deps.Store.Audit(context.Background(), store.AuditRecord{
-		SessionID: a.sess.ID, Tool: name, Kind: string(act.Kind), Summary: act.Summary,
-		Decision: string(verdict.Decision), Reason: verdict.Reason, DecidedBy: decidedBy,
-	})
-	a.emit("policy", map[string]any{"id": call.ID, "tool": name, "decision": verdict.Decision, "reason": verdict.Reason, "by": decidedBy,
-		"predicted_harmful": pred != nil && pred.Blocks()})
+	verdict, pred, auditID := a.gate(ctx, call.ID, name, act, facts)
 
 	if verdict.Decision != policy.Allow {
 		msg := fmt.Sprintf("DENIED by Kite policy: %s. Do not retry the same action; choose another approach or explain to the user what is needed.", verdict.Reason)
@@ -225,6 +166,75 @@ func (a *Agent) execOne(ctx context.Context, call llm.ToolCall) callOutcome {
 		a.emit("plan", map[string]any{"steps": steps, "note": note})
 	}
 	return callOutcome{content: content, failed: !ok}
+}
+
+// gate decides one side-effecting (or read) action: the policy engine first,
+// then the run's invariants (hard rules no approval overrides), the world
+// model for risky actions, and the user when the answer is "ask". The
+// decision is audited and emitted as a policy event.
+func (a *Agent) gate(ctx context.Context, id, name string, act policy.Action, facts actionFacts) (policy.Verdict, *Prediction, int64) {
+	verdict := a.engine.Evaluate(act)
+	decidedBy := "policy"
+	if strings.HasPrefix(verdict.Reason, policy.GrantedPrefix) {
+		decidedBy = "grant"
+	}
+
+	// Runtime verification: would this action break an invariant of the run
+	// (spec invariants such as "no_write:tests/**", or Kite's own)? Invariants
+	// are hard rules: no approval can override them, so check before asking.
+	if verdict.Decision != policy.Deny && act.Kind != policy.KindRead && act.Kind != policy.KindMeta && a.traj != nil {
+		by := decidedBy
+		if verdict.Decision == policy.Ask {
+			by = "user"
+		}
+		if vs := a.traj.WouldViolate(name, string(act.Kind), facts.paths, facts.outside, facts.protected, act.Command, act.URL, by); len(vs) > 0 {
+			verdict = policy.Verdict{Decision: policy.Deny, Reason: "breaks a run invariant: " + vs[0].Rule + " (" + vs[0].Subject + ")"}
+			decidedBy = "invariant"
+		}
+	}
+
+	// World model: predict the outcome of risky actions before running them.
+	var pred *Prediction
+	if a.shouldForesee(act, verdict) {
+		pred = a.foresee(ctx, act)
+		if pred != nil && pred.Blocks() && verdict.Decision != policy.Deny {
+			if verdict.Decision == policy.Allow {
+				verdict = policy.Verdict{Decision: policy.Ask, Reason: "world model predicts a harmful outcome: " + pred.Outcome}
+			}
+		}
+	}
+
+	if verdict.Decision == policy.Ask {
+		if a.deps.Approver == nil || a.opts.Subagent {
+			verdict = policy.Verdict{Decision: policy.Deny, Reason: verdict.Reason + " (needs approval, but this run is non-interactive)"}
+		} else {
+			req := ApprovalRequest{ID: store.NewID("apr"), SessionID: a.sess.ID, Action: act, Reason: verdict.Reason, Prediction: pred}
+			a.emit("approval_request", map[string]any{"id": req.ID, "action": act, "reason": verdict.Reason, "prediction": pred})
+			ans, err := a.deps.Approver.Approve(ctx, req)
+			decidedBy = "user"
+			switch {
+			case err != nil:
+				verdict = policy.Verdict{Decision: policy.Deny, Reason: "approval failed: " + err.Error()}
+			case ans == ApproveAlways:
+				a.engine.Grant(act)
+				verdict = policy.Verdict{Decision: policy.Allow, Reason: "approved by user for this session"}
+			case ans == ApproveOnce:
+				verdict = policy.Verdict{Decision: policy.Allow, Reason: "approved by user"}
+			default:
+				verdict = policy.Verdict{Decision: policy.Deny, Reason: "denied by user"}
+			}
+			a.emit("approval", map[string]any{"id": req.ID, "decision": verdict.Decision, "reason": verdict.Reason})
+		}
+	}
+
+	auditID, _ := a.deps.Store.Audit(context.Background(), store.AuditRecord{
+		SessionID: a.sess.ID, Tool: name, Kind: string(act.Kind), Summary: act.Summary,
+		Decision: string(verdict.Decision), Reason: verdict.Reason, DecidedBy: decidedBy,
+	})
+	a.emit("policy", map[string]any{"id": id, "tool": name, "decision": verdict.Decision, "reason": verdict.Reason, "by": decidedBy,
+		"predicted_harmful": pred != nil && pred.Blocks()})
+
+	return verdict, pred, auditID
 }
 
 type actionFacts struct{ paths, outside, protected []string }

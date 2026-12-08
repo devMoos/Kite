@@ -72,7 +72,8 @@ Cancels the running task. Returns `{"cancelled": true|false}`.
 | `tool_result` | `id, tool, ok, output` (redacted), `denied`, `exit` |
 | `file_changed` | `path, added, removed, diff` |
 | `plan` | `steps[{id, title, status}]`, `note` |
-| `subagent` | `subagent, task, event` (start, tool_call, done, result), forwarded `data`; results add `result, ok, cost_usd, steps` |
+| `subagent` | `subagent, task, role` (`research` or `writer`), `event` (start, tool_call, done, result), forwarded `data`; results add `result, ok, cost_usd, steps` (writers: `files`) |
+| `merge` | `wave, merged[{path, writer, deleted}], conflicts[{path, writers, reason}], refused[{path, writer, reason}]`: parallel writers' files merged into the workspace through the policy gate |
 | `usage` | `model, prompt_tokens, cached_tokens, completion_tokens, cache_hit_rate, cost_usd, task_cost_usd, latency_ms, off_peak, estimated` |
 | `compact` | context compaction stats |
 | `verify` | `ok, checked, failed, summary, report, checks[{name, ok}]` |

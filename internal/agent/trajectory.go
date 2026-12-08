@@ -60,7 +60,7 @@ var invariantRE = regexp.MustCompile(`^(no_write|only_write|no_command):(.+)$|^n
 // invariantRules turns spec invariants into Datalog rules. Unknown forms are skipped.
 func invariantRules(invs []string) ([]logic.Rule, []string) {
 	var src strings.Builder
-	var kept []string
+	var kept, onlyWrite []string
 	for _, inv := range invs {
 		inv = strings.TrimSpace(inv)
 		m := invariantRE.FindStringSubmatch(inv)
@@ -75,11 +75,16 @@ func invariantRules(invs []string) ([]logic.Rule, []string) {
 		case m[1] == "no_write":
 			fmt.Fprintf(&src, "violation(%s, P) :- wrote(_, P), glob(P, %s).\n", name, arg)
 		case m[1] == "only_write":
-			fmt.Fprintf(&src, "violation(%s, P) :- wrote(_, P), not glob(P, %s).\n", name, arg)
+			// several only_write invariants mean "only these": their union
+			onlyWrite = append(onlyWrite, strings.TrimSpace(m[2]))
+			fmt.Fprintf(&src, "write_allowed(P) :- wrote(_, P), glob(P, %s).\n", arg)
 		case m[1] == "no_command":
 			fmt.Fprintf(&src, "violation(%s, C) :- ran(_, C), contains(C, %s).\n", name, arg)
 		}
 		kept = append(kept, inv)
+	}
+	if len(onlyWrite) > 0 {
+		fmt.Fprintf(&src, "violation(%s, P) :- wrote(_, P), not write_allowed(P).\n", strconv.Quote("invariant only_write:"+strings.Join(onlyWrite, " | ")))
 	}
 	rules, err := logic.Parse(src.String())
 	if err != nil {

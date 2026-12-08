@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/devmoos/kite/internal/policy"
 	"github.com/devmoos/kite/internal/router"
 	"github.com/devmoos/kite/internal/store"
 )
@@ -15,6 +16,10 @@ const (
 	WorkflowDirect   = "direct"   // single agent, no verification (questions, research)
 	WorkflowSingle   = "single"   // single agent with verification
 	WorkflowParallel = "parallel" // parallel read-only subagents first, then single agent with verification
+	// WorkflowParallelEdit: writer subagents make independent edits in isolated
+	// workspace copies (in dependency waves), Kite merges them through the
+	// policy gate, then the lead agent reconciles and verifies.
+	WorkflowParallelEdit = "parallel_edit"
 )
 
 // SchedulePlan is the scheduler's decision for a run.
@@ -33,6 +38,8 @@ func (a *Agent) schedule(class router.Class, spec *Spec) SchedulePlan {
 	switch {
 	case class.Kind == router.KindChat:
 		p.Workflow, p.Verify, p.Reason = WorkflowDirect, false, "short question: one agent, no verification"
+	case len(spec.Edits) >= 2 && !a.opts.Subagent && a.opts.Mode != "cheap" && a.sess.Permission != policy.ReadOnly:
+		p.Workflow, p.Reason = WorkflowParallelEdit, fmt.Sprintf("%d independent edits run in parallel in isolated copies, merged through the policy gate (critical path: %d wave(s))", len(spec.Edits), len(editWaves(spec.Edits)))
 	case len(spec.Subtasks) >= 2 && !a.opts.Subagent && a.opts.Mode != "cheap":
 		p.Workflow, p.Reason = WorkflowParallel, fmt.Sprintf("%d independent investigations run in parallel first", len(spec.Subtasks))
 	case class.Kind == router.KindResearch:
@@ -84,27 +91,17 @@ func (a *Agent) runSubagent(ctx context.Context, task string) string {
 	}
 	deps := a.deps
 	deps.Approver = nil
-	sink := a.deps.Sink
-	parentID := a.sess.ID
-	deps.Sink = func(ev Event) {
-		if sink == nil || ev.Type == "delta" || ev.Type == "reasoning" {
-			return
-		}
-		// surface subagent activity on the parent stream, tagged
-		if ev.Type == "tool_call" || ev.Type == "done" {
-			sink(Event{SessionID: parentID, Type: "subagent", Time: ev.Time, Data: map[string]any{"subagent": child.ID, "task": task, "event": ev.Type, "data": ev.Data}})
-		}
-	}
+	deps.Sink = a.subagentSink(child.ID, task, "research")
 	sub, err := build(ctx, deps, child, a.ws, Options{Mode: mode, Subagent: true, NoCompile: true, NoVerify: true, NoPlugins: true, MaxSteps: 15, Foresight: "off"}, a)
 	if err != nil {
 		return "subagent failed: " + err.Error()
 	}
 	sub.engine = a.engine.ReadOnlyCopy()
-	a.emit("subagent", map[string]any{"subagent": child.ID, "task": task, "event": "start"})
+	a.emit("subagent", map[string]any{"subagent": child.ID, "task": task, "role": "research", "event": "start"})
 	prompt := "You are a read-only research subagent. Investigate and report facts with file paths and line numbers. Do not propose to edit files yourself; you cannot. Keep the report under 400 words.\n\nTask: " + task
 	res, err := sub.Run(ctx, prompt)
 	if err != nil && (res == nil || res.Final == "") {
-		a.emit("subagent", map[string]any{"subagent": child.ID, "task": task, "event": "result", "ok": false, "result": err.Error()})
+		a.emit("subagent", map[string]any{"subagent": child.ID, "task": task, "role": "research", "event": "result", "ok": false, "result": err.Error()})
 		return "subagent failed: " + err.Error()
 	}
 	out := strings.TrimSpace(res.Final)
@@ -115,6 +112,21 @@ func (a *Agent) runSubagent(ctx context.Context, task string) string {
 	if len(preview) > 4000 {
 		preview = preview[:4000] + "…"
 	}
-	a.emit("subagent", map[string]any{"subagent": child.ID, "task": task, "event": "result", "ok": true, "result": preview, "cost_usd": res.CostUSD, "steps": res.Steps})
+	a.emit("subagent", map[string]any{"subagent": child.ID, "task": task, "role": "research", "event": "result", "ok": true, "result": preview, "cost_usd": res.CostUSD, "steps": res.Steps})
 	return out
+}
+
+// subagentSink surfaces a subagent's tool calls and completion on the parent
+// stream, tagged with the subagent's id, task and role.
+func (a *Agent) subagentSink(childID, task, role string) func(Event) {
+	sink := a.deps.Sink
+	parentID := a.sess.ID
+	return func(ev Event) {
+		if sink == nil {
+			return
+		}
+		if ev.Type == "tool_call" || ev.Type == "done" {
+			sink(Event{SessionID: parentID, Type: "subagent", Time: ev.Time, Data: map[string]any{"subagent": childID, "task": task, "role": role, "event": ev.Type, "data": ev.Data}})
+		}
+	}
 }
