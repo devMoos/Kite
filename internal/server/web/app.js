@@ -43,9 +43,13 @@ Object.assign(ICONS, {
 });
 // Real brand logos (see kit.js); falls back to a lettered tile when none is bundled.
 const PROVIDER_LOGO = { deepseek: "deepseek", qwen: "qwen", glm: "glm", kimi: "kimi", openrouter: "openrouter", ollama: "ollama", vllm: "vllm" };
-const PLUGIN_ICON = { filesystem: "folderOpen", fetch: "globe", browser: "window" };
+// the MCP project's own reference servers carry its logo
+const PLUGIN_ICON = {};
+for (const n of ["filesystem", "fetch", "memory", "thinking", "time"]) LOGOS[n] = LOGOS[n] || LOGOS.mcp;
+// logos drawn in a dark brand colour, lightened in the dark theme so they stay visible
+const DARK_INK = new Set(["sqlite", "postgres"]);
 function logo(name, size = 18) {
-  const el = h("span", { class: "logo", style: `width:${size}px;height:${size}px` });
+  const el = h("span", { class: "logo" + (DARK_INK.has(name) ? " dark-ink" : ""), style: `width:${size}px;height:${size}px` });
   if (LOGOS[name]) el.innerHTML = LOGOS[name];
   else if (PLUGIN_ICON[name]) { el.classList.add("logo-icon"); el.append(icon(PLUGIN_ICON[name])); }
   else { el.classList.add("logo-letter"); el.textContent = (name || "?")[0].toUpperCase(); }

@@ -1030,3 +1030,5 @@ kbd { font-family: var(--mono); font-size: 11px; min-width: 18px; height: 18px; 
 .skill-form input:first-child { flex: 0 1 220px; }
 .skill-form input { min-width: 180px; }
 .skill-row .app-tile svg { width: 16px; height: 16px; }
+:root[data-theme="dark"] .logo.dark-ink svg { filter: brightness(2.6) saturate(.8); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .logo.dark-ink svg { filter: brightness(2.6) saturate(.8); } }
