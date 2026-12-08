@@ -447,6 +447,9 @@ func (s *Server) receipt(w http.ResponseWriter, r *http.Request) {
 		notFoundOr(w, err)
 		return
 	}
+	if key, err := agent.ReceiptKey(s.deps.KiteDir); err == nil {
+		rec.Sign(key)
+	}
 	writeJSON(w, 200, rec)
 }
 

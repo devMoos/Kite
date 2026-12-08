@@ -2,11 +2,15 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"github.com/devmoos/kite/internal/config"
 	"github.com/devmoos/kite/internal/router"
+	"github.com/devmoos/kite/internal/tools"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -526,7 +530,7 @@ func TestHealthIsSharedAcrossRuns(t *testing.T) {
 // Off-peak waits for the window of the model the task would use, not for the
 // nearest window of any configured model.
 func TestOffPeakFollowsThePlannedModel(t *testing.T) {
-	fake := &fakeProvider{}
+	fake := &fakeProvider{aux: func(string, llm.Request) string { return "{}" }}
 	fake.script = func(n int, req llm.Request) (string, []llm.ToolCall) { return "Hello.", nil }
 	srv := httptest.NewServer(fake)
 	defer srv.Close()
@@ -552,5 +556,121 @@ func TestOffPeakFollowsThePlannedModel(t *testing.T) {
 	}
 	if n := sink.types()["deferred"]; n != 0 {
 		t.Fatalf("deferred %d time(s) for another model's window", n)
+	}
+}
+
+// A receipt is bound to the installation that issued it: an edited field or
+// another machine's key is refused.
+func TestReceiptSignature(t *testing.T) {
+	dir := t.TempDir()
+	key, err := ReceiptKey(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := ReceiptKey(dir)
+	if err != nil || string(again) != string(key) {
+		t.Fatalf("the key is not stable across calls: %v", err)
+	}
+	if runtime.GOOS != "windows" {
+		if fi, err := os.Stat(filepath.Join(dir, "receipt.key")); err != nil || fi.Mode().Perm() != 0o600 {
+			t.Fatalf("the key file is readable by others: %v %v", fi.Mode(), err)
+		}
+	}
+	r := &Receipt{SessionID: "ses_1", Status: "done", Events: 7, Head: "abc", OK: true, IssuedAt: time.Now().UTC(), Invariants: []string{}, Violations: []Violation{}}
+	if err := r.CheckSignature(key); !errors.Is(err, ErrUnsigned) {
+		t.Fatalf("an unsigned receipt was not reported as such: %v", err)
+	}
+	r.Sign(key)
+	raw, _ := json.Marshal(r)
+	var back Receipt
+	if err := json.Unmarshal(raw, &back); err != nil {
+		t.Fatal(err)
+	}
+	if err := back.CheckSignature(key); err != nil {
+		t.Fatalf("a receipt read back from its file does not verify: %v", err)
+	}
+	back.OK, back.Status = false, "failed"
+	if err := back.CheckSignature(key); err == nil {
+		t.Fatal("an edited receipt still verifies")
+	}
+	other, _ := ReceiptKey(t.TempDir())
+	if err := r.CheckSignature(other); err == nil || !strings.Contains(err.Error(), "another key") {
+		t.Fatalf("a receipt verified under another installation's key: %v", err)
+	}
+}
+
+// A run whose process died is picked up from its last checkpoint: the plan
+// comes back, the call left without a result is closed, and the model is told.
+func TestResumeAfterACrashUsesTheLastCheckpoint(t *testing.T) {
+	fake := &fakeProvider{aux: func(string, llm.Request) string { return "{}" }}
+	var firstResumed llm.Request
+	fake.script = func(n int, req llm.Request) (string, []llm.ToolCall) {
+		if n == 1 {
+			firstResumed = req
+		}
+		return "Nothing else to do.", nil
+	}
+	srv := httptest.NewServer(fake)
+	defer srv.Close()
+	st, err := store.Open(filepath.Join(t.TempDir(), "kite.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ctx := context.Background()
+	cfg := testConfig(srv.URL)
+	ws := t.TempDir()
+	sess := &store.Session{Workspace: ws, Mode: "auto", Permission: "workspace-write", Title: "crashed", Status: store.StatusRunning}
+	if err := st.CreateSession(ctx, sess); err != nil {
+		t.Fatal(err)
+	}
+	// what a killed process leaves behind: a call with no result, and a
+	// checkpoint in a state that is not final
+	for _, m := range []llm.Message{
+		{Role: "system", Content: "You are Kite"},
+		{Role: "user", Content: "Write out.txt"},
+		{Role: "assistant", ToolCalls: []llm.ToolCall{call("c9", "write_file", map[string]any{"path": "out.txt", "content": "x"})}},
+	} {
+		if err := st.AppendMessages(ctx, sess.ID, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := st.Checkpoint(ctx, sess.ID, string(StateExecute), map[string]any{"steps": 3,
+		"plan": []tools.PlanStep{{ID: "1", Title: "write the file", Status: "in_progress"}}}); err != nil {
+		t.Fatal(err)
+	}
+	sink := &recordingSink{}
+	a, err := Resume(ctx, Deps{Config: cfg, Store: st, Sink: sink.add}, sess.ID, Options{NoCompile: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if steps, _ := a.env.Plan.Snapshot(); len(steps) != 1 || steps[0].Title != "write the file" {
+		t.Fatalf("the plan was not restored from the checkpoint: %+v", steps)
+	}
+	if sink.types()["resumed"] != 1 {
+		t.Fatal("no resumed event")
+	}
+	if _, err := a.Run(ctx, "What is left to do?"); err != nil {
+		t.Fatal(err)
+	}
+	var closed, told bool
+	for _, m := range firstResumed.Messages {
+		if m.Role == "tool" && m.ToolCallID == "c9" && strings.Contains(m.Content, "interrupted") {
+			closed = true
+		}
+		if m.Role == "user" && strings.Contains(m.Content, "stopped unexpectedly") && strings.Contains(m.Content, "write_file") {
+			told = true
+		}
+	}
+	if !closed || !told {
+		t.Fatalf("the open call was closed=%v, the model was told=%v", closed, told)
+	}
+	// a run that finished is resumed as before
+	b, err := Resume(ctx, Deps{Config: cfg, Store: st}, sess.ID, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.resumed != "" {
+		t.Fatal("a finished run was treated as interrupted")
 	}
 }

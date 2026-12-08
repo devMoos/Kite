@@ -137,6 +137,9 @@ type Result struct {
 
 // Agent runs tasks in one session.
 type Agent struct {
+	// resumed describes a run that stopped without finishing (the process
+	// died); the next task is told where it stood.
+	resumed string
 	deps    Deps
 	cfg     *config.Config
 	opts    Options
@@ -246,7 +249,48 @@ func Resume(ctx context.Context, deps Deps, sessionID string, opts Options) (*Ag
 			a.messages = append(a.messages, m)
 		}
 	}
+	a.recover(ctx)
 	return a, nil
+}
+
+// recover picks up a run that never reached a final state: the process was
+// killed or crashed. The last checkpoint says where it stood, so the plan is
+// restored, calls left without a result are closed, and the next task is told
+// what is unknown instead of assuming those calls ran.
+func (a *Agent) recover(ctx context.Context) {
+	state, raw, err := a.deps.Store.LastCheckpoint(ctx, a.sess.ID)
+	if err != nil || State(state).Terminal() {
+		return
+	}
+	var ck struct {
+		Steps int              `json:"steps"`
+		Plan  []tools.PlanStep `json:"plan"`
+	}
+	_ = json.Unmarshal(raw, &ck)
+	if len(ck.Plan) > 0 {
+		a.env.Plan.Set(ck.Plan, "")
+	}
+	answered := map[string]bool{}
+	for _, m := range a.messages {
+		if m.Role == "tool" {
+			answered[m.ToolCallID] = true
+		}
+	}
+	var open []string
+	if n := len(a.messages); n > 0 {
+		for _, tc := range a.messages[n-1].ToolCalls {
+			if !answered[tc.ID] {
+				open = append(open, tc.Function.Name)
+				a.appendMessages(ctx, llm.Message{Role: "tool", ToolCallID: tc.ID, Name: tc.Function.Name,
+					Content: "interrupted: Kite stopped before this call returned. It may or may not have run; check the workspace before relying on it."})
+			}
+		}
+	}
+	a.resumed = fmt.Sprintf("The previous run of this session stopped unexpectedly in state %q after %d step(s) and never finished.", state, ck.Steps)
+	if len(open) > 0 {
+		a.resumed += " These calls have no result: " + strings.Join(open, ", ") + ". Inspect the workspace before assuming any of them took effect."
+	}
+	a.emit("resumed", map[string]any{"from_state": state, "steps": ck.Steps, "plan_steps": len(ck.Plan), "open_calls": open})
 }
 
 func build(ctx context.Context, deps Deps, sess *store.Session, ws *sandbox.Workspace, opts Options, parent *Agent) (*Agent, error) {
@@ -649,6 +693,10 @@ func (a *Agent) run(ctx context.Context, input string) (*Result, error) {
 		} else {
 			a.emit("warning", map[string]any{"message": "parallel research failed: " + err.Error()})
 		}
+	}
+	if a.resumed != "" {
+		userMsg.WriteString("\n\n## Interrupted run\n" + a.resumed)
+		a.resumed = ""
 	}
 	a.appendMessages(ctx, llm.Message{Role: "user", Content: userMsg.String()})
 

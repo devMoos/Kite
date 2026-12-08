@@ -36,11 +36,24 @@ func cmdReceipt(ctx context.Context, app *App, args []string) error {
 		if err := json.Unmarshal(b, &r); err != nil {
 			return fmt.Errorf("%s: %w", *verify, err)
 		}
+		signed := "not signed, so its own fields are unprotected"
+		if key, err := agent.ReceiptKey(app.Dir); err != nil {
+			signed = "signature not checked: " + err.Error()
+		} else if err := r.CheckSignature(key); err == nil {
+			signed = "signed by this installation"
+		} else if !errors.Is(err, agent.ErrUnsigned) {
+			fmt.Fprintf(app.Out, "MISMATCH: %v\n", err)
+			return exitError(1)
+		}
 		if err := agent.VerifyReceipt(ctx, app.Store, &r); err != nil {
 			fmt.Fprintf(app.Out, "MISMATCH: %v\n", err)
 			return exitError(1)
 		}
-		fmt.Fprintf(app.Out, "OK: the stored log of %s matches the receipt (%d events, head %s)\n", r.SessionID, r.Events, r.Head[:16])
+		head := r.Head
+		if len(head) > 16 {
+			head = head[:16]
+		}
+		fmt.Fprintf(app.Out, "OK: the stored log of %s matches the receipt (%d events, head %s; %s)\n", r.SessionID, r.Events, head, signed)
 		return nil
 	}
 	if id == "" && fs.NArg() > 0 {
@@ -52,6 +65,11 @@ func cmdReceipt(ctx context.Context, app *App, args []string) error {
 	r, err := agent.MakeReceipt(ctx, app.Store, id)
 	if err != nil {
 		return err
+	}
+	if key, err := agent.ReceiptKey(app.Dir); err == nil {
+		r.Sign(key)
+	} else {
+		fmt.Fprintf(app.Err, "warning: the receipt is not signed: %v\n", err)
 	}
 	b, _ := json.MarshalIndent(r, "", "  ")
 	if *out != "" {
