@@ -110,7 +110,7 @@ func TestToolsAreDeferredPastTheLimitAndFoundOnDemand(t *testing.T) {
 	if !strings.Contains(results["c1"], "mcp__tracker__create_issue") || strings.Contains(results["c1"], "thing_") || results["c2"] != "ran mcp__tracker__create_issue" {
 		t.Fatalf("results: %v", results)
 	}
-	if !parallelSafe(policy.Action{Kind: policy.KindPlugin, PluginReadOnly: true}) || parallelSafe(policy.Action{Kind: policy.KindPlugin}) || parallelSafe(policy.Action{Kind: policy.KindWrite}) {
+	if !parallelSafe("x", policy.Action{Kind: policy.KindPlugin, PluginReadOnly: true}) || parallelSafe("x", policy.Action{Kind: policy.KindPlugin}) || parallelSafe("x", policy.Action{Kind: policy.KindWrite}) || parallelSafe("update_plan", policy.Action{Kind: policy.KindMeta}) || !parallelSafe("read_file", policy.Action{Kind: policy.KindRead}) {
 		t.Fatal("parallelSafe")
 	}
 }

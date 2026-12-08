@@ -302,11 +302,12 @@ func (t *Trajectory) WouldViolate(tool, kind string, paths, outside, protected [
 	t.mu.Lock()
 	db := t.db.Clone()
 	rules := t.rules
+	next := t.n + 1
 	t.mu.Unlock()
 	before := violationSet(db, rules)
 	id := "hypothetical"
 	db.Add("call", id, tool, kind)
-	db.Add("at", id, strconv.Itoa(t.n+1))
+	db.Add("at", id, strconv.Itoa(next))
 	for _, p := range paths {
 		db.Add("path", id, p)
 	}

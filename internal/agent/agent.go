@@ -14,6 +14,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/devmoos/kite/internal/config"
@@ -172,7 +173,7 @@ type Agent struct {
 	denials         int
 	toolErrors      []string
 	foresightMode   string
-	traj            *Trajectory
+	traj            atomic.Pointer[Trajectory] // replaced at the start of each run while app callbacks may still emit
 	parent          *Agent
 	lastWindow      int
 	lastModel       string // cache affinity for the router
@@ -415,7 +416,7 @@ func (a *Agent) SetMode(m string) { a.opts.Mode = m; a.sess.Mode = m }
 
 func (a *Agent) emit(typ string, data map[string]any) {
 	ev := Event{SessionID: a.sess.ID, Type: typ, Time: time.Now(), Data: data}
-	if t := a.traj; t != nil {
+	if t := a.traj.Load(); t != nil {
 		t.Observe(typ, data)
 	}
 	if !ephemeral[typ] && a.deps.Store != nil {
@@ -486,7 +487,7 @@ func (a *Agent) Run(ctx context.Context, input string) (*Result, error) {
 	// evaluated as if the run had finished in the state it claims, before
 	// that state is written anywhere.
 	claimed := res.State
-	tr := a.traj.CheckFinished(string(claimed))
+	tr := a.traj.Load().CheckFinished(string(claimed))
 	if !tr.OK && claimed == StateDone {
 		res.State = StateFailed
 		res.Verified = false
@@ -535,7 +536,7 @@ func (a *Agent) resetRunState(ctx context.Context) {
 		maxSteps = a.cfg.Agent.MaxSteps
 	}
 	a.fsm = NewFSM(Bounds{MaxSteps: maxSteps, MaxRepairs: a.cfg.Agent.MaxRepairs})
-	a.traj = NewTrajectory(a.opts.Invariants)
+	a.traj.Store(NewTrajectory(a.opts.Invariants))
 	a.fsm.OnTransition = func(t Transition) {
 		a.sess.State = string(t.To)
 		_ = a.deps.Store.Checkpoint(context.Background(), a.sess.ID, string(t.To), map[string]any{

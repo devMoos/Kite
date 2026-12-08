@@ -175,3 +175,37 @@ func TestLegacyLogStillChecksClean(t *testing.T) {
 		t.Fatalf("an old log is reported as broken: %+v %v", rep, err)
 	}
 }
+
+// Several failing read calls in one turn run in parallel; collecting their
+// errors must not race (run with -race).
+func TestParallelFailuresAreCollectedSafely(t *testing.T) {
+	fake := &fakeProvider{aux: func(kind string, req llm.Request) string { return "{}" }}
+	fake.script = func(n int, req llm.Request) (string, []llm.ToolCall) {
+		if n == 1 {
+			var calls []llm.ToolCall
+			for i := 0; i < 8; i++ {
+				calls = append(calls, call("r"+string(rune('a'+i)), "read_file", map[string]any{"path": "missing" + string(rune('a'+i)) + ".txt"}))
+			}
+			return "", calls
+		}
+		return "None of them exist.", nil
+	}
+	srv := httptest.NewServer(fake)
+	defer srv.Close()
+	st, err := store.Open(filepath.Join(t.TempDir(), "kite.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ctx := context.Background()
+	a, err := New(ctx, Deps{Config: testConfig(srv.URL), Store: st}, t.TempDir(), "workspace-write", Options{Mode: "auto"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Run(ctx, "what do the missing files say?"); err != nil {
+		t.Fatal(err)
+	}
+	if len(a.toolErrors) != 8 {
+		t.Fatalf("collected %d tool errors, want 8: %v", len(a.toolErrors), a.toolErrors)
+	}
+}

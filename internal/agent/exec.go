@@ -18,6 +18,9 @@ type callOutcome struct {
 	content string
 	failed  bool
 	denied  bool
+	// toolErr is the tool's own error, collected by the caller after all
+	// calls of the turn have returned (calls may run in parallel).
+	toolErr string
 }
 
 // execToolCalls runs one assistant turn's tool calls. Read-only and meta calls
@@ -38,7 +41,7 @@ func (a *Agent) execToolCalls(ctx context.Context, calls []llm.ToolCall) {
 			continue
 		}
 		kinds[i] = act.Kind
-		if !parallelSafe(act) {
+		if !parallelSafe(c.Function.Name, act) {
 			parallel = false
 		}
 	}
@@ -71,6 +74,9 @@ func (a *Agent) execToolCalls(ctx context.Context, calls []llm.ToolCall) {
 		if outcomes[i].denied {
 			a.denials++
 		}
+		if outcomes[i].toolErr != "" {
+			a.toolErrors = append(a.toolErrors, outcomes[i].toolErr)
+		}
 	}
 	a.appendMessages(ctx, msgs...)
 	// Gate signal for the scheduler/router: consecutive turns where everything failed.
@@ -87,9 +93,18 @@ func (a *Agent) execToolCalls(ctx context.Context, calls []llm.ToolCall) {
 
 // parallelSafe reports whether a call may run next to others of the same
 // turn: reads, meta calls, and app tools the manifest marks read-only.
-func parallelSafe(act policy.Action) bool {
+//
+// Meta tools that change the run's own state (the plan, memory, a checkpoint,
+// a verification, subagents, a question to the user) are "meta" for the gate
+// but are not safe to interleave, so they run in order.
+func parallelSafe(name string, act policy.Action) bool {
+	if statefulMeta[name] {
+		return false
+	}
 	return act.Kind == policy.KindRead || act.Kind == policy.KindMeta || (act.Kind == policy.KindPlugin && act.PluginReadOnly)
 }
+
+var statefulMeta = map[string]bool{"verify": true, "spawn_subagents": true, "ask_user": true, "update_plan": true, "remember": true, "checkpoint": true}
 
 func (a *Agent) execOne(ctx context.Context, call llm.ToolCall) callOutcome {
 	name := call.Function.Name
@@ -146,6 +161,7 @@ func (a *Agent) execOne(ctx context.Context, call llm.ToolCall) callOutcome {
 	}
 
 	versionBefore := a.env.Changes.Version
+	toolErr := ""
 	out, runErr := t.Run(ctx, a.env, runArgs)
 	out = a.redact.Redact(out)
 	content := out
@@ -159,7 +175,7 @@ func (a *Agent) execOne(ctx context.Context, call llm.ToolCall) callOutcome {
 		} else {
 			content = "ERROR: " + runErr.Error()
 		}
-		a.toolErrors = append(a.toolErrors, fmt.Sprintf("%s: %s", name, truncateStr(runErr.Error(), 200)))
+		toolErr = fmt.Sprintf("%s: %s", name, truncateStr(runErr.Error(), 200))
 	}
 	if content == "" {
 		content = "(no output)"
@@ -199,7 +215,7 @@ func (a *Agent) execOne(ctx context.Context, call llm.ToolCall) callOutcome {
 		steps, note := a.env.Plan.Snapshot()
 		a.emit("plan", map[string]any{"steps": steps, "note": note})
 	}
-	return callOutcome{content: content, failed: !ok}
+	return callOutcome{content: content, failed: !ok, toolErr: toolErr}
 }
 
 // refuse turns a call down before the policy gate, with an audit record.
@@ -227,12 +243,12 @@ func (a *Agent) gate(ctx context.Context, id, name string, act policy.Action, fa
 	// Runtime verification: would this action break an invariant of the run
 	// (spec invariants such as "no_write:tests/**", or Kite's own)? Invariants
 	// are hard rules: no approval can override them, so check before asking.
-	if verdict.Decision != policy.Deny && act.Kind != policy.KindRead && act.Kind != policy.KindMeta && a.traj != nil {
+	if verdict.Decision != policy.Deny && act.Kind != policy.KindRead && act.Kind != policy.KindMeta && a.traj.Load() != nil {
 		by := decidedBy
 		if verdict.Decision == policy.Ask {
 			by = "user"
 		}
-		if vs := a.traj.WouldViolate(name, string(act.Kind), facts.paths, facts.outside, facts.protected, act.Command, act.URL, by); len(vs) > 0 {
+		if vs := a.traj.Load().WouldViolate(name, string(act.Kind), facts.paths, facts.outside, facts.protected, act.Command, act.URL, by); len(vs) > 0 {
 			verdict = policy.Verdict{Decision: policy.Deny, Reason: "breaks a run invariant: " + vs[0].Rule + " (" + vs[0].Subject + ")"}
 			decidedBy = "invariant"
 		}

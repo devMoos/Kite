@@ -37,8 +37,8 @@ func (a *Agent) verify(ctx context.Context) VerifyReport {
 	var results []checkResult
 	record := func(name string, ok bool) { results = append(results, checkResult{name, ok}) }
 
-	if a.traj != nil {
-		tr := a.traj.Check()
+	if a.traj.Load() != nil {
+		tr := a.traj.Load().Check()
 		// Invariants gate the result but do not count as a test: a run is
 		// "verified" only when at least one real check ran.
 		if !tr.OK {
@@ -119,7 +119,7 @@ func (a *Agent) verify(ctx context.Context) VerifyReport {
 		rep.Summary = fmt.Sprintf("all %d checks passed; invariants hold", checked)
 	default:
 		total := checked
-		if a.traj != nil {
+		if a.traj.Load() != nil {
 			total++ // the invariant check
 		}
 		rep.Summary = fmt.Sprintf("%d of %d checks failed", failed, total)

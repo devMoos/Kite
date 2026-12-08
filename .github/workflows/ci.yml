@@ -16,6 +16,9 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go vet ./...
+      # The race detector needs cgo and a C toolchain, which the Windows
+      # runner does not provide for this build (CGO is off: the SQLite driver
+      # is pure Go). Linux and macOS run every test under -race.
       - run: go test -race ./...
         if: runner.os != 'Windows'
       - run: go test ./...
