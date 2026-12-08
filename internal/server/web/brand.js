@@ -4,8 +4,10 @@
 
 let brandSeq = 0;
 
-// The mark: a dark tile carrying the square from the wordmark's i.
-const MARK_SVG = '<svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="currentColor"/><rect x="18" y="7" width="7" height="7" rx="1.3" fill="var(--mark-cut, var(--bg))"/></svg>';
+// The mark: a soft blue pillow with two eyes, looking ahead. A darker copy
+// sits 5 units lower as its edge, so it has depth without a gradient.
+const MARK_PATH = "M50 7C68 7 68 4 80 4C88.8 4 96 11.2 96 20C96 32 93 32 93 50C93 68 96 68 96 80C96 88.8 88.8 96 80 96C68 96 68 93 50 93C32 93 32 96 20 96C11.2 96 4 88.8 4 80C4 68 7 68 7 50C7 32 4 32 4 20C4 11.2 11.2 4 20 4C32 4 32 7 50 7Z";
+const MARK_SVG = '<svg viewBox="0 0 100 105" aria-hidden="true"><path class="m-edge" d="' + MARK_PATH + '" transform="translate(0 5)"/><path class="m-face" d="' + MARK_PATH + '"/><g class="ae"><rect x="42" y="32.5" width="12" height="27" rx="6"/><rect x="62" y="32.5" width="12" height="27" rx="6"/></g></svg>';
 function mark(size) {
   const n = document.createElement("span");
   n.className = "mark";
@@ -213,5 +215,9 @@ function agentIcon(seed, size = 20) {
   el.innerHTML = `<svg viewBox="0 0 24 24"><g class="ab">${AGENT_SHAPES[shape]}</g><g class="ae"><circle cx="9.6" cy="${ey}" r="1.35"/><circle cx="14.4" cy="${ey}" r="1.35"/></g></svg>`;
   return el;
 }
-// The lead agent: always the ink square, so it reads as "Kite itself".
-function leadIcon(size = 20) { return agentIcon({ shape: 1, color: "var(--ink)" }, size); }
+// The lead agent is Kite itself, so it wears the mark.
+function leadIcon(size = 20) {
+  const n = mark(size);
+  n.classList.add("agent-ico", "lead");
+  return n;
+}

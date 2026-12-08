@@ -223,7 +223,7 @@ async function paintRecent(activeId) {
 }
 
 window.addEventListener("hashchange", route);
-$("#brand-word").replaceChildren(mark(20), wordmark());
+$("#brand-word").replaceChildren(mark(22), wordmark());
 $("#login-mark").replaceChildren(mark(44));
 fetch("/api/health").then(r => r.json()).then(j => { $("#version").textContent = "v" + j.version; }).catch(() => {});
 
