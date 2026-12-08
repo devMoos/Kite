@@ -731,14 +731,22 @@ async function renderHome() {
       return () => { location.hash = "#/session/" + s.id; };
     },
   });
+  // The home is only the prompt. Earlier tasks stay one click away.
   const cards = h("div", { class: "cards" }, ...sessions.map((s, i) => sessionCard(s, i)));
+  const more = fold(sessions.length ? cards : bento(), false);
+  const moreBtn = h("button", { type: "button", class: "dock-chip home-more", "aria-expanded": "false", onclick: () => {
+    const open = more.classList.contains("closed");
+    setFold(more, open);
+    moreBtn.setAttribute("aria-expanded", String(open));
+    moreBtn.classList.toggle("on", open);
+  } }, icon(sessions.length ? "list" : "spark"), h("span", {}, sessions.length ? "Recent tasks" : "How a task runs"), sessions.length ? h("span", { class: "dock-n" }, String(sessions.length)) : null);
   view().replaceChildren(
-    h("div", { class: "hero stagger" },
-      h("div", { class: "hero-agents", "aria-hidden": "true" }, ...[leadIcon(26), agentIcon({ shape: 0, color: AGENT_COLORS[1] }, 26), agentIcon({ shape: 3, color: AGENT_COLORS[2] }, 26), agentIcon({ shape: 2, color: AGENT_COLORS[3] }, 26), agentIcon({ shape: 5, color: AGENT_COLORS[4] }, 26)].map((x, i) => h("span", { style: `--i:${i}` }, x))),
+    h("div", { class: "hero clean stagger" },
+      h("div", { class: "hero-agents", "aria-hidden": "true" }, h("span", { style: "--i:0" }, leadIcon(30))),
       h("h1", {}, "What should Kite do?"),
-      pb.el),
-    h("div", { class: "section-head rise", style: "--i:3" }, h("h2", {}, sessions.length ? "Recent tasks" : "How a task runs"), h("span", { class: "muted" }, sessions.length ? String(sessions.length) : "hover a card")),
-    sessions.length ? cards : bento());
+      pb.el,
+      h("div", { class: "home-bar" }, moreBtn)),
+    more);
   pb.focus();
 }
 
@@ -985,29 +993,66 @@ async function renderSession(id) {
     },
   });
 
-  view().replaceChildren(
+  // ---- bottom dock: everything that is not the conversation lives here
+  const panels = {};
+  let openPanel = null;
+  const sheet = h("div", { class: "dock-sheet", hidden: true });
+  const togglePanel = (key) => {
+    openPanel = openPanel === key ? null : key;
+    for (const [k, p] of Object.entries(panels)) { p.body.hidden = k !== openPanel; p.btn.classList.toggle("on", k === openPanel); p.btn.setAttribute("aria-expanded", String(k === openPanel)); }
+    sheet.hidden = !openPanel;
+    kickRail();
+  };
+  const dockChip = (key, ico, label, ...body) => {
+    const badge = h("span", { class: "dock-n" });
+    const btn = h("button", { type: "button", class: "dock-chip", "aria-expanded": "false", onclick: () => togglePanel(key) }, icon(ico), h("span", {}, label), badge);
+    const wrap = h("div", { class: "dock-panel", hidden: true }, h("div", { class: "dock-title" }, h("h3", {}, label), h("span", { class: "spacer" }), h("button", { class: "icon-btn", "aria-label": "Close", onclick: () => togglePanel(key) }, icon("x"))), ...body);
+    sheet.append(wrap);
+    panels[key] = { btn, badge, body: wrap };
+    return btn;
+  };
+  const detailsBtn = h("button", { type: "button", class: "dock-chip", title: "Show routing, state changes and timestamps in the conversation", onclick: () => setVerbose(!feed.classList.contains("verbose")) }, icon("list"), h("span", {}, "Details"));
+  const setVerbose = (v) => { feed.classList.toggle("verbose", v); detailsBtn.classList.toggle("on", v); localStorage.setItem("kite_verbose", v ? "1" : ""); };
+  const dock = h("div", { class: "dock" },
+    dockChip("progress", "route", "Progress", pipe),
+    dockChip("plan", "target", "Plan", planEmpty, plan, h("div", { class: "progress", style: "margin-top:10px" }, planBar)),
+    dockChip("agents", "users", "Agents", agentsCard),
+    dockChip("changes", "pencil", "Changes", files),
+    dockChip("cost", "coins", "Cost",
+      h("div", { style: "display:flex;gap:24px" }, h("div", { class: "mini-stat" }, costV, costK), h("div", { class: "mini-stat" }, cacheV, h("div", { class: "k" }, "cache hits"))), costModels),
+    dockChip("spec", "shieldCheck", "Spec", specPre),
+    dockChip("session", "sliders", "Session",
+      h("div", { class: "s-meta" },
+        h("span", { class: "chip", title: s.workspace }, icon("folder"), h("span", { class: "ell" }, base(s.workspace))),
+        h("span", { class: "chip" }, icon("sliders"), s.mode),
+        s.permission === "full" ? h("span", { class: "chip", style: "background:var(--red-soft);color:var(--red)" }, icon("alert"), "Full access")
+          : h("span", { class: "chip" }, icon("shield"), PERMS[s.permission]?.label || s.permission),
+        h("button", { class: "chip", title: "Copy session ID", onclick: () => navigator.clipboard.writeText(s.id).then(() => toast("Copied")) }, icon("copy"), s.id.slice(0, 12)))),
+    h("span", { class: "spacer" }), detailsBtn);
+  panels.agents.btn.hidden = true;
+  panels.spec.btn.hidden = true;
+  setVerbose(!!localStorage.getItem("kite_verbose"));
+  const syncDock = () => {
+    panels.progress.badge.textContent = stageAt >= 0 ? STAGES[stageAt][1] : "";
+    panels.plan.btn.firstChild.nextSibling.textContent = planLabel.textContent === "Plan" ? "Plan" : "Checks";
+    panels.plan.badge.textContent = planCount.textContent;
+    panels.agents.btn.hidden = agents.size === 0;
+    const busy = [...agents.values()].filter(a => !a.done).length;
+    panels.agents.badge.textContent = agents.size ? (busy ? `${busy} working` : String(agents.size)) : "";
+    panels.agents.btn.classList.toggle("busy", busy > 0);
+    panels.spec.btn.hidden = specCard.hidden;
+    const n = files.querySelectorAll(".file").length;
+    panels.changes.badge.textContent = n ? String(n) : "";
+  };
+
+  view().replaceChildren(h("div", { class: "chat" },
     h("div", { class: "s-head rise" },
       h("button", { class: "icon-btn back", "aria-label": "Back", onclick: () => { location.hash = "#/"; } }, icon("back")),
-      agentIcon(s.id, 28),
-      h("div", { style: "flex:1;min-width:0" },
-        h("h1", {}, s.title || s.id),
-        h("div", { class: "s-meta" },
-          h("span", { class: "chip", title: s.workspace }, icon("folder"), h("span", { class: "ell" }, base(s.workspace))),
-          h("span", { class: "chip" }, icon("sliders"), s.mode),
-          s.permission === "full" ? h("span", { class: "chip", style: "background:var(--red-soft);color:var(--red)" }, icon("alert"), "Full access")
-            : h("span", { class: "chip" }, icon("shield"), PERMS[s.permission]?.label || s.permission),
-          h("button", { class: "chip", title: "Copy session ID", onclick: () => navigator.clipboard.writeText(s.id).then(() => toast("Copied")) }, icon("copy"), s.id.slice(0, 12)))),
+      agentIcon(s.id, 22),
+      h("h1", {}, s.title || s.id),
       h("div", { style: "display:flex;gap:8px;align-items:center" }, statusSlot, stopBtn)),
-    pipe,
-    h("div", { class: "split" },
-      h("div", { class: "rise", style: "--i:1" }, approvals, h("div", { class: "card" }, feed), h("div", { class: "follow" }, follow.el)),
-      h("div", { class: "side stagger" },
-        h("div", { class: "card" }, h("div", { class: "card-head" }, icon("target"), planLabel, planCount), planEmpty, plan, h("div", { class: "progress", style: "margin-top:10px" }, planBar)),
-        agentsCard,
-        h("div", { class: "card" }, h("div", { class: "card-head" }, icon("coins"), h("h3", {}, "Cost")),
-          h("div", { style: "display:flex;gap:24px" }, h("div", { class: "mini-stat" }, costV, costK), h("div", { class: "mini-stat" }, cacheV, h("div", { class: "k" }, "cache hits"))), costModels),
-        h("div", { class: "card" }, h("div", { class: "card-head" }, icon("pencil"), h("h3", {}, "Changes")), files),
-        specCard)));
+    feed,
+    h("div", { class: "chat-foot" }, approvals, sheet, follow.el, dock)));
 
   const refreshCost = debounce(async () => {
     const c = await api(`/sessions/${s.id}/cost`).catch(() => null);
@@ -1015,6 +1060,7 @@ async function renderSession(id) {
     ticker(costV, c.total.cost_usd, usd);
     ticker(cacheV, c.cache_hit_rate || 0, pct);
     costK.textContent = `${num(c.total.prompt_tokens)} in · ${num(c.total.completion_tokens)} out`;
+    panels.cost.badge.textContent = usd(c.total.cost_usd);
     costModels.replaceChildren(h("table", {}, ...(c.by_model || []).map(r => h("tr", {}, h("td", {}, h("span", { class: "with-logo" }, modelLogo(r.key, 15), r.key)), h("td", { class: "num muted" }, r.calls + "×"), h("td", { class: "num" }, usd(r.cost_usd))))));
   }, 250);
   const refreshChanges = debounce(async () => {
@@ -1027,6 +1073,7 @@ async function renderSession(id) {
       linkPath(el, f.path);
       return el;
     }));
+    syncDock();
   }, 300);
 
   const showApproval = (data) => {
@@ -1121,7 +1168,7 @@ async function renderSession(id) {
         specPre.textContent = data.formal || JSON.stringify(data.spec, null, 2);
         specCard.hidden = false;
         stages.compile.sub.textContent = data.class || "";
-        row("target", "blue", "Intent compiled: ", data.spec && data.spec.goal, h("div", { class: "sub" }, `${data.class} · ${(data.spec.postconditions || []).length} postconditions · ${(data.spec.risky_actions || []).length} risky actions`));
+        row("target", "quiet", "Intent compiled: ", data.spec && data.spec.goal, h("div", { class: "sub" }, `${data.class} · ${(data.spec.postconditions || []).length} postconditions · ${(data.spec.risky_actions || []).length} risky actions`));
         if (!planSteps.length && data.spec.postconditions && data.spec.postconditions.length) {
           planFromSpec = true;
           planLabel.textContent = "Acceptance checks";
@@ -1183,7 +1230,7 @@ async function renderSession(id) {
         break;
       }
       case "file_changed": {
-        const el = row("pencil", "", citeTag(data.path), h("code", {}, data.path), " ", h("span", { class: "add-n" }, "+" + data.added), " ", h("span", { class: "del-n" }, "−" + data.removed));
+        const el = row("pencil", "quiet", citeTag(data.path), h("code", {}, data.path), " ", h("span", { class: "add-n" }, "+" + data.added), " ", h("span", { class: "del-n" }, "−" + data.removed));
         linkPath(el, data.path);
         refreshChanges();
         break;
@@ -1244,6 +1291,7 @@ async function renderSession(id) {
     if (time && feed.lastChild && !feed.lastChild.querySelector(".time") && feed.lastChild.querySelector(".ev-main")) {
       feed.lastChild.querySelector(".ev-main").prepend(h("span", { class: "time" }, new Date(time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })));
     }
+    syncDock();
     stick();
   };
 
