@@ -104,11 +104,17 @@ func (a *Agent) runSubagent(ctx context.Context, task string) string {
 	prompt := "You are a read-only research subagent. Investigate and report facts with file paths and line numbers. Do not propose to edit files yourself; you cannot. Keep the report under 400 words.\n\nTask: " + task
 	res, err := sub.Run(ctx, prompt)
 	if err != nil && (res == nil || res.Final == "") {
+		a.emit("subagent", map[string]any{"subagent": child.ID, "task": task, "event": "result", "ok": false, "result": err.Error()})
 		return "subagent failed: " + err.Error()
 	}
 	out := strings.TrimSpace(res.Final)
 	if out == "" {
 		out = "(no findings)"
 	}
+	preview := out
+	if len(preview) > 4000 {
+		preview = preview[:4000] + "…"
+	}
+	a.emit("subagent", map[string]any{"subagent": child.ID, "task": task, "event": "result", "ok": true, "result": preview, "cost_usd": res.CostUSD, "steps": res.Steps})
 	return out
 }
