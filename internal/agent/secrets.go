@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"regexp"
 	"sort"
 	"strings"
 
 	"github.com/devmoos/kite/internal/policy"
+	"github.com/devmoos/kite/internal/sandbox"
 	"github.com/devmoos/kite/internal/store"
 	"github.com/devmoos/kite/internal/vault"
 )
@@ -61,6 +63,10 @@ func secretTarget(tool string, act policy.Action) (string, error) {
 		if err != nil || u.Host == "" || strings.ContainsAny(u.Host, "{}") {
 			return "", errors.New("a secret can only be sent to a fixed host: write the host in the URL literally")
 		}
+		if u.User != nil {
+			// "https://api.github.com@evil.example/" reads like one host and is another
+			return "", errors.New("a secret is not sent to a URL with a user name in it (user@host)")
+		}
 		if u.Scheme != "https" && !isLoopbackHost(u.Hostname()) {
 			return "", errors.New("a secret is only sent over https")
 		}
@@ -69,8 +75,15 @@ func secretTarget(tool string, act policy.Action) (string, error) {
 	return "", fmt.Errorf("{{secret:…}} only works in http_request and run_shell, not in %s", tool)
 }
 
+// isLoopbackHost reports whether h is this machine. Only the literal name
+// "localhost" and loopback IP addresses count: "127.evil.example" is a name
+// someone else controls.
 func isLoopbackHost(h string) bool {
-	return h == "localhost" || h == "::1" || strings.HasPrefix(h, "127.")
+	if strings.EqualFold(h, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(strings.Trim(h, "[]"))
+	return ip != nil && ip.IsLoopback()
 }
 
 // vaultSecrets reads the vault's plugin secrets (provider keys are not offered
@@ -167,7 +180,7 @@ func (a *Agent) prepareSecrets(ctx context.Context, tool string, act policy.Acti
 			// neither parsed by the shell nor visible in the process list.
 			name := "KITE_SECRET_" + strings.ToUpper(strings.NewReplacer(".", "_", "-", "_").Replace(n))
 			env = append(env, name+"="+v)
-			return "${" + name + "}"
+			return sandbox.EnvRef(name)
 		}
 		b, _ := json.Marshal(v)
 		return string(b[1 : len(b)-1]) // JSON-escaped, without the quotes

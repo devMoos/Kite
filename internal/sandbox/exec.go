@@ -58,6 +58,25 @@ func Shell() (string, []string) {
 	return "/bin/sh", []string{"-c"}
 }
 
+// EnvRef is how the shell Kite runs commands in reads the environment
+// variable name: ${NAME} in a POSIX shell, $env:NAME in PowerShell, %NAME%
+// in cmd.exe.
+func EnvRef(name string) string {
+	shell, _ := Shell()
+	return envRefFor(shell, name)
+}
+
+func envRefFor(shell, name string) string {
+	base := strings.ToLower(filepath.Base(strings.ReplaceAll(shell, `\`, "/")))
+	switch strings.TrimSuffix(base, ".exe") {
+	case "pwsh", "powershell":
+		return "$env:" + name
+	case "cmd":
+		return "%" + name + "%"
+	}
+	return "${" + name + "}"
+}
+
 // Run executes command with the workspace as working directory.
 func (e *Executor) Run(ctx context.Context, command string, timeout time.Duration) (*Result, error) {
 	if timeout <= 0 {
