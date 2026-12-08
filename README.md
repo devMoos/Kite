@@ -60,6 +60,8 @@ kite                              # interactive session (slash commands: /diff /
 kite serve                        # HTTP API + dashboard on http://127.0.0.1:7878
 ```
 
+In the dashboard's composer, type `/` for commands: `/fast`, `/smart`, `/local` and the other modes, `/readonly`, `/ask`, `/edit`, `/full`, `/model`, `/project`, `/budget` and `/verify`. The options button opens mode, budget and verification settings.
+
 Other providers: `kite auth set qwen|glm|kimi|openrouter`. Environment variables also work, for example `DEEPSEEK_API_KEY`, `KITE_DEEPSEEK_API_KEY`, `DASHSCOPE_API_KEY`, `ZAI_API_KEY`, `MOONSHOT_API_KEY` and `OPENROUTER_API_KEY`. Local models need no key: start Ollama or vLLM and use `--mode local`.
 
 ## Where your data lives
@@ -146,8 +148,6 @@ c.Stream(ctx, s.ID, 0, func(e client.Event) bool { fmt.Println(e.Type); return e
 ```
 
 ## Documentation
-
-A landing page for GitHub Pages is in [`docs/index.html`](docs/index.html). To publish it, enable Pages from the `docs/` folder.
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): components and the life of a task
 - [docs/SECURITY.md](docs/SECURITY.md): threat model and policy gate

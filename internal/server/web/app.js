@@ -240,7 +240,7 @@ const PERMS = {
   "full": { label: "Full access", desc: "No approvals inside the workspace. Denylist still applies." },
 };
 function loadOpts() {
-  const d = { workspace: "", mode: "auto", permission: "workspace-write", model: "", budget: "" };
+  const d = { workspace: "", mode: "auto", permission: "workspace-write", model: "", budget: "", verify: true };
   try { return { ...d, ...JSON.parse(localStorage.getItem("kite_opts") || "{}") }; } catch { return d; }
 }
 const saveOpts = (o) => localStorage.setItem("kite_opts", JSON.stringify(o));
@@ -264,14 +264,74 @@ async function loadModels() {
   return state.models;
 }
 
-function promptBox({ placeholder, onSubmit, recent = [], compact = false, note }) {
+// slash commands: type "/" in the composer
+const SLASH = [
+  ...Object.entries(MODES).map(([m, d]) => ({ cmd: m, icon: "sliders", label: "Mode " + m, desc: d, kind: "mode", value: m })),
+  { cmd: "readonly", icon: "eye", label: "Read-only", desc: "Never edits or runs changing commands", kind: "perm", value: "read-only" },
+  { cmd: "ask", icon: "shield", label: "Ask first", desc: "Every edit and command waits for you", kind: "perm", value: "ask" },
+  { cmd: "edit", icon: "pencil", label: "Edits workspace", desc: "Risky actions still ask", kind: "perm", value: "workspace-write" },
+  { cmd: "full", icon: "alert", label: "Full access", desc: "No approvals inside the workspace", kind: "perm", value: "full" },
+  { cmd: "model", icon: "cpu", label: "Pick a model", desc: "Or let the router decide", kind: "model" },
+  { cmd: "project", icon: "folder", label: "Choose project", desc: "Recent projects or a path", kind: "project" },
+  { cmd: "budget", icon: "coins", label: "Budget", desc: "Per-task spending cap", kind: "tray" },
+  { cmd: "verify", icon: "shieldCheck", label: "Verification on/off", desc: "Run checks before finishing", kind: "verify" },
+];
+const STARTERS = [
+  ["check", "Fix the failing tests"],
+  ["search", "Explain this project"],
+  ["shieldCheck", "Review recent changes"],
+  ["plus", "Add missing tests"],
+];
+const BUDGETS = [["", "Default"], ["0.10", "$0.10"], ["0.50", "$0.50"], ["1", "$1"], ["5", "$5"]];
+
+// segmented control with a sliding indicator
+function segmented(options, value, onPick) {
+  const ind = h("span", { class: "ind", "aria-hidden": "true" });
+  const el = h("div", { class: "opt-seg", role: "radiogroup" }, ind);
+  const place = () => {
+    const on = el.querySelector("button.on");
+    if (!on || !on.offsetWidth) return;
+    ind.style.width = on.offsetWidth + "px";
+    ind.style.transform = `translateX(${on.offsetLeft - 3}px)`;
+  };
+  for (const [v, label] of options) {
+    el.append(h("button", { type: "button", role: "radio", class: v === value ? "on" : "", "aria-checked": String(v === value), onclick: (e) => {
+      el.querySelectorAll("button").forEach(b => { b.classList.remove("on"); b.setAttribute("aria-checked", "false"); });
+      e.currentTarget.classList.add("on");
+      e.currentTarget.setAttribute("aria-checked", "true");
+      place();
+      onPick(v);
+    } }, label));
+  }
+  new ResizeObserver(place).observe(el);
+  return { el, place, set: (v) => { const b = [...el.querySelectorAll("button")].find(x => x.textContent === (options.find(o => o[0] === v) || [])[1]); if (b) b.click(); } };
+}
+const nudge = (el) => { el.classList.remove("nudge"); void el.offsetWidth; el.classList.add("nudge"); };
+
+function promptBox({ placeholder, onSubmit, recent = [], compact = false, note, starters = false }) {
   const o = loadOpts();
   const ta = h("textarea", { rows: 1, placeholder, "aria-label": "Task" });
   const send = h("button", { class: "send", type: "submit", disabled: true, "aria-label": "Run" }, icon("arrowUp"));
-  const autosize = () => { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 280) + "px"; };
+  const autosize = () => { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 300) + "px"; };
+  const form = h("form", { class: "prompt" + (compact ? " compact" : "") });
 
-  // project picker: slides in above the input
-  const custom = h("input", { placeholder: "/path/to/project   or   C:\\Users\\me\\project", value: o.workspace });
+  if (compact) {
+    form.append(ta, h("div", { class: "prompt-row" }, note ? h("span", { class: "note" }, note) : null, h("span", { class: "spacer" }), send));
+    const sync = () => { autosize(); send.disabled = !ta.value.trim(); };
+    ta.addEventListener("input", sync);
+    ta.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); } });
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const text = ta.value.trim();
+      if (!text) return;
+      send.disabled = true;
+      try { await onSubmit(text, o); ta.value = ""; sync(); } catch (ex) { toast(ex.message, true); send.disabled = false; }
+    });
+    return { el: form, focus: () => ta.focus() };
+  }
+
+  // ---- project bar + picker (slides open under the bar)
+  const custom = h("input", { placeholder: "/path/to/project   or   C:\\Users\\me\\project", value: o.workspace, "aria-label": "Project path" });
   const pickerList = h("div", { class: "picker-list" });
   const picker = h("div", { class: "picker" },
     h("div", { class: "picker-custom" }, custom, h("button", { type: "button", class: "btn small primary", onclick: () => choose(custom.value.trim()) }, "Use")),
@@ -284,101 +344,179 @@ function promptBox({ placeholder, onSubmit, recent = [], compact = false, note }
     pickerList.append(h("button", { type: "button", class: "picker-item" + (ws === o.workspace ? " sel" : ""), onclick: () => choose(ws) },
       icon("folder"), h("span", { class: "p" }, base(ws), h("small", {}, ws))));
   }
+  const wsName = h("b", {}, o.workspace ? base(o.workspace) : "Choose a project");
+  const wsPath = h("span", { class: "path" }, o.workspace || "");
+  const wsChev = h("span", { class: "chev" }, icon("chevron"));
+  const wsBtn = h("button", { type: "button", class: "ctx-project", title: "Project", onclick: () => togglePicker() }, icon("folder"), wsName, wsPath, wsChev);
   const togglePicker = (open) => {
     const isOpen = !pickerFold.classList.contains("closed");
     open = open == null ? !isOpen : open;
     setFold(pickerFold, open);
+    wsBtn.classList.toggle("open", open);
     if (open) setTimeout(() => custom.focus(), 120);
   };
   function choose(ws) {
     if (!ws) return;
     o.workspace = ws;
     saveOpts(o);
-    wsLabel.textContent = base(ws);
-    wsChip.title = ws;
+    wsName.textContent = base(ws);
+    wsPath.textContent = ws;
     pickerList.querySelectorAll(".picker-item").forEach(b => b.classList.toggle("sel", b.querySelector("small").textContent === ws));
     togglePicker(false);
+    nudge(wsBtn);
     ta.focus();
   }
+  // connected apps as a stack of logos
+  const appsBtn = h("a", { class: "ctx-apps", href: "#/plugins", title: "Apps" }, h("span", { class: "faint" }, "…"));
+  loadPlugins().then(p => {
+    const list = (p.installed || []).filter(m => m.enabled);
+    appsBtn.replaceChildren(...(list.length
+      ? [h("span", { class: "stack" }, ...list.slice(0, 4).map(m => h("span", { class: "st" }, logo(m.name, 14)))), h("span", {}, list.length === 1 ? list[0].name : `${list.length} apps`)]
+      : [icon("plus"), h("span", {}, "Connect apps")]));
+  });
+  const ctx = h("div", { class: "prompt-ctx" }, wsBtn, h("span", { class: "spacer" }), appsBtn);
 
-  // option chips
-  const wsLabel = h("span", { class: "ell" }, o.workspace ? base(o.workspace) : "Choose project");
-  const wsChip = h("button", { type: "button", class: "chip", title: o.workspace || "", onclick: () => togglePicker() }, icon("folder"), wsLabel);
-  const modeLabel = h("span", {}, o.mode);
-  const modeChip = h("button", { type: "button", class: "chip", onclick: () => menu(modeChip, Object.entries(MODES).map(([m, d]) => ({
-    label: m, desc: d, on: o.mode === m, pick: () => { o.mode = m; saveOpts(o); modeLabel.textContent = m; },
-  }))) }, icon("sliders"), h("span", { class: "k" }, "Mode"), modeLabel);
-
-  const permLabel = h("span", { class: "ell" }, PERMS[o.permission]?.label || o.permission);
-  const permMenu = (anchor) => menu(anchor, Object.entries(PERMS).map(([p, d]) => ({
-    label: d.label, desc: d.desc, on: o.permission === p, red: p === "full",
-    pick: () => { o.permission = p; saveOpts(o); paintPerm(); },
-  })));
-  const front = h("button", { type: "button", class: "chip face", onclick: (e) => permMenu(e.currentTarget) }, icon("shield"), permLabel);
-  const back = h("button", { type: "button", class: "chip face back", onclick: (e) => permMenu(e.currentTarget) }, icon("alert"), "Full access · no approvals");
-  const flip = h("span", { class: "flip", title: "Permission" }, h("span", { class: "flip-inner" }, front, back));
-  const paintPerm = () => {
-    permLabel.textContent = PERMS[o.permission]?.label || o.permission;
-    flip.classList.toggle("flipped", o.permission === "full");
+  // ---- slash palette
+  const slashList = h("div", { class: "slash-list", role: "listbox" });
+  const slashFold = fold(h("div", { class: "slash" }, h("div", { class: "slash-title" }, "Commands"), slashList), false);
+  slashFold.classList.add("prompt-slash");
+  let slashItems = [], slashSel = 0;
+  const slashQuery = () => { const m = ta.value.slice(0, ta.selectionStart).match(/(?:^|\s)\/([a-z-]*)$/i); return m ? m[1].toLowerCase() : null; };
+  const paintSlash = () => {
+    const q = slashQuery();
+    slashItems = q == null ? [] : [...SLASH.filter(c => c.cmd.startsWith(q)), ...(q ? SLASH.filter(c => !c.cmd.startsWith(q) && c.label.toLowerCase().split(/\s+/).some(w => w.startsWith(q))) : [])];
+    slashSel = Math.max(0, Math.min(slashSel, slashItems.length - 1));
+    if (slashItems.length) {
+      slashList.replaceChildren(...slashItems.map((c, i) => h("button", { type: "button", role: "option", class: "slash-item" + (i === slashSel ? " sel" : ""),
+        onmousedown: (e) => { e.preventDefault(); runSlash(c); }, onmouseenter: () => { slashSel = i; slashList.querySelectorAll(".slash-item").forEach((b, j) => b.classList.toggle("sel", j === i)); } },
+        icon(c.icon), h("span", { class: "c" }, "/" + c.cmd), h("span", { class: "l" }, c.label), h("span", { class: "d" }, c.desc || ""))));
+    }
+    setFold(slashFold, slashItems.length > 0);
   };
-  paintPerm();
+  function runSlash(c) {
+    const pos = ta.selectionStart;
+    const before = ta.value.slice(0, pos).replace(/(^|\s)\/[a-z-]*$/i, "$1");
+    ta.value = before + ta.value.slice(pos);
+    ta.setSelectionRange(before.length, before.length);
+    slashSel = 0;
+    sync();
+    if (c.kind === "mode") modeSeg.set(c.value);
+    else if (c.kind === "perm") setPerm(c.value);
+    else if (c.kind === "model") modelChip.click();
+    else if (c.kind === "project") togglePicker(true);
+    else if (c.kind === "tray") toggleTray(true);
+    else if (c.kind === "verify") setVerify(!o.verify);
+    if (c.kind !== "project" && c.kind !== "model") ta.focus();
+  }
 
+  // ---- options tray (mode, budget, verification)
+  const modeDesc = h("div", { class: "tray-desc" }, MODES[o.mode] || "");
+  const modeSeg = segmented(Object.keys(MODES).map(m => [m, m]), o.mode, (m) => { o.mode = m; saveOpts(o); modeDesc.textContent = MODES[m]; paintOpts(); });
+  const budgetSeg = segmented(BUDGETS, o.budget, (b) => { o.budget = b; saveOpts(o); paintOpts(); });
+  const sw = h("button", { type: "button", class: "switch" + (o.verify ? " on" : ""), role: "switch", "aria-checked": String(o.verify), "aria-label": "Verify", onclick: () => setVerify(!o.verify) });
+  const setVerify = (v) => { o.verify = v; saveOpts(o); sw.classList.toggle("on", v); sw.setAttribute("aria-checked", String(v)); paintOpts(); nudge(optsChip); };
+  const tray = h("div", { class: "tray-in" },
+    h("span", { class: "tray-k" }, "Mode"), modeSeg.el, h("span", {}), modeDesc,
+    h("span", { class: "tray-k" }, "Budget"), budgetSeg.el,
+    h("span", { class: "tray-k" }, "Verify"), h("label", { class: "tray-sw" }, sw, h("span", { class: "muted" }, "Run checks and verify the result before finishing")));
+  const trayFold = fold(tray, false);
+  trayFold.classList.add("tray");
+  const optsLabel = h("span", {});
+  const optsChip = h("button", { type: "button", class: "chip opts-chip", title: "Options", "aria-expanded": "false", onclick: () => toggleTray() }, icon("sliders"), optsLabel, h("span", { class: "chev" }, icon("chevron")));
+  const toggleTray = (open) => {
+    const isOpen = !trayFold.classList.contains("closed");
+    open = open == null ? !isOpen : open;
+    setFold(trayFold, open);
+    optsChip.classList.toggle("open", open);
+    optsChip.setAttribute("aria-expanded", String(open));
+    if (open) requestAnimationFrame(() => { modeSeg.place(); budgetSeg.place(); });
+  };
+  const paintOpts = () => {
+    const bits = [o.mode];
+    if (o.budget) bits.push("$" + o.budget);
+    if (!o.verify) bits.push("no verify");
+    optsLabel.textContent = bits.join(" · ");
+  };
+  paintOpts();
+
+  // ---- permission (flips red for full access)
+  const permLabel = h("span", { class: "ell" }, PERMS[o.permission]?.label || o.permission);
+  const PERM_ICON = { "read-only": "eye", ask: "shield", "workspace-write": "pencil", full: "alert" };
+  const permMenu = (anchor) => menu(anchor, Object.entries(PERMS).map(([p, d]) => ({
+    label: d.label, desc: d.desc, on: o.permission === p, red: p === "full", pick: () => setPerm(p),
+  })));
+  const permIco = h("span", { class: "chip-ico" }, icon(PERM_ICON[o.permission] || "shield"));
+  const front = h("button", { type: "button", class: "chip face", onclick: (e) => permMenu(e.currentTarget) }, permIco, permLabel);
+  const back = h("button", { type: "button", class: "chip face back", onclick: (e) => permMenu(e.currentTarget) }, icon("alert"), "Full access");
+  const flip = h("span", { class: "flip", title: "Permission" }, h("span", { class: "flip-inner" }, front, back));
+  function setPerm(p) {
+    o.permission = p;
+    saveOpts(o);
+    permLabel.textContent = PERMS[p]?.label || p;
+    permIco.replaceChildren(icon(PERM_ICON[p] || "shield"));
+    flip.classList.toggle("flipped", p === "full");
+    if (p !== "full") nudge(front);
+  }
+  flip.classList.toggle("flipped", o.permission === "full");
+
+  // ---- model
   const modelLabel = h("span", { class: "ell" }, o.model || "Router");
   const modelIco = h("span", { class: "chip-ico" }, o.model ? modelLogo(o.model, 14) : icon("route"));
   loadModels().then(() => { if (o.model) modelIco.replaceChildren(modelLogo(o.model, 14)); });
-  const modelChip = h("button", { type: "button", class: "chip", onclick: async () => {
+  const setModel = (name) => {
+    o.model = name;
+    saveOpts(o);
+    modelLabel.textContent = name || "Router";
+    modelIco.replaceChildren(name ? modelLogo(name, 14) : icon("route"));
+    nudge(modelChip);
+  };
+  const modelChip = h("button", { type: "button", class: "chip", title: "Model", onclick: async () => {
     const ms = await loadModels();
     const avail = ms.models.filter(m => m.available);
-    menu(modelChip, [{ label: "Router decides", icon: "route", desc: "By task, budget, provider health and cache", on: !o.model, pick: () => { o.model = ""; saveOpts(o); modelLabel.textContent = "Router"; modelIco.replaceChildren(icon("route")); } }, "-",
-      ...avail.map(m => ({ label: m.name, logo: modelLogo(m.name, 16), desc: `${m.provider} · $${m.price.input} / $${m.price.output} per 1M`, on: o.model === m.name,
-        pick: () => { o.model = m.name; saveOpts(o); modelLabel.textContent = m.name; modelIco.replaceChildren(modelLogo(m.name, 14)); } })),
+    menu(modelChip, [{ label: "Router decides", icon: "route", desc: "By task, budget, provider health and cache", on: !o.model, pick: () => setModel("") }, "-",
+      ...avail.map(m => ({ label: m.name, logo: modelLogo(m.name, 16), desc: `${m.provider} · $${m.price.input} / $${m.price.output} per 1M`, on: o.model === m.name, pick: () => setModel(m.name) })),
       ...(avail.length ? [] : [{ label: "No models ready", icon: "key", desc: "Add a key: kite auth set deepseek", pick: () => {} }])]);
   } }, modelIco, modelLabel);
-  const budgetLabel = h("span", {}, o.budget ? "$" + o.budget : "Default");
-  const budgetChip = h("button", { type: "button", class: "chip", onclick: () => menu(budgetChip, ["", "0.10", "0.50", "1", "5"].map(b => ({
-    label: b ? "$" + b + " per task" : "Config default", on: o.budget === b, pick: () => { o.budget = b; saveOpts(o); budgetLabel.textContent = b ? "$" + b : "Default"; },
-  }))) }, icon("coins"), h("span", { class: "k" }, "Budget"), budgetLabel);
 
-  // connected apps: fold away once you start typing
-  const appsInner = h("div", { class: "apps-inner" }, h("span", { class: "muted", style: "font-size:12px" }, "Loading apps…"));
-  const apps = fold(appsInner, true);
-  apps.classList.add("apps");
-  if (!compact) {
-    loadPlugins().then(p => {
-      const list = p.installed || [];
-      appsInner.replaceChildren(h("span", { class: "muted", style: "font-size:12px;margin-right:2px" }, "Apps"),
-        ...(list.length ? list.map(m => h("span", { class: "app-chip" + (m.enabled ? "" : " off") }, logo(m.name, 16), m.name))
-          : [h("span", { class: "faint", style: "font-size:12px" }, "None connected. Add one with "), h("code", {}, "kite plugin add github")]),
-        h("span", { style: "flex:1" }), h("a", { href: "#/plugins", class: "muted", style: "font-size:12px" }, "Manage"));
-    });
-  }
+  const hint = h("span", { class: "hint" }, h("kbd", {}, "/"), "commands", h("kbd", {}, "↵"), "run");
+  const row = h("div", { class: "prompt-row" }, modelChip, flip, optsChip, h("span", { class: "spacer" }), hint, send);
+  form.append(ctx, pickerFold, slashFold, ta, trayFold, row);
 
-  const form = h("form", { class: "prompt" });
-  const row = h("div", { class: "prompt-row" });
-  if (compact) {
-    if (note) row.append(h("span", { class: "muted", style: "font-size:12px;padding-left:6px" }, note));
-  } else {
-    row.append(wsChip, modeChip, flip, modelChip, budgetChip);
+  // ---- starter prompts under the composer
+  let startersFold = null;
+  if (starters) {
+    startersFold = fold(h("div", { class: "starters" }, ...STARTERS.map(([ic, text], i) => h("button", { type: "button", class: "starter", style: `--i:${i}`, onclick: () => {
+      ta.value = text; sync(); ta.focus(); ta.setSelectionRange(text.length, text.length);
+    } }, icon(ic), text))), true);
+    startersFold.classList.add("starters-fold");
   }
-  row.append(h("span", { class: "spacer" }), send);
-  if (!compact) form.append(pickerFold);
-  form.append(ta, row);
-  if (!compact) form.append(apps);
 
   const sync = () => {
     autosize();
     send.disabled = !ta.value.trim();
-    if (!compact) setFold(apps, !ta.value.trim());
+    if (startersFold) setFold(startersFold, !ta.value.trim());
+    paintSlash();
   };
   ta.addEventListener("input", sync);
+  ta.addEventListener("click", paintSlash);
+  ta.addEventListener("blur", () => setTimeout(() => setFold(slashFold, false), 120));
   ta.addEventListener("keydown", (e) => {
+    const slashOpen = !slashFold.classList.contains("closed") && slashItems.length;
+    if (slashOpen && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+      e.preventDefault();
+      slashSel = (slashSel + (e.key === "ArrowDown" ? 1 : -1) + slashItems.length) % slashItems.length;
+      slashList.querySelectorAll(".slash-item").forEach((b, j) => { b.classList.toggle("sel", j === slashSel); if (j === slashSel) b.scrollIntoView({ block: "nearest" }); });
+      return;
+    }
+    if (slashOpen && (e.key === "Enter" || e.key === "Tab") && !e.isComposing) { e.preventDefault(); runSlash(slashItems[slashSel]); return; }
+    if (e.key === "Escape") { setFold(slashFold, false); toggleTray(false); togglePicker(false); return; }
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); }
   });
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     const text = ta.value.trim();
     if (!text) return;
-    if (!compact && !o.workspace) { togglePicker(true); toast("Choose a project first"); return; }
+    if (!o.workspace) { togglePicker(true); nudge(wsBtn); toast("Choose a project first"); return; }
     send.disabled = true;
     try {
       await onSubmit(text, o);
@@ -389,8 +527,9 @@ function promptBox({ placeholder, onSubmit, recent = [], compact = false, note }
       send.disabled = false;
     }
   });
-  if (!compact && !o.workspace && recent.length === 0) setTimeout(() => togglePicker(true), 350);
-  return { el: form, focus: () => ta.focus() };
+  if (!o.workspace && recent.length === 0) setTimeout(() => togglePicker(true), 350);
+  const wrap = h("div", { class: "composer" }, form, startersFold);
+  return { el: wrap, focus: () => ta.focus() };
 }
 
 // ---------- shared widgets ----------
@@ -471,9 +610,10 @@ async function renderHome() {
   const pb = promptBox({
     placeholder: "Describe a task. Kite plans it, edits, runs the checks and verifies the result…",
     recent,
+    starters: true,
     onSubmit: async (text, o) => {
       const s = await api("/sessions", { method: "POST", body: JSON.stringify({
-        workspace: o.workspace, task: text, mode: o.mode, permission: o.permission, model: o.model, budget_usd: Number(o.budget || 0),
+        workspace: o.workspace, task: text, mode: o.mode, permission: o.permission, model: o.model, budget_usd: Number(o.budget || 0), no_verify: !o.verify,
       }) });
       rememberWorkspace(o.workspace);
       location.hash = "#/session/" + s.id;
@@ -483,7 +623,6 @@ async function renderHome() {
   view().replaceChildren(
     h("div", { class: "hero stagger" },
       h("h1", {}, "What should Kite do?"),
-      h("p", { class: "lead" }, "Runs on your machine. Keys and history stay local."),
       pb.el),
     h("div", { class: "section-head rise", style: "--i:3" }, h("h2", {}, "Recent tasks"), h("span", { class: "muted" }, sessions.length ? String(sessions.length) : "")),
     sessions.length ? cards : h("div", { class: "card empty rise", style: "--i:4" }, "No tasks yet. Describe one above."));
@@ -580,9 +719,72 @@ async function renderSession(id) {
   const setStatus = (x) => { st = x; statusSlot.replaceChildren(tag(x, x, x === "running")); stopBtn.hidden = x !== "running"; };
 
   const feed = h("div", { class: "feed" });
-  const approvals = h("div", {});
+  const approvals = h("div", { class: "astack" });
+  const restack = () => {
+    const cards = [...approvals.querySelectorAll(".approval:not(.leaving)")];
+    cards.forEach((c, i) => {
+      c.style.setProperty("--d", Math.min(i, 3));
+      c.style.opacity = i > 2 ? "0" : "";
+      c.inert = i > 0;
+      c.querySelector(".a-count").textContent = cards.length > 1 ? `${i + 1} of ${cards.length}` : "";
+    });
+    approvals.style.setProperty("--n", Math.max(0, Math.min(cards.length - 1, 2)));
+    approvals.classList.toggle("has", cards.length > 0);
+  };
+  const dropApproval = (id) => approvals.querySelectorAll(`[data-id="${CSS.escape(id)}"]`).forEach(n => {
+    if (n.classList.contains("leaving")) return;
+    n.classList.add("leaving");
+    restack();
+    setTimeout(() => n.remove(), reduced ? 0 : 420);
+  });
   let live = null;
   const calls = new Map();
+
+  // run pipeline: each stage lights up as the state machine reaches it
+  const STAGES = [["compile", "Compile", "target"], ["plan", "Plan", "list"], ["execute", "Execute", "terminal"], ["verify", "Verify", "shieldCheck"], ["done", "Done", "check"]];
+  const pipe = h("div", { class: "pipe rise", style: "--i:1" });
+  const stages = {};
+  STAGES.forEach(([k, label, ic], i) => {
+    const line = i ? h("span", { class: "pipe-line" }, h("i")) : null;
+    if (line) pipe.append(line);
+    const sub = h("small", {}, "");
+    const el = h("button", { type: "button", class: "pipe-node", title: "Jump to " + label.toLowerCase(), onclick: () => jumpTo(k) },
+      h("span", { class: "pipe-dot" }, icon(ic)), h("span", { class: "pipe-t" }, label, sub));
+    stages[k] = { el, sub, line };
+    pipe.append(el);
+  });
+  let stageAt = -1, actions = 0, repairs = 0;
+  const lightStage = (k, how) => {
+    const idx = STAGES.findIndex(x => x[0] === k);
+    if (idx < 0) return;
+    STAGES.forEach(([key], i) => {
+      const st = stages[key];
+      st.el.classList.toggle("done", i < idx || (how === "done" && i <= idx));
+      st.el.classList.toggle("active", i === idx && !how);
+      st.el.classList.toggle("bad", i === idx && how === "bad");
+      if (st.line) st.line.classList.toggle("on", i <= idx);
+    });
+    stageAt = idx;
+  };
+  const jumpTo = (k) => {
+    const el = feed.querySelector(`[data-stage="${k}"]`) || (k === "done" ? feed.lastElementChild : null);
+    if (!el) return;
+    el.scrollIntoView({ block: "center", behavior: reduced ? "auto" : "smooth" });
+    el.classList.remove("flash");
+    void el.offsetWidth;
+    el.classList.add("flash");
+  };
+  // changed files are numbered like citations; hovering one end lights the other
+  const HUES = ["#2f6bff", "#17a34a", "#d88a00", "#8e4ec6", "#0091a8", "#e5484d", "#c2410c"];
+  const cites = new Map();
+  const citeOf = (path) => { if (!cites.has(path)) cites.set(path, cites.size + 1); const n = cites.get(path); return { n, hue: HUES[(n - 1) % HUES.length] }; };
+  const citeTag = (path) => h("span", { class: "cite", style: `--hue:${citeOf(path).hue}` }, String(citeOf(path).n));
+  const linkPath = (el, path) => {
+    el.dataset.path = path;
+    el.style.setProperty("--hue", citeOf(path).hue);
+    el.addEventListener("pointerenter", () => view().querySelectorAll(`[data-path="${CSS.escape(path)}"]`).forEach(x => x.classList.add("lit")));
+    el.addEventListener("pointerleave", () => view().querySelectorAll(".lit").forEach(x => x.classList.remove("lit")));
+  };
 
   const plan = checklist();
   const planBar = h("i");
@@ -598,8 +800,42 @@ async function renderSession(id) {
     planBar.style.width = n ? (d / n * 100) + "%" : "0";
   };
 
-  const agentsList = h("div", { class: "agents" });
-  const agentsCard = h("div", { class: "card", hidden: true }, h("div", { class: "card-head" }, icon("users"), h("h3", {}, "Agents"), h("span", { class: "muted tab", style: "font-size:12px" })), agentsList);
+  const agentsList = h("div", { class: "agents tree-kids" });
+  const railBase = document.createElementNS(SVGNS, "path");
+  railBase.setAttribute("class", "rail-base");
+  const railHot = document.createElementNS(SVGNS, "path");
+  railHot.setAttribute("class", "rail-hot");
+  const railSvg = document.createElementNS(SVGNS, "svg");
+  railSvg.setAttribute("class", "rail");
+  railSvg.setAttribute("aria-hidden", "true");
+  railSvg.append(railBase, railHot);
+  const leadDot = h("span", { class: "lead-dot" }, icon("bot"));
+  const tree = h("div", { class: "atree" }, railSvg,
+    h("div", { class: "lead-row" }, leadDot, h("span", { class: "t" }, h("b", {}, "Lead agent"), h("span", {}, "Splits the work and merges the results"))),
+    agentsList);
+  const agentsCard = h("div", { class: "card", hidden: true }, h("div", { class: "card-head" }, icon("users"), h("h3", {}, "Agents"), h("span", { class: "muted tab", style: "font-size:12px" })), tree);
+  // the connector bends toward the agent under the pointer, else the one still working
+  let hotAgent = null, railY = null, railRAF = 0;
+  const drawRail = () => {
+    railRAF = 0;
+    const kids = [...agentsList.children];
+    if (!kids.length || agentsCard.hidden) return;
+    const t = tree.getBoundingClientRect(), l = leadDot.getBoundingClientRect();
+    const x0 = l.left + l.width / 2 - t.left, y0 = l.bottom - t.top + 3;
+    const xk = kids[0].getBoundingClientRect().left - t.left - 3;
+    const mid = (el) => { const r = el.querySelector(".agent-row").getBoundingClientRect(); return r.top + r.height / 2 - t.top; };
+    const bend = (y) => `M${x0} ${y0} V${Math.max(y0, y - 9)} Q${x0} ${y} ${x0 + 9} ${y} H${xk}`;
+    railBase.setAttribute("d", bend(mid(kids[kids.length - 1])));
+    const target = mid(hotAgent && hotAgent.isConnected ? hotAgent : kids.find(k => !k.classList.contains("finished")) || kids[kids.length - 1]);
+    railY = railY == null || reduced ? target : railY + (target - railY) * 0.2;
+    if (Math.abs(target - railY) < 0.5) railY = target;
+    railHot.setAttribute("d", bend(railY));
+    if (railY !== target) railRAF = requestAnimationFrame(drawRail);
+  };
+  const kickRail = () => { if (!railRAF) railRAF = requestAnimationFrame(drawRail); };
+  new ResizeObserver(kickRail).observe(tree);
+  agentsList.addEventListener("pointerover", (e) => { const a = e.target.closest(".agent"); if (a && a !== hotAgent) { hotAgent = a; kickRail(); } });
+  agentsList.addEventListener("pointerleave", () => { hotAgent = null; kickRail(); });
   const agents = new Map();
   const agentCount = () => {
     const all = [...agents.values()], busy = all.filter(a => !a.done).length;
@@ -636,6 +872,7 @@ async function renderSession(id) {
             : h("span", { class: "chip" }, icon("shield"), PERMS[s.permission]?.label || s.permission),
           h("button", { class: "chip", title: "Copy session ID", onclick: () => navigator.clipboard.writeText(s.id).then(() => toast("Copied")) }, icon("copy"), s.id.slice(0, 12)))),
       h("div", { style: "display:flex;gap:8px;align-items:center" }, statusSlot, stopBtn)),
+    pipe,
     h("div", { class: "split" },
       h("div", { class: "rise", style: "--i:1" }, approvals, h("div", { class: "card" }, feed), h("div", { class: "follow" }, follow.el)),
       h("div", { class: "side stagger" },
@@ -657,9 +894,13 @@ async function renderSession(id) {
   const refreshChanges = debounce(async () => {
     const d = await api(`/sessions/${s.id}/diff`).catch(() => ({ files: [] }));
     if (!d.files || !d.files.length) return;
-    files.replaceChildren(...d.files.map(f => h("details", { class: "file" },
-      h("summary", {}, icon("pencil"), h("span", { class: "p" }, f.path), h("span", { class: "add-n" }, "+" + f.added), h("span", { class: "del-n" }, "−" + f.removed)),
-      renderDiff(f.diff))));
+    files.replaceChildren(...d.files.map(f => {
+      const el = h("details", { class: "file" },
+        h("summary", {}, citeTag(f.path), h("span", { class: "p" }, f.path), h("span", { class: "add-n" }, "+" + f.added), h("span", { class: "del-n" }, "−" + f.removed)),
+        renderDiff(f.diff));
+      linkPath(el, f.path);
+      return el;
+    }));
   }, 300);
 
   const showApproval = (data) => {
@@ -667,12 +908,12 @@ async function renderSession(id) {
     const p = data.prediction;
     const high = p && p.risk === "high";
     const box = h("div", { class: "approval" + (high ? " high" : "") },
-      h("div", { class: "a-title" }, icon("alert"), "Approval needed"),
+      h("div", { class: "a-title" }, icon("alert"), "Approval needed", h("span", { class: "spacer" }), h("span", { class: "a-count" })),
       h("div", {}, h("code", {}, (data.action && data.action.summary) || "")),
       h("div", { class: "muted", style: "margin-top:6px;font-size:12.5px" }, data.reason),
       p ? h("div", { class: "muted", style: "margin-top:4px;font-size:12.5px" }, "Predicted: ", p.predicted_outcome || p.outcome || "", " ", tag("risk " + p.risk, high ? "bad" : p.risk === "medium" ? "warn" : "ok")) : null);
     const answer = async (d) => {
-      try { await api(`/sessions/${s.id}/approvals/${data.id}`, { method: "POST", body: JSON.stringify({ decision: d }) }); box.remove(); }
+      try { await api(`/sessions/${s.id}/approvals/${data.id}`, { method: "POST", body: JSON.stringify({ decision: d }) }); dropApproval(data.id); }
       catch (ex) { toast(ex.message, true); }
     };
     box.append(h("div", { class: "a-actions" },
@@ -681,6 +922,7 @@ async function renderSession(id) {
       h("button", { class: "btn small danger", onclick: () => answer("deny") }, "Deny")));
     box.dataset.id = data.id;
     approvals.append(box);
+    restack();
   };
 
   const row = (ico, cls, ...body) => {
@@ -708,6 +950,8 @@ async function renderSession(id) {
         if (data.content && data.content.trim()) bubble(data.content, false);
         break;
       case "tool_call": {
+        actions++;
+        stages.execute.sub.textContent = `${actions} action${actions > 1 ? "s" : ""}`;
         const el = row(KIND_ICON[data.kind] || "spark", "", h("b", {}, data.tool), " ", h("code", {}, data.summary || ""));
         if (data.id) calls.set(data.id, el);
         break;
@@ -725,16 +969,31 @@ async function renderSession(id) {
         break;
       case "approval_request": showApproval(data); break;
       case "approval":
-        approvals.querySelectorAll(`[data-id="${CSS.escape(data.id)}"]`).forEach(n => n.remove());
+        dropApproval(data.id);
         row("shield", data.decision === "deny" ? "bad" : "ok", "You chose ", tag(data.decision), data.reason ? h("div", { class: "sub" }, data.reason) : null);
         break;
-      case "state": row("route", "quiet", `${data.from} → ${data.to}`, data.reason ? h("span", { class: "faint" }, " · " + data.reason) : null); break;
+      case "state": {
+        const el = row("route", "quiet", `${data.from || "start"} → ${data.to}`, data.reason ? h("span", { class: "faint" }, " · " + data.reason) : null);
+        if (!feed.querySelector(`[data-stage="${data.to}"]`)) el.dataset.stage = data.to;
+        if (data.to === "repair") {
+          repairs++;
+          stages.verify.el.classList.add("warn");
+          stages.verify.sub.textContent = `${repairs} repair${repairs > 1 ? "s" : ""}`;
+          lightStage("execute");
+        } else if (data.to === "done") lightStage("done", "done");
+        else if (data.to === "failed" || data.to === "cancelled") {
+          lightStage(STAGES[Math.max(stageAt, 0)][0], "bad");
+          stages.done.sub.textContent = data.to;
+        } else lightStage(data.to);
+        break;
+      }
       case "route": row(modelLogo(data.model, 13), "quiet", `${data.model} `, h("span", { class: "faint" }, `(${data.tier}) · ${data.reason}`)); break;
       case "fallback": row(modelLogo(data.model, 13), "warn quiet", `fallback to ${data.model}`, h("div", { class: "sub" }, data.reason)); break;
       case "usage": refreshCost(); break;
       case "spec":
         specPre.textContent = data.formal || JSON.stringify(data.spec, null, 2);
         specCard.hidden = false;
+        stages.compile.sub.textContent = data.class || "";
         row("target", "blue", "Intent compiled: ", data.spec && data.spec.goal, h("div", { class: "sub" }, `${data.class} · ${(data.spec.postconditions || []).length} postconditions · ${(data.spec.risky_actions || []).length} risky actions`));
         if (!planSteps.length && data.spec.postconditions && data.spec.postconditions.length) {
           planFromSpec = true;
@@ -748,6 +1007,7 @@ async function renderSession(id) {
         planFromSpec = false;
         planLabel.textContent = "Plan";
         planSteps = data.steps || [];
+        stages.plan.sub.textContent = planSteps.length ? `${planSteps.length} steps` : "";
         paintPlan();
         break;
       case "foresight": {
@@ -756,11 +1016,17 @@ async function renderSession(id) {
         break;
       }
       case "verify":
+        stages.verify.sub.textContent = data.ok ? "passed" : "failed";
         row(data.ok ? "check" : "x", data.ok ? "ok" : "bad", tag(data.ok ? "verified" : "verification failed", data.ok ? "ok" : "bad"), " ", data.summary || "",
           h("details", { open: !data.ok }, h("summary", { class: "sub" }, "report"), h("pre", {}, data.report || "")));
         if (planFromSpec) { planSteps = planSteps.map(x => ({ ...x, status: data.ok ? "done" : "pending" })); paintPlan(); }
         break;
-      case "file_changed": row("pencil", "", h("code", {}, data.path), " ", h("span", { class: "add-n" }, "+" + data.added), " ", h("span", { class: "del-n" }, "−" + data.removed)); refreshChanges(); break;
+      case "file_changed": {
+        const el = row("pencil", "", citeTag(data.path), h("code", {}, data.path), " ", h("span", { class: "add-n" }, "+" + data.added), " ", h("span", { class: "del-n" }, "−" + data.removed));
+        linkPath(el, data.path);
+        refreshChanges();
+        break;
+      }
       case "changes": refreshChanges(); break;
       case "subagent": {
         agentsCard.hidden = false;
@@ -775,6 +1041,7 @@ async function renderSession(id) {
           a = { el, ind, sub, resPre, body, done: false };
           agents.set(data.subagent, a);
           agentsList.append(el);
+          kickRail();
         }
         if (data.event === "tool_call" && data.data) { a.sub.textContent = `${data.data.tool} ${data.data.summary || ""}`; }
         if (data.event === "result") {
@@ -786,6 +1053,8 @@ async function renderSession(id) {
           a.sub.className = "";
           a.sub.textContent = ok ? `Done · ${data.steps || 0} steps · ${usd(data.cost_usd)} · tap to read` : "Failed · tap to read";
           a.resPre.textContent = data.result || "";
+          a.el.classList.add("finished");
+          kickRail();
         }
         agentCount();
         break;
@@ -800,6 +1069,8 @@ async function renderSession(id) {
           h("span", { class: "muted" }, `${data.steps} steps · ${data.repairs || 0} repairs · ${data.files_changed || 0} files · ${usd(data.cost_usd)}`),
           data.error ? h("div", { class: "sub", style: "color:var(--red)" }, data.error) : null);
         setStatus(data.state === "done" ? "done" : data.state === "cancelled" ? "cancelled" : "failed");
+        if (ok) lightStage("done", "done");
+        else if (!stages.done.sub.textContent) { lightStage(STAGES[Math.max(stageAt, 0)][0], "bad"); stages.done.sub.textContent = data.state; }
         if (ok && planSteps.length) paintPlan(true); // marking done ticks every step
         refreshChanges();
         refreshCost();
@@ -966,13 +1237,10 @@ async function renderCost() {
     : h("p", { class: "empty" }, "No usage yet.");
 
   view().replaceChildren(
-    h("div", { class: "page-hero rise" },
-      h("span", { class: "eyebrow" }, "Cost control"),
-      h("h1", {}, "Every token, accounted for."),
-      h("p", { class: "muted" }, "Spend per model, per task and per day, priced from your local config. Cached input is billed at the provider's cache rate, so a high hit rate is money saved.")),
+    pageHead("Cost", "Last 30 days, priced from config.yaml. Cached input is billed at the cache rate."),
     h("div", { class: "grid3 stagger" }, modelCard, taskCard, budgetCard),
     h("div", { class: "band rise", style: "--i:4" },
-      h("div", { class: "band-head" }, h("h2", {}, "Last 30 days"), h("p", {}, "Cheap models first, escalation only when a task needs it, and the router stays on the model that holds the cache.")),
+      h("div", { class: "band-head" }, h("h2", {}, "Last 30 days")),
       h("div", { class: "stats" },
         stat(t.cost_usd || 0, usd, "spent", true),
         stat(t.calls || 0, num, "model calls", true),
@@ -985,8 +1253,10 @@ async function renderCost() {
 }
 
 // ---------- simple list pages ----------
-function pageHero(eyebrow, title, lead) {
-  return h("div", { class: "page-hero rise" }, h("span", { class: "eyebrow" }, eyebrow), h("h1", {}, title), lead ? h("p", { class: "muted" }, ...[].concat(lead)) : null);
+function pageHead(title, lead, ...actions) {
+  return h("div", { class: "page-head rise" },
+    h("div", { style: "flex:1;min-width:0" }, h("h1", {}, title), lead ? h("p", { class: "muted" }, ...[].concat(lead)) : null),
+    ...actions);
 }
 function tableOf(headers, rows, numCols = []) {
   return h("div", { class: "table-wrap" }, h("table", {},
@@ -1012,7 +1282,9 @@ async function renderAudit() {
   const askedFirst = (r) => r.decision === "ask" || r.decided_by === "user" || r.decided_by === "api";
   const kind = (r) => r.decision === "deny" && !askedFirst(r) ? "deny" : askedFirst(r) ? "ask" : r.decision;
   const count = (d) => recs.filter(r => kind(r) === d).length;
-  const byUser = recs.filter(r => r.decided_by === "user" || r.decided_by === "api").length;
+  const who = {};
+  for (const r of recs) who[r.decided_by || "policy"] = (who[r.decided_by || "policy"] || 0) + 1;
+  const byWho = Object.entries(who).sort((a, b) => b[1] - a[1]);
   const stat = (v, k, cls) => { const el = h("div", { class: "v" + (cls ? " " + cls : "") }, "0"); ticker(el, v, num); return h("div", { class: "stat dark" }, el, h("div", { class: "k" }, k)); };
   const tools = {};
   for (const r of recs) tools[r.tool] = (tools[r.tool] || 0) + 1;
@@ -1031,7 +1303,7 @@ async function renderAudit() {
   paint("all");
 
   view().replaceChildren(
-    pageHero("Policy gate", "Every action, checked before it runs.", "Kite turns each tool call into a structured action and decides it on the host, outside the model: workspace jail, protected paths, command and network rules. This is the full record."),
+    pageHead("Permissions", "Every decision the policy gate made, newest first."),
     h("div", { class: "band rise", style: "--i:1" },
       h("div", { class: "stats" },
         stat(recs.length, "decisions"),
@@ -1044,13 +1316,11 @@ async function renderAudit() {
             h("div", { class: "barlist-top" }, h("span", {}, tool), h("span", { class: "tab" }, String(n))),
             h("div", { class: "barlist-track" }, h("i", { style: `width:${(n / topTools[0][1] * 100).toFixed(1)}%;animation-delay:${i * 60}ms` })))))
             : h("p", { class: "band-sub" }, "No decisions yet.")),
-        h("div", {}, h("div", { class: "band-sub" }, "Guarantees"),
-          h("ul", { class: "ticks" },
-            h("li", {}, "The model cannot change its own permissions"),
-            h("li", {}, "Deny rules apply in every mode, including full"),
-            h("li", {}, "World-model predictions can only tighten a decision"),
-            h("li", {}, "Secrets are redacted before the model, the UI or the disk sees them"),
-            h("li", {}, `${byUser} decisions were made by a person`))))),
+        h("div", {}, h("div", { class: "band-sub" }, "Decided by"),
+          byWho.length ? h("div", { class: "barlist dark" }, ...byWho.map(([who, n], i) => h("div", { class: "barlist-row", style: `--i:${i}` },
+            h("div", { class: "barlist-top" }, h("span", {}, who || "policy"), h("span", { class: "tab" }, String(n))),
+            h("div", { class: "barlist-track" }, h("i", { style: `width:${(n / byWho[0][1] * 100).toFixed(1)}%;animation-delay:${i * 60}ms` })))))
+            : h("p", { class: "band-sub" }, "No decisions yet.")))),
     h("div", { class: "card rise", style: "--i:2;margin-top:14px" },
       h("div", { class: "card-head" }, h("h3", {}, "Decisions"),
         filterBar([["all", "All"], ["ask", "Asked"], ["deny", "Denied"], ["allow", "Allowed"]], "all", paint)),
@@ -1076,7 +1346,7 @@ async function renderModels() {
         h("span", { class: "tab muted" }, x ? `$${x.price.input} / $${x.price.output}` : ""));
     }))));
   view().replaceChildren(
-    pageHero("Router", "One runtime, any model.", [`${ready} of ${m.models.length} models ready. Default mode: `, h("b", {}, m.default_mode), ". Each tier is a fallback chain, tried top to bottom; slow or failing providers move to the back."]),
+    pageHead("Models", [`${ready} of ${m.models.length} ready · default mode `, h("b", {}, m.default_mode), " · each tier is a fallback chain, tried top to bottom"]),
     h("div", { class: "grid3 stagger" }, ...tierCards),
     h("div", { class: "card rise", style: "--i:6;margin-top:14px" }, h("div", { class: "card-head" }, h("h3", {}, "All models"), h("span", { class: "faint" }, "USD per 1M tokens, from config.yaml — keep prices current")),
       tableOf(["Alias", "Provider", "Model", "Context", "Input", "Cached", "Output", "Tiers", ""],
@@ -1091,7 +1361,7 @@ async function renderPlugins() {
   const p = await api("/plugins");
   state.plugins = p;
   view().replaceChildren(
-    pageHero("Model Context Protocol", "Connect the tools your agents need.", ["Plugins run as separate processes with the permissions their manifest declares, behind the same policy gate. Install with ", h("code", {}, "kite plugin add <name>"), "."]),
+    pageHead("Apps", ["MCP plugins, each in its own process behind the policy gate. Install with ", h("code", {}, "kite plugin add <name>")]),
     h("div", { class: "card rise", style: "--i:1" },
       h("div", { class: "card-head" }, h("h3", {}, "Connected"), h("span", { class: "faint" }, String(p.installed.length))),
       p.installed.length ? h("div", { class: "agents" }, ...p.installed.map((m, i) => h("div", { class: "agent", style: `--i:${i}` },
@@ -1138,7 +1408,7 @@ async function renderKeys() {
     })));
   paintList(ks);
   view().replaceChildren(
-    pageHero("Access", "API keys", ["Keys for the HTTP API, the SDK and this dashboard. Only SHA-256 hashes are stored. From a terminal: ", h("code", {}, "kite keys create <name>"), "."]),
+    pageHead("API keys", ["For the HTTP API, the SDK and this dashboard. Only hashes are stored. Terminal: ", h("code", {}, "kite keys create <name>")]),
     h("div", { class: "card rise", style: "--i:1" }, create, reveal),
     h("div", { class: "card rise", style: "--i:2" }, list));
 }
