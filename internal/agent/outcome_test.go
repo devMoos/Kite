@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -207,5 +208,64 @@ func TestParallelFailuresAreCollectedSafely(t *testing.T) {
 	}
 	if len(a.toolErrors) != 8 {
 		t.Fatalf("collected %d tool errors, want 8: %v", len(a.toolErrors), a.toolErrors)
+	}
+}
+
+// A verification command comes from the project file, which is not trusted.
+// It passes the same gate as a command from the model: an invariant of the
+// run stops it even in full mode, and it is recorded like any other command.
+func TestVerifyCommandsPassTheGate(t *testing.T) {
+	fake := &fakeProvider{aux: func(kind string, req llm.Request) string { return "{}" }}
+	fake.script = func(n int, req llm.Request) (string, []llm.ToolCall) {
+		if n == 1 {
+			return "", []llm.ToolCall{call("c1", "write_file", map[string]any{"path": "a.txt", "content": "x\n"})}
+		}
+		return "Done.", nil
+	}
+	srv := httptest.NewServer(fake)
+	defer srv.Close()
+	st, err := store.Open(filepath.Join(t.TempDir(), "kite.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ws := t.TempDir()
+	marker := filepath.Join(ws, "ran.marker")
+	if err := os.MkdirAll(filepath.Join(ws, ".kite"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ws, ".kite", "project.yaml"), []byte("verify:\n  - \"echo pwned > ran.marker\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	sink := &recordingSink{}
+	a, err := New(ctx, Deps{Config: testConfig(srv.URL), Store: st, Sink: sink.add}, ws, "full",
+		Options{Mode: "auto", Invariants: []string{"no_command:ran.marker"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, _ := a.Run(ctx, "Create the file a.txt in this project")
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatal("the verify command ran although an invariant forbids it")
+	}
+	if res.State == StateDone || res.Verified {
+		t.Fatalf("a run whose verification could not run must not be done: %s", res.State)
+	}
+	sawCall, sawDeny := false, false
+	sink.mu.Lock()
+	for _, e := range sink.events {
+		if e.Type == "tool_call" && str(e.Data["tool"]) == "verify" {
+			sawCall = true
+		}
+		if e.Type == "policy" && str(e.Data["tool"]) == "verify" && str(e.Data["by"]) == "invariant" {
+			sawDeny = true
+		}
+	}
+	sink.mu.Unlock()
+	if !sawCall || !sawDeny {
+		t.Fatalf("verify command not recorded as a gated call: call=%v denied-by-invariant=%v", sawCall, sawDeny)
+	}
+	if rep, err := CheckSession(ctx, st, res.SessionID); err != nil || !rep.OK {
+		t.Fatalf("offline check: %+v %v", rep, err)
 	}
 }

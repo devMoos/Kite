@@ -245,29 +245,23 @@ func (a *Agent) afterWriteHooks(ctx context.Context, callID string, act policy.A
 		for _, cmd := range cmds {
 			n++
 			id := fmt.Sprintf("%s-hook%d", callID, n)
-			hookAct := policy.Action{Tool: "hook", Kind: policy.KindExec, Command: cmd, Summary: "$ " + cmd + "  (after_write hook)"}
-			verdict, _, auditID := a.gate(ctx, id, "hook", hookAct, a.actionFacts(hookAct))
-			if verdict.Decision != policy.Allow {
-				_ = a.deps.Store.SetAuditOutcome(context.Background(), auditID, "not executed")
-				a.emit("hook", map[string]any{"when": "after_write", "command": cmd, "ok": false, "skipped": true, "reason": verdict.Reason})
-				fmt.Fprintf(&notes, "\n[after_write hook not run: %s — %s]", cmd, verdict.Reason)
+			timeout := 60 * time.Second
+			if a.env.Exec.Timeout > 0 && a.env.Exec.Timeout < timeout {
+				timeout = a.env.Exec.Timeout
+			}
+			// same path as a command from the model: call, gate, result
+			ran, exit, out := a.gatedCommand(ctx, id, "hook", cmd, "$ "+cmd+"  (after_write hook)", timeout)
+			if !ran {
+				out = strings.TrimPrefix(out, "not run: ")
+				a.emit("hook", map[string]any{"when": "after_write", "command": cmd, "ok": false, "skipped": true, "reason": out})
+				fmt.Fprintf(&notes, "\n[after_write hook not run: %s — %s]", cmd, out)
 				continue
 			}
-			res, err := a.env.Exec.Run(ctx, cmd, 60*time.Second)
-			okRun := err == nil && res.ExitCode == 0
-			out := ""
-			exit := -1
-			if res != nil {
-				out, exit = a.redact.Redact(strings.TrimSpace(res.Output)), res.ExitCode
-			} else if err != nil {
-				out = err.Error()
-			}
-			outcome := "ok"
+			out = strings.TrimSpace(out)
+			okRun := exit == 0
 			if !okRun {
-				outcome = fmt.Sprintf("exit %d", exit)
 				fmt.Fprintf(&notes, "\n[after_write hook failed (exit %d): %s]\n%s", exit, cmd, truncateStr(out, 2000))
 			}
-			_ = a.deps.Store.SetAuditOutcome(context.Background(), auditID, outcome)
 			a.emit("hook", map[string]any{"when": "after_write", "command": cmd, "ok": okRun, "exit": exit, "output": truncateStr(out, 2000)})
 		}
 	}

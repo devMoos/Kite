@@ -193,48 +193,59 @@ func indent(s string) string {
 	return "    " + strings.ReplaceAll(s, "\n", "\n    ")
 }
 
-// runVerifyCommand executes a verification command through the policy gate.
+// runVerifyCommand executes a verification command. It takes the same path as
+// a command the model asks for: tool_call, the full gate (policy, the run's
+// invariants, the world model, approval, audit), then tool_result. So a
+// verify command from an untrusted project file cannot do what the run's
+// invariants forbid, and the offline check sees it like any other command.
 func (a *Agent) runVerifyCommand(ctx context.Context, cmd string) (bool, string) {
-	act := policy.Action{Tool: "verify", Kind: policy.KindExec, Command: cmd, Summary: "$ " + cmd}
-	v := a.engine.Evaluate(act)
-	by := "policy"
-	if v.Decision == policy.Ask && a.deps.Approver != nil && !a.opts.Subagent {
-		req := ApprovalRequest{ID: store.NewID("apr"), SessionID: a.sess.ID, Action: act, Reason: "verification: " + v.Reason}
-		a.emit("approval_request", map[string]any{"id": req.ID, "action": act, "reason": req.Reason})
-		ans, err := a.deps.Approver.Approve(ctx, req)
-		by = "user"
-		switch {
-		case err == nil && ans == ApproveAlways:
-			a.engine.Grant(act)
-			v = policy.Verdict{Decision: policy.Allow, Reason: "approved by user for this session"}
-		case err == nil && ans == ApproveOnce:
-			v = policy.Verdict{Decision: policy.Allow, Reason: "approved by user"}
-		default:
-			v = policy.Verdict{Decision: policy.Deny, Reason: "denied by user"}
-		}
-		a.emit("approval", map[string]any{"id": req.ID, "decision": v.Decision, "reason": v.Reason})
-	}
-	id, _ := a.deps.Store.Audit(context.Background(), store.AuditRecord{SessionID: a.sess.ID, Tool: "verify", Kind: "exec",
-		Summary: act.Summary, Decision: string(v.Decision), Reason: v.Reason, DecidedBy: by})
-	if v.Decision != policy.Allow {
-		_ = a.deps.Store.SetAuditOutcome(context.Background(), id, "not executed")
-		return false, "not run: " + v.Reason
-	}
-	res, err := a.env.Exec.Run(ctx, cmd, 10*time.Minute)
-	if err != nil {
-		_ = a.deps.Store.SetAuditOutcome(context.Background(), id, "error: "+err.Error())
-		return false, err.Error()
-	}
-	_ = a.deps.Store.SetAuditOutcome(context.Background(), id, fmt.Sprintf("exit %d", res.ExitCode))
-	out := a.redact.Redact(res.Output)
-	if res.ExitCode == 0 {
+	ran, exit, out := a.gatedCommand(ctx, store.NewID("vfy"), "verify", cmd, "$ "+cmd+"  (verification)", a.env.Exec.Timeout)
+	switch {
+	case !ran:
+		return false, out
+	case exit == 0:
 		// passing output is noise; keep only the tail
 		if len(out) > 600 {
 			out = "…" + out[len(out)-600:]
 		}
 		return true, out
 	}
-	return false, fmt.Sprintf("exit code %d\n%s", res.ExitCode, out)
+	return false, fmt.Sprintf("exit code %d\n%s", exit, out)
+}
+
+// gatedCommand runs a command Kite itself wants to run (a verification, a
+// hook) through the gate, recorded as a call of the named pseudo-tool. When
+// it did not run, out says why.
+func (a *Agent) gatedCommand(ctx context.Context, id, tool, cmd, summary string, timeout time.Duration) (ran bool, exit int, out string) {
+	act := policy.Action{Tool: tool, Kind: policy.KindExec, Command: cmd, Summary: a.redact.Redact(summary)}
+	facts := a.actionFacts(act)
+	a.emit("tool_call", map[string]any{"id": id, "tool": tool, "kind": act.Kind, "summary": act.Summary,
+		"paths": facts.paths, "outside_paths": facts.outside, "protected_paths": facts.protected, "command": a.redact.Redact(cmd), "url": ""})
+	verdict, _, auditID := a.gate(ctx, id, tool, act, facts)
+	if verdict.Decision != policy.Allow {
+		a.auditOutcome(auditID, "not executed")
+		msg := "not run: " + verdict.Reason
+		a.emit("tool_result", map[string]any{"id": id, "tool": tool, "ok": false, "denied": true, "output": msg})
+		return false, 0, msg
+	}
+	res, err := a.env.Exec.Run(ctx, cmd, timeout)
+	if err != nil {
+		a.auditOutcome(auditID, "error: "+truncateStr(err.Error(), 200))
+		a.emit("tool_result", map[string]any{"id": id, "tool": tool, "ok": false, "output": "ERROR: " + err.Error()})
+		return false, 0, err.Error()
+	}
+	a.auditOutcome(auditID, fmt.Sprintf("exit %d", res.ExitCode))
+	out = a.redact.Redact(res.Output)
+	a.emit("tool_result", map[string]any{"id": id, "tool": tool, "ok": res.ExitCode == 0, "exit": res.ExitCode, "output": truncateStr(out, 4000)})
+	return true, res.ExitCode, out
+}
+
+// auditOutcome records how an audited action ended. A failure to write it is
+// reported, never ignored: the audit log is what a later review relies on.
+func (a *Agent) auditOutcome(id int64, outcome string) {
+	if err := a.deps.Store.SetAuditOutcome(context.Background(), id, outcome); err != nil {
+		a.emit("warning", map[string]any{"message": "could not record the outcome in the audit log: " + err.Error()})
+	}
 }
 
 const reviewPrompt = `You review a code change against acceptance criteria. Be strict but fair; judge only what the diff shows.
