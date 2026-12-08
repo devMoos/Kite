@@ -76,17 +76,27 @@ func (a *Agent) callModel(ctx context.Context, class router.Class) (*llm.Respons
 		for attempt := 0; attempt < 3; attempt++ {
 			start := time.Now()
 			var firstToken time.Duration
-			resp, err := c.Chat(ctx, req, func(d llm.Delta) {
-				if firstToken == 0 {
-					firstToken = time.Since(start)
-				}
-				if d.Content != "" {
-					a.emit("delta", map[string]any{"text": d.Content})
-				}
-				if d.Reasoning != "" {
-					a.emit("reasoning", map[string]any{"text": d.Reasoning})
-				}
+			resp, shared, err := merger.do(ctx, requestKey(m.Provider, req), func() (*llm.Response, error) {
+				return c.Chat(ctx, req, func(d llm.Delta) {
+					if firstToken == 0 {
+						firstToken = time.Since(start)
+					}
+					if d.Content != "" {
+						a.emit("delta", map[string]any{"text": d.Content})
+					}
+					if d.Reasoning != "" {
+						a.emit("reasoning", map[string]any{"text": d.Reasoning})
+					}
+				})
 			})
+			if err == nil && shared {
+				a.recordMerged(name, resp.Usage, time.Since(start))
+				a.mu.Lock()
+				a.lastWindow = m.ContextWindow
+				a.lastModel = name
+				a.mu.Unlock()
+				return resp, nil
+			}
 			if err == nil {
 				a.router.Health().Success(m.Provider)
 				if firstToken == 0 {
@@ -146,15 +156,20 @@ func (a *Agent) auxCall(ctx context.Context, purpose string, msgs []llm.Message,
 		}
 		start := time.Now()
 		cctx, cancel := context.WithTimeout(ctx, 90*time.Second)
-		resp, err := c.Chat(cctx, llm.Request{Model: m.ID, Messages: msgs, MaxTokens: maxTokens}, nil)
+		req := llm.Request{Model: m.ID, Messages: msgs, MaxTokens: maxTokens}
+		resp, shared, err := merger.do(cctx, requestKey(m.Provider, req), func() (*llm.Response, error) { return c.Chat(cctx, req, nil) })
 		cancel()
 		if err != nil {
 			lastErr = err
 			a.router.Health().Failure(m.Provider)
 			continue
 		}
-		a.router.Health().Success(m.Provider)
-		a.recordUsage(ctx, name, m, resp.Usage, time.Since(start))
+		if shared {
+			a.recordMerged(name, resp.Usage, time.Since(start))
+		} else {
+			a.router.Health().Success(m.Provider)
+			a.recordUsage(ctx, name, m, resp.Usage, time.Since(start))
+		}
 		a.emit("aux", map[string]any{"purpose": purpose, "model": name})
 		return resp.Message.Content, nil
 	}
@@ -183,6 +198,17 @@ func (a *Agent) recordUsage(ctx context.Context, alias string, m config.Model, u
 		"model": alias, "prompt_tokens": u.PromptTokens, "cached_tokens": u.CachedTokens, "completion_tokens": u.CompletionTokens,
 		"cache_hit_rate": hit, "cost_usd": usd, "task_cost_usd": b.SpentTask, "latency_ms": latency.Milliseconds(),
 		"off_peak": offPeak, "estimated": u.Estimated,
+	})
+}
+
+// recordMerged reports a response shared with an identical in-flight request:
+// no extra tokens were billed, so it adds nothing to the budget or the cost log.
+func (a *Agent) recordMerged(alias string, u llm.Usage, latency time.Duration) {
+	b := a.budget.snapshot()
+	a.emit("usage", map[string]any{
+		"model": alias, "prompt_tokens": 0, "cached_tokens": 0, "completion_tokens": 0, "merged_prompt_tokens": u.PromptTokens,
+		"cache_hit_rate": 0.0, "cost_usd": 0.0, "task_cost_usd": b.SpentTask, "latency_ms": latency.Milliseconds(),
+		"off_peak": false, "estimated": false, "merged": true,
 	})
 }
 

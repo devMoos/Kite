@@ -54,6 +54,8 @@ export interface CreateSessionRequest {
   /** Per-task budget in USD. 0 means the config default. */
   budget_usd?: number;
   no_verify?: boolean;
+  /** Wait for the next off-peak price window before running. */
+  off_peak?: boolean;
 }
 
 /** `GET /sessions/{id}`. */

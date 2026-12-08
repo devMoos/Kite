@@ -23,9 +23,9 @@ func init() {
 }
 
 type runFlags struct {
-	mode, permission, model, workspace, foresight string
-	budget                                        float64
-	yes, noVerify, jsonOut, verbose, noPlugins    bool
+	mode, permission, model, workspace, foresight       string
+	budget                                              float64
+	yes, noVerify, jsonOut, verbose, noPlugins, offPeak bool
 }
 
 func addRunFlags(fs *flag.FlagSet, f *runFlags) {
@@ -40,6 +40,7 @@ func addRunFlags(fs *flag.FlagSet, f *runFlags) {
 	fs.BoolVar(&f.yes, "yes", false, "approve every 'ask' decision automatically (denies still apply)")
 	fs.BoolVar(&f.noVerify, "no-verify", false, "skip automatic verification")
 	fs.BoolVar(&f.noPlugins, "no-plugins", false, "do not start MCP plugins")
+	fs.BoolVar(&f.offPeak, "off-peak", false, "wait for the next off-peak price window before running (models with off_peak prices)")
 	fs.BoolVar(&f.jsonOut, "json", false, "print events as JSON lines")
 	fs.BoolVar(&f.verbose, "v", false, "verbose output (tool output, diffs, routing, states)")
 }
@@ -58,7 +59,7 @@ func (f *runFlags) validate() error {
 }
 
 func (f *runFlags) options() agent.Options {
-	return agent.Options{Mode: f.mode, Pin: f.model, BudgetUSD: f.budget, NoVerify: f.noVerify, Foresight: f.foresight, NoPlugins: f.noPlugins}
+	return agent.Options{Mode: f.mode, Pin: f.model, BudgetUSD: f.budget, NoVerify: f.noVerify, Foresight: f.foresight, NoPlugins: f.noPlugins, OffPeak: f.offPeak}
 }
 
 func contains(list []string, s string) bool {

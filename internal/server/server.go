@@ -134,6 +134,7 @@ type createReq struct {
 	Model      string  `json:"model"`
 	BudgetUSD  float64 `json:"budget_usd"`
 	NoVerify   bool    `json:"no_verify"`
+	OffPeak    bool    `json:"off_peak"`
 }
 
 func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
@@ -171,7 +172,7 @@ func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
 	deps.Approver = &apiApprover{run: rn}
 	deps.Sink = s.broker.publish
 	a, err := agent.New(r.Context(), deps, req.Workspace, req.Permission, agent.Options{
-		Mode: req.Mode, Pin: req.Model, BudgetUSD: req.BudgetUSD, NoVerify: req.NoVerify, APIKeyID: apiKey(r).ID,
+		Mode: req.Mode, Pin: req.Model, BudgetUSD: req.BudgetUSD, NoVerify: req.NoVerify, OffPeak: req.OffPeak, APIKeyID: apiKey(r).ID,
 	})
 	if err != nil {
 		writeErr(w, 400, err.Error())

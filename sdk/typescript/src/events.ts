@@ -78,6 +78,10 @@ export interface KiteEventDataMap {
   subagent: {
     subagent: string;
     task: string;
+    /** research (read-only) or writer (edits an isolated copy). */
+    role?: "research" | "writer";
+    /** Writers: the files they own (start) or changed (result). */
+    files?: string[];
     /** start, tool_call, done or result. */
     event: string;
     /** For tool_call and done: the subagent event's data. */
@@ -98,9 +102,21 @@ export interface KiteEventDataMap {
     latency_ms: number;
     off_peak: boolean;
     estimated: boolean;
+    /** True when the response was shared with an identical in-flight request (not billed). */
+    merged?: boolean;
+    merged_prompt_tokens?: number;
   };
   compact: { tokens_before: number; tokens_after: number; messages_before: number; messages_after: number };
   verify: { ok: boolean; checked: number; failed: number; summary: string; report: string; checks?: { name: string; ok: boolean }[] };
+  /** Parallel writers' files merged into the workspace through the policy gate. */
+  merge: {
+    wave: number;
+    merged: { path: string; writer: number; deleted?: boolean }[];
+    conflicts: { path: string; writers: number[]; reason: string }[];
+    refused: { path: string; writer: number; deleted?: boolean; reason: string }[];
+  };
+  /** An off_peak run waits for the discounted price window. */
+  deferred: { until: string; wait_s: number; model: string; reason: string };
   /** The spec's preconditions, checked before any edit. */
   precheck: { ok: boolean; checks: { name: string; ok: boolean }[] };
   memory: { learned: string[] };

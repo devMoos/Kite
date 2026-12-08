@@ -1148,6 +1148,9 @@ async function renderSession(id) {
           h("details", { open: !data.ok }, h("summary", { class: "sub" }, "report"), h("pre", {}, data.report || "")));
         if (planFromSpec) { planSteps = planSteps.map(x => ({ ...x, status: data.ok ? "done" : "pending" })); paintPlan(); }
         break;
+      case "deferred":
+        row("clock", "quiet", h("b", {}, "Waiting for off-peak prices"), " ", h("span", { class: "muted" }, `until ${new Date(data.until).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} · ${data.model}`));
+        break;
       case "merge": {
         const m = data.merged || [], c = data.conflicts || [], r = data.refused || [];
         const bad = c.length + r.length;
@@ -1249,7 +1252,7 @@ async function renderSession(id) {
   api(`/sessions/${s.id}/approvals`).then(list => list.forEach(r => showApproval({ id: r.id, action: r.action, reason: r.reason, prediction: r.prediction }))).catch(() => {});
   const es = new EventSource(`/sessions/${encodeURIComponent(s.id)}/events?token=${encodeURIComponent(state.key)}`);
   state.es = es;
-  const types = ["delta", "assistant", "tool_call", "tool_result", "policy", "approval_request", "approval", "state", "route", "fallback", "usage", "spec", "schedule", "plan", "foresight", "verify", "precheck", "trajectory", "merge", "file_changed", "changes", "subagent", "memory", "compact", "warning", "model_error", "done", "session"];
+  const types = ["delta", "assistant", "tool_call", "tool_result", "policy", "approval_request", "approval", "state", "route", "fallback", "usage", "spec", "schedule", "plan", "foresight", "verify", "precheck", "trajectory", "merge", "deferred", "file_changed", "changes", "subagent", "memory", "compact", "warning", "model_error", "done", "session"];
   for (const t of types) es.addEventListener(t, (e) => {
     const ev = JSON.parse(e.data);
     add(ev.type, ev.data, ev.time);

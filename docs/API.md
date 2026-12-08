@@ -20,7 +20,8 @@ Creates a session and, if `task` is set, starts it right away.
   "permission": "workspace-write",    // read-only | ask | workspace-write | full (capped by server.max_permission → 403)
   "model": "",                        // optional model alias to pin (see GET /models)
   "budget_usd": 0.5,                  // optional per-task budget; 0 = config default
-  "no_verify": false
+  "no_verify": false,
+  "off_peak": false                   // wait for the next off-peak price window (models with off_peak prices)
 }
 ```
 
@@ -28,8 +29,10 @@ Returns `201` and the session object:
 
 ```json
 {"id": "ses_…", "title": "…", "workspace": "…", "mode": "auto", "permission": "workspace-write",
- "status": "running", "state": "compile", "created_at": "…", "updated_at": "…", "cost_usd": 0}
+ "status": "idle", "state": "", "spec": null, "api_key_id": "key_…", "created_at": "…", "updated_at": "…", "cost_usd": 0}
 ```
+
+The object is taken before the task starts; follow `GET /sessions/{id}` or the event stream for its progress.
 
 ### `GET /sessions?limit=50`
 Lists recent sessions, newest first. Subagent sessions carry a `parent_id`.
@@ -74,13 +77,14 @@ Cancels the running task. Returns `{"cancelled": true|false}`.
 | `plan` | `steps[{id, title, status}]`, `note` |
 | `subagent` | `subagent, task, role` (`research` or `writer`), `event` (start, tool_call, done, result), forwarded `data`; results add `result, ok, cost_usd, steps` (writers: `files`) |
 | `merge` | `wave, merged[{path, writer, deleted}], conflicts[{path, writers, reason}], refused[{path, writer, reason}]`: parallel writers' files merged into the workspace through the policy gate |
-| `usage` | `model, prompt_tokens, cached_tokens, completion_tokens, cache_hit_rate, cost_usd, task_cost_usd, latency_ms, off_peak, estimated` |
+| `usage` | `model, prompt_tokens, cached_tokens, completion_tokens, cache_hit_rate, cost_usd, task_cost_usd, latency_ms, off_peak, estimated`; `merged: true` (cost 0, `merged_prompt_tokens`) when the response was shared with an identical request already in flight |
 | `compact` | context compaction stats |
 | `verify` | `ok, checked, failed, summary, report, checks[{name, ok}]` |
 | `trajectory` | `phase` (`verify`, `final`), `ok, facts, rules, invariants, violations[{rule, subject}]`: the runtime trajectory check |
 | `changes` | `files`: the run's file changes, sent once before `done` |
 | `memory` | `learned` lessons |
 | `warning` | `message`: non-fatal problems (e.g. a plugin failed to start) |
+| `deferred` | `until, wait_s, model, reason`: an `off_peak` run waits for the discounted price window |
 | `done` | `state, cost_usd, steps, repairs, verified, error, files_changed, invariants_hold`; always the last event of a run |
 
 ## Approvals

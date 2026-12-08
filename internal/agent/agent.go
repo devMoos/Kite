@@ -78,7 +78,10 @@ type Options struct {
 	Subagent  bool
 	// Writer makes a subagent a writer: it may edit files and run commands in
 	// its own workspace copy (still no subagents, memory writes or verify).
-	Writer   bool
+	Writer bool
+	// OffPeak defers the run to the next discounted price window (if any
+	// configured model has one).
+	OffPeak  bool
 	APIKeyID string
 	// Invariants are added to the run's trajectory rules (see trajectory.go),
 	// e.g. "only_write:src/**" for a writer subagent with a file scope.
@@ -483,6 +486,10 @@ func (a *Agent) resetRunState(ctx context.Context) {
 
 func (a *Agent) run(ctx context.Context, input string) (*Result, error) {
 	res := &Result{}
+	if err := a.waitOffPeak(ctx); err != nil {
+		_ = a.fsm.To(StateCancelled, "cancelled while waiting for the off-peak window")
+		return res, err
+	}
 	if len(a.messages) == 0 {
 		a.appendMessages(ctx, llm.Message{Role: "system", Content: a.systemPrompt()})
 	}
