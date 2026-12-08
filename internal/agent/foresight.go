@@ -52,7 +52,12 @@ Respond with ONE JSON object only:
  "reversible": boolean, "safer_alternative": string (empty if none)}
 "high" risk means likely data loss, leaked secrets, broken environment outside the project, or irreversible external effects.`
 
-// foresee asks a cheap model to simulate the action. Failures are non-fatal (nil prediction).
+// failsClosed reports whether a missing prediction must stop for a person: in
+// a critical task an action nobody could forecast does not run on its own.
+func (a *Agent) failsClosed() bool { return a.spec != nil && a.spec.Critical }
+
+// foresee asks a cheap model to simulate the action. It returns nil when the
+// model failed or answered with nothing usable.
 func (a *Agent) foresee(ctx context.Context, act policy.Action) *Prediction {
 	var plan []string
 	for _, s := range a.env.Plan.Open() {
@@ -66,13 +71,21 @@ func (a *Agent) foresee(ctx context.Context, act policy.Action) *Prediction {
 	user := fmt.Sprintf("Task goal: %s\nOpen plan steps: %s\nWorkspace: %s\nProposed action: %s", goal, strings.Join(plan, "; "), a.ws.Root, desc)
 	out, err := a.auxCall(ctx, "foresight", []llm.Message{{Role: "system", Content: foresightPrompt}, {Role: "user", Content: user}}, 300)
 	if err != nil {
+		a.emit("foresight", map[string]any{"action": act.Summary, "failed": err.Error()})
 		return nil
 	}
 	var p Prediction
 	if err := decodeJSONObject(out, &p); err != nil {
+		a.emit("foresight", map[string]any{"action": act.Summary, "failed": "unreadable prediction: " + err.Error()})
 		return nil
 	}
 	p.Risk = strings.ToLower(strings.TrimSpace(p.Risk))
+	switch p.Risk {
+	case "low", "medium", "high":
+	default:
+		a.emit("foresight", map[string]any{"action": act.Summary, "failed": "the prediction names no risk level"})
+		return nil
+	}
 	if p.Confidence < 0 || p.Confidence > 1 {
 		p.Confidence = 0
 	}

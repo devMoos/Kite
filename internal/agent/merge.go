@@ -6,6 +6,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"github.com/devmoos/kite/internal/router"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -117,33 +119,29 @@ func OffPeakWait(cfg *config.Config, models []string, now time.Time) (wait time.
 	return best, model, true
 }
 
-// tierModels lists the models the router may use in a mode (for off-peak planning).
-func (a *Agent) tierModels() []string {
-	seen := map[string]bool{}
-	var out []string
-	for _, ms := range a.cfg.Tiers {
-		for _, m := range ms {
-			if !seen[m] {
-				seen[m] = true
-				out = append(out, m)
-			}
-		}
-	}
+// plannedModel is the model the router would pick for this task right now:
+// the one whose price window is worth waiting for.
+func (a *Agent) plannedModel(class router.Class) string {
 	if a.opts.Pin != "" {
-		out = []string{a.opts.Pin}
+		return a.opts.Pin
 	}
-	return out
+	dec, err := a.router.Route(router.Input{Mode: a.opts.Mode, Class: class, Used: a.budgetUsed(), Sticky: a.stickyModel()})
+	if err != nil {
+		return ""
+	}
+	return dec.Primary()
 }
 
 // waitOffPeak defers the run to the next off-peak window when asked to.
-func (a *Agent) waitOffPeak(ctx context.Context) error {
+func (a *Agent) waitOffPeak(ctx context.Context, class router.Class) error {
 	if !a.opts.OffPeak || a.opts.Subagent {
 		return nil
 	}
-	wait, model, ok := OffPeakWait(a.cfg, a.tierModels(), time.Now())
+	planned := a.plannedModel(class)
+	wait, model, ok := OffPeakWait(a.cfg, []string{planned}, time.Now())
 	switch {
 	case !ok:
-		a.emit("warning", map[string]any{"message": "off-peak requested, but no configured model has an off_peak price window: running now"})
+		a.emit("warning", map[string]any{"message": fmt.Sprintf("off-peak requested, but %q, the model this task would use, has no off_peak price window: running now", planned)})
 		return nil
 	case wait <= 0:
 		return nil

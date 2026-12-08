@@ -103,11 +103,24 @@ type Router struct {
 
 // New creates a router.
 func New(cfg *config.Config, available Availability) *Router {
+	return &Router{cfg: cfg, available: available, health: HealthFor(cfg)}
+}
+
+// HealthFor builds the circuit breaker a configuration asks for.
+func HealthFor(cfg *config.Config) *Health {
 	h := NewHealth(3, time.Minute)
 	if cfg.Agent.SlowTTFTMs > 0 {
 		h.SlowAfter = time.Duration(cfg.Agent.SlowTTFTMs) * time.Millisecond
 	}
-	return &Router{cfg: cfg, available: available, health: h}
+	return h
+}
+
+// UseHealth makes the router report to and read from a shared record, so what
+// one run learns about a provider holds for the next.
+func (r *Router) UseHealth(h *Health) {
+	if h != nil {
+		r.health = h
+	}
 }
 
 // Health exposes the circuit breaker so callers can report outcomes.

@@ -107,6 +107,9 @@ type Deps struct {
 	Clients map[string]ModelClient
 	// KiteDir is the per-user directory (plugins).
 	KiteDir string
+	// Health is the provider circuit breaker and latency record. A long-lived
+	// process (the server) shares one across its runs; nil gives each run its own.
+	Health *router.Health
 }
 
 // ModelClient is implemented by *llm.Client.
@@ -273,6 +276,9 @@ func build(ctx context.Context, deps Deps, sess *store.Session, ws *sandbox.Work
 		}
 		return creds.Has(p)
 	})
+	if deps.Health != nil {
+		a.router.UseHealth(deps.Health)
+	}
 	if parent != nil {
 		a.router = parent.router
 		a.budget = parent.budget
@@ -574,7 +580,8 @@ func (a *Agent) resetRunState(ctx context.Context) {
 
 func (a *Agent) run(ctx context.Context, input string) (*Result, error) {
 	res := &Result{}
-	if err := a.waitOffPeak(ctx); err != nil {
+	class := router.Classify(input)
+	if err := a.waitOffPeak(ctx, class); err != nil {
 		_ = a.fsm.To(StateCancelled, "cancelled while waiting for the off-peak window")
 		return res, err
 	}
@@ -587,7 +594,6 @@ func (a *Agent) run(ctx context.Context, input string) (*Result, error) {
 	}
 
 	// 1. Intent compiler.
-	class := router.Classify(input)
 	a.prefetch(ctx, class)
 	a.spec = a.compileSpec(ctx, input, class)
 	if a.spec.Critical {

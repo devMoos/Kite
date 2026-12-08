@@ -2,11 +2,14 @@ package agent
 
 import (
 	"context"
+	"github.com/devmoos/kite/internal/config"
+	"github.com/devmoos/kite/internal/router"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/devmoos/kite/internal/llm"
 	"github.com/devmoos/kite/internal/store"
@@ -438,5 +441,116 @@ func TestCompilerRetryAndBlockingPreconditions(t *testing.T) {
 	}
 	if _, statErr := os.Stat(filepath.Join(ws, "out.txt")); statErr == nil {
 		t.Fatal("a file was written although the precondition failed and the user stopped")
+	}
+}
+
+// In a critical task a command nobody could forecast waits for a person; the
+// same command in an ordinary task runs.
+func TestCriticalTaskAsksWhenThePredictionFails(t *testing.T) {
+	run := func(task string) *scriptedApprover {
+		fake := &fakeProvider{aux: func(kind string, req llm.Request) string {
+			if kind == "foresight" {
+				return "I cannot say."
+			}
+			return "{}"
+		}}
+		fake.script = func(n int, req llm.Request) (string, []llm.ToolCall) {
+			if n == 1 {
+				return "", []llm.ToolCall{call("c1", "run_shell", map[string]any{"command": "ls"})}
+			}
+			return "Done.", nil
+		}
+		srv := httptest.NewServer(fake)
+		defer srv.Close()
+		st, err := store.Open(filepath.Join(t.TempDir(), "kite.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer st.Close()
+		appr := &scriptedApprover{}
+		a, err := New(context.Background(), Deps{Config: testConfig(srv.URL), Store: st, Approver: appr}, t.TempDir(), "workspace-write", Options{Mode: "auto", NoCompile: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := a.Run(context.Background(), task); err != nil {
+			t.Fatal(err)
+		}
+		return appr
+	}
+	if appr := run("List the files of this project"); len(appr.reqs) != 0 {
+		t.Fatalf("an ordinary task asked about a harmless command: %+v", appr.reqs)
+	}
+	appr := run("Hotfix for the production outage: list the files of this project")
+	if len(appr.reqs) != 1 || !strings.Contains(appr.reqs[0].Reason, "no outcome prediction") {
+		t.Fatalf("a critical task ran a command without a prediction and without asking: %+v", appr.reqs)
+	}
+}
+
+// A server process keeps one health record: a provider that tripped the
+// breaker in one run is still open for the next.
+func TestHealthIsSharedAcrossRuns(t *testing.T) {
+	fake := &fakeProvider{}
+	srv := httptest.NewServer(fake)
+	defer srv.Close()
+	st, err := store.Open(filepath.Join(t.TempDir(), "kite.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	cfg := testConfig(srv.URL)
+	shared := router.HealthFor(cfg)
+	deps := Deps{Config: cfg, Store: st, Health: shared}
+	a1, err := New(context.Background(), deps, t.TempDir(), "read-only", Options{Mode: "auto"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 3; i++ {
+		a1.router.Health().Failure("fake")
+	}
+	a2, err := New(context.Background(), deps, t.TempDir(), "read-only", Options{Mode: "auto"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a2.router.Health() != shared || a2.router.Health().OK("fake") {
+		t.Fatal("the second run does not see the breaker the first run opened")
+	}
+	own, err := New(context.Background(), Deps{Config: cfg, Store: st}, t.TempDir(), "read-only", Options{Mode: "auto"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !own.router.Health().OK("fake") {
+		t.Fatal("a run without a shared record inherited someone else's")
+	}
+}
+
+// Off-peak waits for the window of the model the task would use, not for the
+// nearest window of any configured model.
+func TestOffPeakFollowsThePlannedModel(t *testing.T) {
+	fake := &fakeProvider{}
+	fake.script = func(n int, req llm.Request) (string, []llm.ToolCall) { return "Hello.", nil }
+	srv := httptest.NewServer(fake)
+	defer srv.Close()
+	st, err := store.Open(filepath.Join(t.TempDir(), "kite.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	cfg := testConfig(srv.URL)
+	// "other" is never routed to, but has a window that opens in a minute.
+	soon := time.Now().UTC().Add(time.Minute)
+	cfg.Models["other"] = config.Model{Provider: "fake", ID: "other-1", ContextWindow: 1000,
+		Price: config.Price{Input: 1, OffPeak: &config.PriceWindow{StartUTC: soon.Format("15:04"), EndUTC: soon.Add(time.Hour).Format("15:04"), Input: 0.5}}}
+	sink := &recordingSink{}
+	a, err := New(context.Background(), Deps{Config: cfg, Store: st, Sink: sink.add}, t.TempDir(), "read-only", Options{Mode: "auto", OffPeak: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if _, err := a.Run(ctx, "What is this project?"); err != nil {
+		t.Fatalf("the run waited for a model it does not use: %v", err)
+	}
+	if n := sink.types()["deferred"]; n != 0 {
+		t.Fatalf("deferred %d time(s) for another model's window", n)
 	}
 }

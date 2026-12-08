@@ -277,10 +277,12 @@ func (a *Agent) gate(ctx context.Context, id, name string, act policy.Action, fa
 	var pred *Prediction
 	if a.shouldForesee(act, verdict) {
 		pred = a.foresee(ctx, act)
-		if pred != nil && pred.Blocks() && verdict.Decision != policy.Deny {
-			if verdict.Decision == policy.Allow {
-				verdict = policy.Verdict{Decision: policy.Ask, Reason: "world model predicts a harmful outcome: " + pred.Outcome}
-			}
+		switch {
+		case verdict.Decision != policy.Allow:
+		case pred == nil && a.failsClosed():
+			verdict = policy.Verdict{Decision: policy.Ask, Reason: "no outcome prediction was available for this action in a critical task"}
+		case pred.Blocks():
+			verdict = policy.Verdict{Decision: policy.Ask, Reason: "world model predicts a harmful outcome: " + pred.Outcome}
 		}
 	}
 

@@ -22,6 +22,7 @@ import (
 	"github.com/devmoos/kite/internal/config"
 	"github.com/devmoos/kite/internal/cost"
 	"github.com/devmoos/kite/internal/mcp"
+	"github.com/devmoos/kite/internal/router"
 	"github.com/devmoos/kite/internal/store"
 	"github.com/devmoos/kite/internal/vault"
 	"github.com/devmoos/kite/internal/version"
@@ -59,6 +60,11 @@ var processIdle = 30 * time.Minute
 
 // New creates a server. deps.Sink and deps.Approver are set by the server.
 func New(deps agent.Deps) *Server {
+	if deps.Health == nil {
+		// one record for the whole process: a provider that failed in one run
+		// is avoided by the next instead of being rediscovered each time
+		deps.Health = router.HealthFor(deps.Config)
+	}
 	s := &Server{deps: deps, runs: map[string]*run{}, broker: newBroker(), limiter: newLimiter(deps.Config.Server.RatePerMinute), failed: newLimiter(30)}
 	s.routes()
 	return s
