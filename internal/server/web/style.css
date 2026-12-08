@@ -922,6 +922,23 @@ kbd { font-family: var(--mono); font-size: 11px; min-width: 18px; height: 18px; 
 .ap-always { background: transparent; box-shadow: none; color: var(--muted); padding: 0 6px; }
 .ap-always:hover { color: var(--text); background: transparent; }
 
+.ask-card + .ask-card { margin-top: 8px; }
+.ask-card.busy { opacity: .6; pointer-events: none; }
+.ask-opts { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.ask-row { display: flex; align-items: center; gap: 8px; }
+.ask-in { flex: 1; min-width: 0; height: 32px; border: 0; border-radius: 8px; background: var(--surface-2); padding: 0 12px; outline: none; color: var(--text); font: inherit; font-size: 13px; }
+.ask-in:focus { box-shadow: 0 0 0 1px var(--line-strong); }
+
+/* ---------- secrets page ---------- */
+.secret-state { display: flex; align-items: center; gap: 12px; font-size: 13px; }
+.secret-form input:first-child { flex: .7; font-family: var(--mono, ui-monospace, monospace); font-size: 13px; }
+.secret-hint { margin: 12px 0 0; font-size: 12.5px; }
+.want-list { display: grid; gap: 6px; }
+.want { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border: 0; border-radius: 10px; background: var(--surface-2); color: var(--text); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.want:hover:not(:disabled) { box-shadow: 0 0 0 1px var(--line-strong); }
+.want svg, .need-secret svg { width: 14px; height: 14px; color: var(--muted); }
+.need-secret { text-decoration: none; }
+
 /* ---------- simpler prompter + trajectory and stats panels ---------- */
 .opts-chip.danger { box-shadow: 0 0 0 1px color-mix(in srgb, var(--red) 55%, transparent); color: var(--red); }
 .dock-sec { margin-top: 14px; }

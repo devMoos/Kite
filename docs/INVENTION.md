@@ -94,3 +94,11 @@ The whole flow is the end-to-end test `TestEndToEndRepairLoop` in `internal/agen
 ## 8. One-liner
 
 > Kite compiles intent into checkable specifications, executes it under a validated state machine and a host-side policy gate, predicts risky actions before taking them, verifies results by execution, and learns which lessons actually help.
+
+## Addendum: blind secret use
+
+**Problem.** An agent that calls an API needs the credential, but a model that has seen a credential can repeat it anywhere: in a file, a commit, a request to another host, or its answer.
+
+**Mechanism.** The model refers to a secret by name with a placeholder in tool arguments. The runtime resolves it after the policy gate, immediately before execution, and only for a (secret, target) pair a person approved in this run. The resolved arguments never enter the conversation, the event log or the audit log; the stored tool call keeps the placeholder. Shell commands receive the value through the process environment. Tool output passes a redactor that knows the value and its common encodings. A leak guard refuses any side-effecting call whose arguments contain a vault value in the clear.
+
+**Where.** `internal/agent/secrets.go` (`prepareSecrets`, `leakCheck`), `internal/agent/exec.go` (`execOne`), `internal/vault` (`Redactor`, `lock.go`), `internal/store/extras.go` (`secret_uses`), `internal/server/extras.go` (loopback-only routes). Test: `TestBlindSecretUseLeakGuardAndAskUser`.

@@ -278,3 +278,24 @@ test("parseSSE: BOM, CR-only lines, id carry-over, bare field, retry, partial ta
     { event: "x", data: "b", id: "9" },
   ]);
 });
+
+test("secrets, guards and answers use the documented routes", async () => {
+  const seen = [];
+  const fetchFn = async (url, init) => {
+    seen.push([init.method, new URL(url).pathname + new URL(url).search, init.body ? JSON.parse(init.body) : undefined]);
+    return new Response(JSON.stringify({ guards: null, ok: true }), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  const c = new KiteClient({ baseUrl: "http://kite.test", apiKey: "kite_x", fetch: fetchFn });
+  await c.setSecret("github_token", "v");
+  await c.deleteSecret("github_token");
+  await c.answer("ses_1", "ask_1", "spaces");
+  assert.deepEqual(await c.guards("/w"), []);
+  await c.whatIf("ses_1", ["no_network"]);
+  assert.deepEqual(seen, [
+    ["PUT", "/secrets/github_token", { value: "v" }],
+    ["DELETE", "/secrets/github_token", undefined],
+    ["POST", "/sessions/ses_1/approvals/ask_1", { answer: "spaces" }],
+    ["GET", "/guards?workspace=%2Fw", undefined],
+    ["POST", "/sessions/ses_1/trajectory", { invariants: ["no_network"] }],
+  ]);
+});

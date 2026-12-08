@@ -70,6 +70,11 @@ func (s *Server) notifyEvent(ev agent.Event) {
 	case "approval_request":
 		n.Kind = "approval"
 		n.Body = "Waiting for your approval: " + summaryOf(d["action"])
+		if q := str("question"); q != "" {
+			n.Body = "Kite asks: " + q
+		} else if sec := str("secret"); sec != "" {
+			n.Body = "Wants to use secret " + sec + " for " + str("target")
+		}
 	case "done":
 		state := fmt.Sprint(d["state"])
 		switch state {

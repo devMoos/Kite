@@ -260,7 +260,7 @@ function startNotifs() {
 }
 function stopNotifs() { if (notif.es) { notif.es.close(); notif.es = null; } notif.items = []; notif.unread = 0; paintBell(); closeNotifs(); }
 
-const NAV_ICONS = { home: "list", stats: "activity", audit: "shieldCheck", models: "cpu", plugins: "box", keys: "key" };
+const NAV_ICONS = { home: "list", stats: "activity", audit: "shieldCheck", models: "cpu", plugins: "box", keys: "key", secrets: "shield" };
 document.querySelectorAll("#nav a").forEach(a => a.prepend(icon(NAV_ICONS[a.dataset.view] || "spark")));
 $("#new-task").append(icon("plus"), "New task");
 
@@ -316,13 +316,13 @@ async function route() {
   $("#logout").hidden = false;
   $("#sidebar").hidden = false;
   const parts = (location.hash.slice(2) || "").split("/");
-  const name = parts[0] || "home";
+  const name = (parts[0] || "home").split("?")[0];
   const navName = name === "session" || name === "sessions" ? "home" : name === "cost" ? "stats" : name;
   startNotifs();
   document.querySelectorAll("#nav a").forEach(a => a.classList.toggle("active", a.dataset.view === navName));
   moveIndicator();
   paintRecent(name === "session" ? parts[1] : "");
-  const views = { home: renderHome, sessions: renderHome, new: renderHome, session: renderSession, cost: renderCost, stats: renderCost, audit: renderAudit, models: renderModels, plugins: renderPlugins, keys: renderKeys };
+  const views = { home: renderHome, sessions: renderHome, new: renderHome, session: renderSession, cost: renderCost, stats: renderCost, audit: renderAudit, models: renderModels, plugins: renderPlugins, keys: renderKeys, secrets: renderSecrets };
   try {
     await (views[name] || renderHome)(parts[1]);
     scrollTo({ top: 0 });
@@ -1073,7 +1073,32 @@ async function renderSession(id) {
     apBlock.disabled = apBusy;
     apCancel.disabled = apBusy;
   }
+  // Questions from the agent (ask_user): one card each, options as buttons.
+  const asks = new Map();
+  const askBox = h("div", { class: "apbox", hidden: true });
+  const showAsk = (data) => {
+    if (asks.has(data.id)) return;
+    const input = h("input", { class: "ask-in", placeholder: (data.options || []).length ? "Or type another answer" : "Type your answer", maxlength: "2000" });
+    const send = async (text) => {
+      if (!text.trim()) return;
+      el.classList.add("busy");
+      try { await api(`/sessions/${s.id}/approvals/${data.id}`, { method: "POST", body: JSON.stringify({ answer: text.trim() }) }); dropApproval(data.id); }
+      catch (ex) { el.classList.remove("busy"); toast(ex.message, true); }
+    };
+    const skip = () => api(`/sessions/${s.id}/approvals/${data.id}`, { method: "POST", body: JSON.stringify({ decision: "deny" }) }).then(() => dropApproval(data.id)).catch(ex => toast(ex.message, true));
+    const el = h("div", { class: "ap-card ask-card rise" },
+      h("div", { class: "ap-head" }, leadIcon(22), h("b", {}, "Kite"), h("span", { class: "ap-sub" }, "has a question")),
+      h("div", { class: "ap-q" }, data.question),
+      (data.options || []).length ? h("div", { class: "ask-opts" }, ...data.options.map(o => h("button", { type: "button", class: "btn small", onclick: () => send(o) }, o))) : null,
+      h("form", { class: "ask-row", onsubmit: (e) => { e.preventDefault(); send(input.value); } }, input,
+        h("button", { type: "button", class: "btn small ap-always", "data-tip": "Let Kite decide and say what it assumed", onclick: skip }, "Skip"),
+        h("button", { type: "submit", class: "btn small primary" }, "Answer")));
+    asks.set(data.id, el);
+    askBox.append(el);
+    askBox.hidden = false;
+  };
   const dropApproval = (id) => {
+    if (asks.has(id)) { asks.get(id).remove(); asks.delete(id); askBox.hidden = asks.size === 0; return; }
     const it = pending.get(id);
     if (!it) return;
     pending.delete(id);
@@ -1372,7 +1397,7 @@ async function renderSession(id) {
       h("h1", {}, s.title || s.id),
       h("div", { style: "display:flex;gap:8px;align-items:center" }, statusSlot, stopBtn)),
     feed,
-    h("div", { class: "chat-foot" }, approvals, sheet, follow.el, dock)));
+    h("div", { class: "chat-foot" }, askBox, approvals, sheet, follow.el, dock)));
 
   const refreshCost = debounce(async () => {
     const c = await api(`/sessions/${s.id}/cost`).catch(() => null);
@@ -1398,13 +1423,14 @@ async function renderSession(id) {
   }, 300);
 
   const showApproval = (data) => {
+    if (data.question) return showAsk(data);
     if (pending.has(data.id)) return;
-    const p = data.prediction, act = data.action || {};
+    const p = data.prediction, act = data.secret ? { summary: `secret ${data.secret} → ${data.target}` } : (data.action || {});
     const high = !!p && p.risk === "high";
     const outcome = p && (p.predicted_outcome || p.outcome);
     const box = h("span", { class: "ap-check" }, icon("check"));
     const el = h("button", { type: "button", class: "ap-item on", role: "checkbox", "aria-checked": "true" },
-      h("span", { class: "ap-ico" }, icon(KIND_ICON[act.kind] || "spark")),
+      h("span", { class: "ap-ico" }, icon(data.secret ? "key" : KIND_ICON[act.kind] || "spark")),
       h("span", { class: "ap-main" },
         h("code", {}, act.summary || act.command || act.tool || "action"),
         h("span", { class: "ap-why" }, data.reason || "", outcome ? " · predicted: " + outcome : "")),
@@ -1521,8 +1547,10 @@ async function renderSession(id) {
       case "approval_request": showApproval(data); break;
       case "approval":
         dropApproval(data.id);
-        row("shield", data.decision === "deny" ? "bad" : "ok", "You chose ", tag(data.decision), data.reason ? h("div", { class: "sub" }, data.reason) : null);
+        if (data.decision === "answer") row("user", "ok", "You answered ", h("b", {}, data.answer));
+        else row("shield", data.decision === "deny" ? "bad" : "ok", "You chose ", tag(data.decision), data.reason ? h("div", { class: "sub" }, data.reason) : null);
         break;
+      case "secret_use": row("key", "quiet", "Used secret ", h("code", {}, data.name), h("span", { class: "faint" }, ` for ${data.target} · the model never saw the value`)); break;
       case "state": {
         const el = row("route", "quiet", `${data.from || "start"} → ${data.to}`, data.reason ? h("span", { class: "faint" }, " · " + data.reason) : null);
         if (!feed.querySelector(`[data-stage="${data.to}"]`)) el.dataset.stage = data.to;
@@ -1706,10 +1734,10 @@ async function renderSession(id) {
 
   refreshCost();
   refreshChanges();
-  api(`/sessions/${s.id}/approvals`).then(list => list.forEach(r => showApproval({ id: r.id, action: r.action, reason: r.reason, prediction: r.prediction }))).catch(() => {});
+  api(`/sessions/${s.id}/approvals`).then(list => list.forEach(r => showApproval(r))).catch(() => {});
   const es = new EventSource(`/sessions/${encodeURIComponent(s.id)}/events?token=${encodeURIComponent(state.key)}`);
   state.es = es;
-  const types = ["delta", "assistant", "tool_call", "tool_result", "policy", "approval_request", "approval", "state", "route", "fallback", "usage", "spec", "schedule", "plan", "foresight", "verify", "precheck", "trajectory", "merge", "deferred", "file_changed", "changes", "subagent", "memory", "compact", "warning", "model_error", "done", "session", "reverted"];
+  const types = ["delta", "assistant", "tool_call", "tool_result", "policy", "approval_request", "approval", "state", "route", "fallback", "usage", "spec", "schedule", "plan", "foresight", "verify", "precheck", "trajectory", "merge", "deferred", "file_changed", "changes", "subagent", "memory", "compact", "warning", "model_error", "done", "session", "reverted", "secret_use"];
   for (const t of types) es.addEventListener(t, (e) => {
     const ev = JSON.parse(e.data);
     add(ev.type, ev.data, ev.time);
@@ -2006,8 +2034,10 @@ async function renderModels() {
 
 // ---------- apps ----------
 async function renderPlugins() {
-  const p = await api("/plugins");
+  const [p, sec] = await Promise.all([api("/plugins"), api("/secrets").catch(() => null)]);
   state.plugins = p;
+  const missing = new Map((sec && sec.wanted || []).flatMap(w => w.by.map(app => [app + "\n" + w.name, w.name])));
+  const needs = (m) => [...missing].filter(([k]) => k.startsWith(m.name + "\n")).map(([, n]) => n);
   view().replaceChildren(
     pageHead("Apps", ["MCP plugins, each in its own process behind the policy gate. Install with ", h("code", {}, "kite plugin add <name>")]),
     h("div", { class: "card rise", style: "--i:1" },
@@ -2017,6 +2047,7 @@ async function renderPlugins() {
           h("span", { class: "app-tile" }, logo(m.name, 18)),
           h("span", { class: "t" }, h("b", {}, m.name), h("span", {}, m.description || [m.command, ...(m.args || [])].join(" "))),
           h("span", { class: "muted", style: "font-size:12px" }, (m.permissions || []).join(", ") || "no extra permissions"),
+          ...needs(m).map(n => h("a", { class: "btn small need-secret", href: "#/secrets?add=" + encodeURIComponent(n) }, icon("key"), "Add " + n)),
           m.enabled ? tag("on", "ok") : tag("off")))))
         : emptyScene(scenePlug(), "No apps connected yet. Pick one from the catalog.")),
     h("div", { class: "card rise", style: "--i:2" },
@@ -2070,6 +2101,62 @@ async function renderKeys() {
     pageHead("API keys", ["For the HTTP API, the SDK and this dashboard. Only hashes are stored. Terminal: ", h("code", {}, "kite keys create <name>")]),
     h("div", { class: "card rise", style: "--i:1" }, create, reveal),
     h("div", { class: "card rise", style: "--i:2" }, list));
+}
+
+// ---------- secrets ----------
+async function renderSecrets() {
+  const add = new URLSearchParams((location.hash.split("?")[1] || "")).get("add") || "";
+  const body = h("div", {});
+  view().replaceChildren(
+    pageHead("Secrets", "Tokens and passwords for apps and API calls. They are encrypted on this machine and never leave it: no page or API shows a value again, and the model only ever writes a placeholder."),
+    body);
+  const paint = async () => {
+    const d = await api("/secrets");
+    const name = h("input", { placeholder: "Name, e.g. github_token", maxlength: "64", value: add, autocomplete: "off", spellcheck: "false" });
+    const value = h("input", { type: "password", placeholder: "Value", autocomplete: "new-password" });
+    const save = async (n, v) => {
+      await api("/secrets/" + encodeURIComponent(n), { method: "PUT", body: JSON.stringify({ value: v }) });
+      toast("Saved " + n);
+      if (add) history.replaceState(null, "", "#/secrets");
+      paint();
+    };
+    const form = h("form", { class: "inline-form secret-form", onsubmit: (e) => { e.preventDefault(); if (name.value.trim() && value.value) save(name.value.trim(), value.value).catch(ex => toast(ex.message, true)); } },
+      name, value, h("button", { type: "submit", class: "btn primary" }, "Save"));
+    const state = h("div", { class: "secret-state" },
+      tag(d.protected ? "passphrase on" : "key file", d.protected ? "ok" : ""),
+      h("span", { class: "muted" }, d.protected ? "The vault key is wrapped with your passphrase." : ["The vault key is a file only your user can read. Add a passphrase with ", h("code", {}, "kite secrets lock"), "."]));
+    const cards = [h("div", { class: "card rise", style: "--i:1" }, state)];
+    if (d.locked) {
+      const pass = h("input", { type: "password", placeholder: "Passphrase", autocomplete: "current-password" });
+      cards.push(h("div", { class: "card rise", style: "--i:2" },
+        h("div", { class: "card-head" }, h("h3", {}, "Locked")),
+        d.local ? h("form", { class: "inline-form", onsubmit: (e) => { e.preventDefault(); api("/secrets/unlock", { method: "POST", body: JSON.stringify({ passphrase: pass.value }) }).then(() => { toast("Unlocked until Kite stops"); paint(); }).catch(ex => toast(ex.message, true)); } },
+          pass, h("button", { type: "submit", class: "btn primary" }, "Unlock"))
+        : h("p", { class: "muted" }, "Open this page on the machine Kite runs on to unlock the vault.")));
+      body.replaceChildren(...cards);
+      return;
+    }
+    if (d.local) cards.push(h("div", { class: "card rise", style: "--i:2" }, form,
+      h("p", { class: "faint secret-hint" }, "In a task, write ", h("code", {}, "{{secret:name}}"), " where the value belongs, for example in a header of an HTTP request. Kite asks you before the first use for each host.")));
+    else cards.push(h("div", { class: "card rise", style: "--i:2" }, h("p", { class: "muted" }, "Read-only here. Secrets can only be added or removed on the machine Kite runs on.")));
+    if (d.wanted.length) cards.push(h("div", { class: "card rise", style: "--i:3" },
+      h("div", { class: "card-head" }, h("h3", {}, "Apps are waiting for"), h("span", { class: "faint" }, String(d.wanted.length))),
+      h("div", { class: "want-list" }, ...d.wanted.map(w => h("button", { type: "button", class: "want", disabled: !d.local, onclick: () => { name.value = w.name; value.focus(); } },
+        icon("key"), h("code", {}, w.name), h("span", { class: "muted" }, "for " + w.by.join(", ")))))));
+    const rows = d.secrets.map(x => h("tr", {},
+      h("td", {}, h("code", {}, x.name), x.kind === "provider" ? h("span", { class: "faint" }, " model key") : null),
+      h("td", { class: "muted" }, x.used_by.length ? x.used_by.join(", ") : x.kind === "provider" ? "the model router" : "—"),
+      h("td", { class: "num muted" }, x.uses ? x.uses + "×" : "—"),
+      h("td", { class: "muted" }, x.last_used ? [rel(x.last_used.at), " · ", x.last_used.target] : "never by a task"),
+      h("td", { class: "num" }, d.local ? h("button", { class: "btn small", onclick: (e) => menu(e.currentTarget, [
+        { label: "Replace value", icon: "pencil", desc: "Type the new value in the form above", pick: () => { name.value = x.name; value.focus(); } },
+        { label: "Delete " + x.name, icon: "x", red: true, desc: "Apps and tasks that use it stop working", pick: () => api("/secrets/" + encodeURIComponent(x.name), { method: "DELETE" }).then(() => { toast("Deleted " + x.name); paint(); }).catch(ex => toast(ex.message, true)) }], "right") }, icon("more")) : null)));
+    cards.push(h("div", { class: "card rise", style: "--i:4" },
+      d.secrets.length ? tableOf(["Name", "Used by", "Uses", "Last used", ""], rows, [2, 4]) : emptyScene(scenePlug(), "Nothing stored yet.")));
+    body.replaceChildren(...cards);
+    if (add && d.local) value.focus();
+  };
+  await paint();
 }
 
 route();

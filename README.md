@@ -114,6 +114,16 @@ Below `full`:
 
 No level lifts the command denylist: `sudo`, `rm -rf /`, `git push --force`, `mkfs`, `diskpart`, …. The HTTP API refuses `full` unless you raise `server.max_permission`. See [docs/SECURITY.md](docs/SECURITY.md).
 
+## Secrets stay on your machine
+
+Tokens live in an encrypted vault in `~/.kite` (optionally behind a passphrase). The model never sees one: it writes `{{secret:github_token}}`, you approve the secret for that host once, and Kite fills in the value at the moment of the request. Output is redacted, the use is logged by name, and no API route returns a value. Details: [docs/SECRETS.md](docs/SECRETS.md).
+
+![A secret approval in the dashboard](docs/img/dashboard-secret-approval.png)
+
+## Tools
+
+Built in: read, write and edit files, `multi_edit`, `apply_patch` (all files or none), `move_path`, `delete_path`, `glob`, `search`, `read_many`, `outline`, `json_query`, shell, `run_tests` and `diagnostics` (detect the project's own commands), `fetch`, `http_request`, git status and diff, plan, memory, subagents, and `ask_user` when a decision is yours. Read-only calls of one step run in parallel. The app catalog (`kite plugin catalog`) adds 23 MCP servers, from GitHub, GitLab, Slack, Notion and Stripe to Postgres, MongoDB, Redis and Kubernetes.
+
 ## Commands
 
 ```
@@ -126,7 +136,9 @@ kite eval <suite.yaml>    run a task suite: pass rate, cost per solved task, tim
 kite auth set|list|remove <provider>
 kite models [--check]     models, prices, tiers, availability
 kite plugin add github    MCP plugins: add | list | catalog | remove | permissions | tools | enable | disable
-kite secrets              plugin secrets in the vault
+kite secrets              local vault: set | list | remove | lock | unlock | passwd | export | import
+kite receipt <session>    signed-off summary of a run (--verify <file>)
+kite update               check for a newer release
 kite serve                HTTP API + dashboard
 kite keys create <name>   API keys for the HTTP API
 kite init [--template]    nextjs | python-api | landing | data | go
@@ -156,6 +168,7 @@ A TypeScript SDK (no dependencies, Node 18+ and browsers) is in [`sdk/typescript
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): components and the life of a task
 - [docs/SECURITY.md](docs/SECURITY.md): threat model and policy gate
 - [docs/API.md](docs/API.md): HTTP API
+- [docs/SECRETS.md](docs/SECRETS.md): the local vault and how tasks use a secret without the model seeing it
 - [docs/AGENT-OS.md](docs/AGENT-OS.md): the "Agent OS" vision, item by item, and what is implemented
 - [docs/INVENTION.md](docs/INVENTION.md): invention disclosure mapped to the code
 

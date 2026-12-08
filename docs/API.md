@@ -97,6 +97,39 @@ When the policy gate says *ask*, an API session emits `approval_request` and wai
 
 A request with no answer is denied after 15 minutes.
 
+Two kinds of request carry extra fields:
+
+- A **question** from the agent (`ask_user` tool) has `question` and `options`. Answer it with `{"answer": "text"}`, or `{"decision": "deny"}` to let the agent decide itself.
+- A **secret use** has `secret` and `target` (a host, or `shell`): the agent wants to send that vault secret there. It is asked once per secret and target in a run.
+
+## Secrets
+
+Secrets live encrypted on the machine Kite runs on (see [SECRETS.md](SECRETS.md)). **No endpoint returns a value.** Changing them is only accepted from that machine: a loopback connection without proxy headers. Anything else gets `403`.
+
+| Endpoint | Does |
+|---|---|
+| `GET /secrets` | `protected` (a passphrase is set), `locked`, `local` (this request may change secrets), `secrets[{name, kind, used_by, uses, last_used{tool, target, at, session_id}}]`, `wanted[{name, by}]`: secrets installed apps reference but the vault lacks |
+| `PUT /secrets/{name}` | body `{"value": "…"}`: adds or replaces. Local only |
+| `DELETE /secrets/{name}` | removes. Local only |
+| `POST /secrets/unlock` | body `{"passphrase": "…"}`: opens a passphrase-locked vault until the server stops. Local only; `403` for a wrong passphrase, `423` from the other routes while locked |
+
+## Notifications, stats and guards
+
+| Endpoint | Does |
+|---|---|
+| `GET /notifications?limit=50` | `items[{id, kind, session_id, title, body, url, created_at, read}]` and `unread`. Kinds: `approval`, `done`, `failed`, `violation`, `deferred`, `update` |
+| `POST /notifications/read` | body `{"ids": [...]}`; empty marks everything read |
+| `GET /notifications/events` | server-sent events, one `notification` per new item (`?token=` accepted) |
+| `GET /update?refresh=1` | `current`, `latest`, `available`, `url`, `checked_at`. Checks the GitHub release at most once a day; off with `updates.check: false` |
+| `GET /stats?days=30` | `stats`: runs, done, failed, verified rate, repairs, files changed, blocked actions, approvals, cost, cache hit rate, median duration, `by_day[]` |
+| `GET /forecast?workspace=/path&mode=smart` | what similar finished runs cost and took: `basis`, `samples`, `cost_usd`, `cost_high_usd`, `seconds`, `seconds_high`, `done_rate` |
+| `GET /guards?workspace=/path` | invariants every new run in that project gets |
+| `POST /guards` | body `{"workspace", "invariant", "source"}` |
+| `DELETE /guards` | body `{"workspace", "invariant"}` |
+| `POST /sessions/{id}/trajectory` | what-if: body `{"invariants": [...]}`; replays the finished run against extra rules and returns `would_block[]` |
+| `POST /sessions/{id}/revert` | undoes the file changes of the session's last task: `{"reverted": n}` |
+| `GET /sessions/{id}/receipt` | a hash-chained summary of the run (`head`, `events`, `invariants_hold`, `violations`), verifiable with `kite receipt --verify` |
+
 ## Results and accounting
 
 | Endpoint | Returns |

@@ -2,6 +2,14 @@ import { KiteError } from "./error.js";
 import type { KiteEvent } from "./events.js";
 import { parseSSE, type SSEMessage } from "./sse.js";
 import type {
+  Forecast,
+  Guard,
+  NotificationsResponse,
+  Receipt,
+  SecretsResponse,
+  StatsResponse,
+  UpdateInfo,
+  WhatIfResponse,
   TrajectoryReport,
   ApiKey,
   ApprovalDecision,
@@ -183,9 +191,94 @@ export class KiteClient {
     return this.request("POST", `/sessions/${seg(id)}/approvals/${seg(approvalId)}`, { body: { decision } });
   }
 
+  /** Answers a question the agent asked with `ask_user`. */
+  answer(id: string, approvalId: string, text: string): Promise<ApprovalResponse> {
+    return this.request("POST", `/sessions/${seg(id)}/approvals/${seg(approvalId)}`, { body: { answer: text } });
+  }
+
   /** Denies an approval request. */
   deny(id: string, approvalId: string): Promise<ApprovalResponse> {
     return this.approve(id, approvalId, "deny");
+  }
+
+  // ---------- notifications, stats, guards ----------
+
+  /** `GET /notifications`: what needs attention, newest first. */
+  notifications(options: { limit?: number } = {}): Promise<NotificationsResponse> {
+    return this.request("GET", "/notifications", { query: { limit: options.limit } });
+  }
+
+  /** Marks notifications read; no ids marks all. */
+  markNotificationsRead(ids: string[] = []): Promise<{ ok: boolean }> {
+    return this.request("POST", "/notifications/read", { body: { ids } });
+  }
+
+  /** `GET /update`: whether a newer Kite release exists. */
+  update(options: { refresh?: boolean } = {}): Promise<UpdateInfo> {
+    return this.request("GET", "/update", { query: { refresh: options.refresh ? 1 : undefined } });
+  }
+
+  /** `GET /stats`: task outcomes over the last `days`. */
+  stats(options: { days?: number } = {}): Promise<StatsResponse> {
+    return this.request("GET", "/stats", { query: { days: options.days } });
+  }
+
+  /** `GET /forecast`: what similar finished runs cost and took. */
+  forecast(workspace: string, mode?: string): Promise<Forecast> {
+    return this.request("GET", "/forecast", { query: { workspace, mode } });
+  }
+
+  /** Invariants every new run in `workspace` gets. */
+  async guards(workspace: string): Promise<Guard[]> {
+    const r = await this.request<{ guards: Guard[] | null }>("GET", "/guards", { query: { workspace } });
+    return r.guards ?? [];
+  }
+
+  async addGuard(workspace: string, invariant: string, source?: string): Promise<Guard[]> {
+    const r = await this.request<{ guards: Guard[] | null }>("POST", "/guards", { body: { workspace, invariant, source } });
+    return r.guards ?? [];
+  }
+
+  async removeGuard(workspace: string, invariant: string): Promise<Guard[]> {
+    const r = await this.request<{ guards: Guard[] | null }>("DELETE", "/guards", { body: { workspace, invariant } });
+    return r.guards ?? [];
+  }
+
+  /** Replays a finished run against extra invariants: what would they have blocked? */
+  whatIf(id: string, invariants: string[]): Promise<WhatIfResponse> {
+    return this.request("POST", `/sessions/${seg(id)}/trajectory`, { body: { invariants } });
+  }
+
+  /** Undoes the file changes of the session's last task. */
+  revert(id: string): Promise<{ reverted: number }> {
+    return this.request("POST", `/sessions/${seg(id)}/revert`);
+  }
+
+  /** A hash-chained summary of the run. */
+  receipt(id: string): Promise<Receipt> {
+    return this.request("GET", `/sessions/${seg(id)}/receipt`);
+  }
+
+  // ---------- secrets ----------
+
+  /** Names and usage of the vault's secrets. No call returns a value. */
+  secrets(): Promise<SecretsResponse> {
+    return this.request("GET", "/secrets");
+  }
+
+  /** Adds or replaces a secret. Only accepted from the machine Kite runs on. */
+  setSecret(name: string, value: string): Promise<{ ok: boolean; name: string }> {
+    return this.request("PUT", `/secrets/${seg(name)}`, { body: { value } });
+  }
+
+  /** Deletes a secret. Only accepted from the machine Kite runs on. */
+  deleteSecret(name: string): Promise<{ ok: boolean }> {
+    return this.request("DELETE", `/secrets/${seg(name)}`);
+  }
+
+  /** Opens a passphrase-locked vault until the server stops. Local only. */
+  unlockSecrets(passphrase: string): Promise<{ ok: boolean; locked: boolean }> {
+    return this.request("POST", "/secrets/unlock", { body: { passphrase } });
   }
 
   // ---------- accounting ----------

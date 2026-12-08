@@ -110,6 +110,12 @@ export interface ApprovalRequest {
   action: Action;
   reason: string;
   prediction?: Prediction;
+  /** Set when the agent asks the user something (`ask_user`); reply with `answer()`. */
+  question?: string;
+  options?: string[];
+  /** Set when the request is about sending a vault secret to `target`. */
+  secret?: string;
+  target?: string;
 }
 
 /** `POST /sessions/{id}/approvals/{approval_id}`. */
@@ -306,4 +312,117 @@ export interface TrajectoryReport {
   violations: { rule: string; subject: string }[];
   /** The logic program (facts are not included) that was evaluated. */
   program: string;
+}
+
+// ---------- notifications, stats, guards, secrets ----------
+
+export interface Notification {
+  id: string;
+  kind: "approval" | "done" | "failed" | "violation" | "deferred" | "update" | (string & {});
+  session_id?: string;
+  title: string;
+  body?: string;
+  url?: string;
+  created_at: string;
+  read: boolean;
+}
+
+export interface NotificationsResponse {
+  items: Notification[];
+  unread: number;
+}
+
+export interface UpdateInfo {
+  current: string;
+  latest?: string;
+  available: boolean;
+  url?: string;
+  checked_at?: string;
+  [key: string]: unknown;
+}
+
+export interface Stats {
+  days: number;
+  runs: number;
+  done: number;
+  failed: number;
+  cancelled: number;
+  verified: number;
+  verified_rate: number;
+  repairs: number;
+  files_changed: number;
+  actions: number;
+  blocked: number;
+  blocked_by_invariant: number;
+  approvals: number;
+  cost_usd: number;
+  tokens: number;
+  cache_hit_rate: number;
+  model_calls: number;
+  median_seconds: number;
+  cost_per_done_usd: number;
+  by_day: Array<Record<string, unknown>>;
+}
+
+export interface StatsResponse {
+  stats: Stats;
+  merged_requests: number;
+}
+
+export interface Forecast {
+  basis: "workspace" | "mode" | "all" | "none";
+  samples: number;
+  cost_usd: number;
+  cost_high_usd: number;
+  seconds: number;
+  seconds_high: number;
+  done_rate: number;
+}
+
+export interface Guard {
+  workspace: string;
+  invariant: string;
+  source?: string;
+  created_at?: string;
+}
+
+export interface WhatIfResponse {
+  invariants: string[];
+  would_block: Array<Record<string, unknown>>;
+  facts: number;
+  rules: number;
+}
+
+export interface Receipt {
+  session_id: string;
+  title: string;
+  workspace: string;
+  status: string;
+  events: number;
+  head: string;
+  invariants_hold: boolean;
+  facts: number;
+  rules: number;
+  invariants: string[];
+  violations: Array<Record<string, unknown>>;
+  issued_at: string;
+  kite: string;
+}
+
+export interface SecretInfo {
+  name: string;
+  kind: "secret" | "provider";
+  used_by: string[];
+  uses: number;
+  last_used?: { name: string; session_id?: string; tool: string; target: string; at: string };
+}
+
+/** `GET /secrets`. Values are never part of any response. */
+export interface SecretsResponse {
+  protected: boolean;
+  locked: boolean;
+  /** Whether this client may add, replace or delete secrets (it runs on the Kite machine). */
+  local: boolean;
+  secrets: SecretInfo[];
+  wanted: Array<{ name: string; by: string[] }>;
 }
