@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -234,5 +235,49 @@ func TestSecretTargetIsStrictAboutTheHost(t *testing.T) {
 	// the port stays in the target the user is asked about
 	if host, _ := target("https://api.github.com:8443/x"); host != "api.github.com:8443" {
 		t.Errorf("port dropped from the approval target: %q", host)
+	}
+}
+
+// A secret is not used when its use cannot be written to the audit log.
+func TestSecretIsNotUsedWithoutAnAuditRecord(t *testing.T) {
+	fake := &fakeProvider{aux: func(kind string, req llm.Request) string { return "{}" }}
+	fake.script = func(n int, req llm.Request) (string, []llm.ToolCall) { return "ok", nil }
+	srv := httptest.NewServer(fake)
+	defer srv.Close()
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, "kite.db")
+	st, err := store.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	v := vault.Open(dir)
+	if err := v.Set("api_token", "tok-SECRET-123456"); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	a, err := New(ctx, Deps{Config: testConfig(srv.URL), Store: st, Vault: v, Approver: &scriptedApprover{}}, t.TempDir(), "workspace-write", Options{Mode: "auto"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	act := policy.Action{Tool: "http_request", Kind: policy.KindNetwork, URL: "https://api.example.com/x"}
+	args := json.RawMessage(`{"url":"https://api.example.com/x","headers":{"Authorization":"Bearer {{secret:api_token}}"}}`)
+
+	// break the audit table, as a full disk or a damaged database would
+	raw, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.Exec(`DROP TABLE audit`); err != nil {
+		t.Fatal(err)
+	}
+	raw.Close()
+
+	resolved, _, deny := a.prepareSecrets(ctx, "http_request", act, args, []string{"api_token"})
+	if deny == "" || !strings.Contains(deny, "audit log") {
+		t.Fatalf("the secret was released without an audit record: deny=%q", deny)
+	}
+	if strings.Contains(string(resolved), "tok-SECRET-123456") {
+		t.Fatal("the secret value was put into the request")
 	}
 }

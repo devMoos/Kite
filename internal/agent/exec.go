@@ -139,7 +139,7 @@ func (a *Agent) execOne(ctx context.Context, call llm.ToolCall) callOutcome {
 		if pred != nil && pred.Alternative != "" {
 			msg += " Suggested safer alternative: " + pred.Alternative
 		}
-		_ = a.deps.Store.SetAuditOutcome(context.Background(), auditID, "not executed")
+		a.auditOutcome(auditID, "not executed")
 		a.emit("tool_result", map[string]any{"id": call.ID, "tool": name, "ok": false, "denied": true, "output": msg})
 		return callOutcome{content: msg, failed: true, denied: true}
 	}
@@ -148,7 +148,7 @@ func (a *Agent) execOne(ctx context.Context, call llm.ToolCall) callOutcome {
 	if len(names) > 0 {
 		resolved, env, deny := a.prepareSecrets(ctx, name, act, args, names)
 		if deny != "" {
-			_ = a.deps.Store.SetAuditOutcome(context.Background(), auditID, "not executed")
+			a.auditOutcome(auditID, "not executed")
 			msg := "ERROR: " + deny
 			a.emit("tool_result", map[string]any{"id": call.ID, "tool": name, "ok": false, "output": msg})
 			return callOutcome{content: msg, failed: true}
@@ -184,7 +184,7 @@ func (a *Agent) execOne(ctx context.Context, call llm.ToolCall) callOutcome {
 	if !ok {
 		outcome = "error: " + truncateStr(errString(runErr), 200)
 	}
-	_ = a.deps.Store.SetAuditOutcome(context.Background(), auditID, outcome)
+	a.auditOutcome(auditID, outcome)
 	if act.Kind == policy.KindWrite && ok && a.env.Changes.Version != versionBefore {
 		if note := a.afterWriteHooks(ctx, call.ID, act); note != "" {
 			content += note
@@ -220,9 +220,10 @@ func (a *Agent) execOne(ctx context.Context, call llm.ToolCall) callOutcome {
 
 // refuse turns a call down before the policy gate, with an audit record.
 func (a *Agent) refuse(id, name string, act policy.Action, why string) callOutcome {
-	auditID, _ := a.deps.Store.Audit(context.Background(), store.AuditRecord{SessionID: a.sess.ID, Tool: name, Kind: string(act.Kind),
+	auditID, auditErr := a.deps.Store.Audit(context.Background(), store.AuditRecord{SessionID: a.sess.ID, Tool: name, Kind: string(act.Kind),
 		Summary: act.Summary, Decision: string(policy.Deny), Reason: why, DecidedBy: "secrets"})
-	_ = a.deps.Store.SetAuditOutcome(context.Background(), auditID, "not executed")
+	a.warnIf(auditErr, "write the audit log for "+name)
+	a.auditOutcome(auditID, "not executed")
 	a.emit("policy", map[string]any{"id": id, "tool": name, "decision": policy.Deny, "reason": why, "by": "secrets"})
 	msg := "DENIED by Kite: " + why + "."
 	a.emit("tool_result", map[string]any{"id": id, "tool": name, "ok": false, "denied": true, "output": msg})
@@ -298,10 +299,13 @@ func (a *Agent) gate(ctx context.Context, id, name string, act policy.Action, fa
 		}
 	}
 
-	auditID, _ := a.deps.Store.Audit(context.Background(), store.AuditRecord{
+	auditID, auditErr := a.deps.Store.Audit(context.Background(), store.AuditRecord{
 		SessionID: a.sess.ID, Tool: name, Kind: string(act.Kind), Summary: act.Summary,
 		Decision: string(verdict.Decision), Reason: verdict.Reason, DecidedBy: decidedBy,
 	})
+	if auditErr != nil {
+		a.emit("warning", map[string]any{"message": "could not write the audit log for " + name + ": " + auditErr.Error()})
+	}
 	a.emit("policy", map[string]any{"id": id, "tool": name, "decision": verdict.Decision, "reason": verdict.Reason, "by": decidedBy,
 		"predicted_harmful": pred != nil && pred.Blocks()})
 

@@ -461,7 +461,7 @@ func (a *Agent) Run(ctx context.Context, input string) (*Result, error) {
 		a.sess.Title = titleFrom(input)
 	}
 	a.sess.Status = store.StatusRunning
-	_ = a.deps.Store.UpdateSession(ctx, a.sess)
+	a.warnIf(a.deps.Store.UpdateSession(ctx, a.sess), "save the session status")
 	a.emit("session", map[string]any{"id": a.sess.ID, "workspace": a.ws.Root, "mode": a.opts.Mode, "permission": a.engine.Mode(), "task": input, "invariants": a.opts.Invariants, "fsm": fsmVersion})
 	// give quick apps a moment so their tools are there for the first step
 	a.plugins.WaitReady(2 * time.Second)
@@ -539,11 +539,12 @@ func (a *Agent) resetRunState(ctx context.Context) {
 	a.traj.Store(NewTrajectory(a.opts.Invariants))
 	a.fsm.OnTransition = func(t Transition) {
 		a.sess.State = string(t.To)
-		_ = a.deps.Store.Checkpoint(context.Background(), a.sess.ID, string(t.To), map[string]any{
+		ckErr := a.deps.Store.Checkpoint(context.Background(), a.sess.ID, string(t.To), map[string]any{
 			"transition": t, "steps": a.fsm.Steps, "repairs": a.fsm.Repairs, "plan": a.planSnapshot(),
 			"changes_version": a.env.Changes.Version, "messages": len(a.messages),
 		})
 		a.emit("state", map[string]any{"from": t.From, "to": t.To, "reason": t.Reason, "step": t.Step})
+		a.warnIf(ckErr, "write the checkpoint for state "+string(t.To))
 	}
 	a.failures, a.denials = 0, 0
 	a.toolErrors = nil

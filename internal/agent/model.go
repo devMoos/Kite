@@ -205,11 +205,12 @@ func (a *Agent) recordUsage(ctx context.Context, alias string, m config.Model, u
 	usd := cost.Compute(m.Price, u, now)
 	_, _, _, offPeak := cost.Rates(m.Price, now)
 	a.budget.add(usd)
-	_ = a.deps.Store.RecordUsage(ctx, store.UsageRecord{
+	usageErr := a.deps.Store.RecordUsage(ctx, store.UsageRecord{
 		SessionID: a.sess.ID, Time: now, Model: alias, Provider: m.Provider, PromptTokens: u.PromptTokens,
 		CachedTokens: u.CachedTokens, CompletionTokens: u.CompletionTokens, CostUSD: usd, Latency: latency,
 		OffPeak: offPeak, Estimated: u.Estimated, APIKeyID: a.sess.APIKeyID,
 	})
+	a.warnIf(usageErr, "record the usage of this model call")
 	b := a.budget.snapshot()
 	hit := 0.0
 	if u.PromptTokens > 0 {

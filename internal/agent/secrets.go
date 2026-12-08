@@ -159,8 +159,12 @@ func (a *Agent) prepareSecrets(ctx context.Context, tool string, act policy.Acti
 			decision, why = policy.Deny, "denied by user"
 		}
 		a.emit("approval", map[string]any{"id": req.ID, "decision": decision, "reason": why})
-		_, _ = a.deps.Store.Audit(context.Background(), store.AuditRecord{SessionID: a.sess.ID, Tool: tool, Kind: "secret",
-			Summary: ask.Summary, Decision: string(decision), Reason: why, DecidedBy: "user"})
+		// No record, no secret: a use that cannot be audited does not happen.
+		if _, err := a.deps.Store.Audit(context.Background(), store.AuditRecord{SessionID: a.sess.ID, Tool: tool, Kind: "secret",
+			Summary: ask.Summary, Decision: string(decision), Reason: why, DecidedBy: "user"}); err != nil {
+			a.emit("warning", map[string]any{"message": "the audit log could not be written, so secret " + n + " was not used: " + err.Error()})
+			return nil, nil, fmt.Sprintf("secret %s was not used: the audit log could not be written (%v)", n, err)
+		}
 		if !ok {
 			return nil, nil, fmt.Sprintf("the user did not allow secret %s for %s", n, target)
 		}
@@ -186,7 +190,7 @@ func (a *Agent) prepareSecrets(ctx context.Context, tool string, act policy.Acti
 		return string(b[1 : len(b)-1]) // JSON-escaped, without the quotes
 	})
 	for _, n := range names {
-		_ = a.deps.Store.RecordSecretUse(context.Background(), n, a.sess.ID, tool, target)
+		a.warnIf(a.deps.Store.RecordSecretUse(context.Background(), n, a.sess.ID, tool, target), "record the use of secret "+n)
 		a.emit("secret_use", map[string]any{"name": n, "tool": tool, "target": target})
 	}
 	return json.RawMessage(out), env, ""

@@ -463,7 +463,7 @@ func (a *Agent) mergeFile(ctx context.Context, r writerResult, rel, abs string, 
 		"paths": facts.paths, "outside_paths": facts.outside, "protected_paths": facts.protected})
 	verdict, _, auditID := a.gate(ctx, id, "merge", act, facts)
 	if verdict.Decision != policy.Allow {
-		_ = a.deps.Store.SetAuditOutcome(context.Background(), auditID, "not executed")
+		a.auditOutcome(auditID, "not executed")
 		a.emit("tool_result", map[string]any{"id": id, "tool": "merge", "ok": false, "denied": true, "output": "DENIED: " + verdict.Reason})
 		return false, verdict.Reason
 	}
@@ -490,7 +490,7 @@ func (a *Agent) mergeFile(ctx context.Context, r writerResult, rel, abs string, 
 	if err != nil {
 		outcome = "error: " + err.Error()
 	}
-	_ = a.deps.Store.SetAuditOutcome(context.Background(), auditID, outcome)
+	a.auditOutcome(auditID, outcome)
 	a.emit("tool_result", map[string]any{"id": id, "tool": "merge", "ok": err == nil, "output": outcome})
 	if err != nil {
 		return false, err.Error()

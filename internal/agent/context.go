@@ -113,7 +113,7 @@ func (a *Agent) maybeCompact(ctx context.Context) {
 	for i, m := range newMsgs {
 		anys[i] = m
 	}
-	_ = a.deps.Store.ReplaceMessages(ctx, a.sess.ID, anys)
+	a.warnIf(a.deps.Store.ReplaceMessages(ctx, a.sess.ID, anys), "save the compacted conversation")
 	after := llm.EstimateMessages(newMsgs)
 	a.emit("compact", map[string]any{"tokens_before": used, "tokens_after": after, "messages_before": len(msgs), "messages_after": len(newMsgs)})
 }

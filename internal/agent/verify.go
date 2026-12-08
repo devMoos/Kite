@@ -321,3 +321,11 @@ func (a *Agent) learn(ctx context.Context, task string, res *Result) {
 		a.emit("memory", map[string]any{"learned": lessons})
 	}
 }
+
+// warnIf reports a failed write to the store as a warning event. Such an
+// error must not stop the run, and must not pass unseen either.
+func (a *Agent) warnIf(err error, what string) {
+	if err != nil {
+		a.emit("warning", map[string]any{"message": "could not " + what + ": " + err.Error()})
+	}
+}
