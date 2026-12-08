@@ -21,6 +21,7 @@ kite security --mode threat-model --focus "the upload path" --out docs/threat-mo
 | `--diff <range>` | the git range under review; required with `--mode diff` |
 | `--out <file>` | where the report goes, inside the project (default `SECURITY-REVIEW.md`) |
 | `--focus "<text>"` | what to look at first |
+| `--route <mode>` | the router mode (`--mode` in `kite run`): `auto`, `fast`, `smart`, `max`, `cheap`, `local` |
 | `--model`, `--budget`, `--yes`, `--json`, `-v` | as in `kite run` |
 
 What the command sets up, so the prompt's own rules are enforced and not only asked for:

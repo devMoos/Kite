@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/devmoos/kite/internal/agent"
+	"github.com/devmoos/kite/internal/config"
 	"github.com/devmoos/kite/internal/skills"
 	"github.com/devmoos/kite/internal/ui"
 )
@@ -18,7 +19,7 @@ import (
 func init() {
 	register(command{name: "security", summary: "security review of a project by the built-in SecurityBot (it writes a report, nothing else)",
 		usage: `security [path] [--mode triage|audit|diff|threat-model] [--diff <range>] [--out <file>] [--focus "<text>"]
-          [--model <alias>] [--budget <usd>] [--yes] [--json] [-v]`, run: cmdSecurity})
+          [--route auto|fast|smart|max|cheap|local] [--model <alias>] [--budget <usd>] [--yes] [--json] [-v]`, run: cmdSecurity})
 }
 
 // securityModes are SecurityBot's modes as the prompt names them.
@@ -88,6 +89,7 @@ func cmdSecurity(ctx context.Context, app *App, args []string) error {
 	diff := fs.String("diff", "", "git range to review in diff mode, e.g. main..HEAD")
 	out := fs.String("out", "", "report file inside the project (default "+DefaultSecurityReport+")")
 	focus := fs.String("focus", "", "what to look at first, in your words")
+	route := fs.String("route", "", "router mode, as --mode in kite run: auto, fast, smart, max, cheap, local")
 	model := fs.String("model", "", "pin a model alias (see `kite models`)")
 	budget := fs.Float64("budget", 0, "budget in USD (default from config)")
 	yes := fs.Bool("yes", false, "approve every 'ask' decision automatically (denies still apply)")
@@ -96,6 +98,9 @@ func cmdSecurity(ctx context.Context, app *App, args []string) error {
 	pos, err := parseFlags(fs, args)
 	if err != nil {
 		return err
+	}
+	if *route != "" && !contains(config.Modes, *route) {
+		return fmt.Errorf("--route must be one of %v", config.Modes)
 	}
 	ws := cwd()
 	switch len(pos) {
@@ -109,7 +114,7 @@ func cmdSecurity(ctx context.Context, app *App, args []string) error {
 	if err != nil {
 		return err
 	}
-	plan.Options.Pin, plan.Options.BudgetUSD = *model, *budget
+	plan.Options.Mode, plan.Options.Pin, plan.Options.BudgetUSD = *route, *model, *budget
 	r := ui.NewRenderer(*verbose, *jsonOut)
 	var ap agent.Approver = &ui.TerminalApprover{In: bufio.NewReader(os.Stdin), Renderer: r, AutoApprove: *yes}
 	if !isTerminal(os.Stdin) && !*yes {
