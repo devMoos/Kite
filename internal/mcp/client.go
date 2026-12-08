@@ -1,0 +1,333 @@
+// Package mcp is a Model Context Protocol client (stdio transport) and Kite's
+// plugin system built on top of it.
+package mcp
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os/exec"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+// ProtocolVersion is the MCP revision Kite speaks.
+const ProtocolVersion = "2025-06-18"
+
+// Tool is a tool exposed by an MCP server.
+type Tool struct {
+	Name        string          `json:"name"`
+	Description string          `json:"description"`
+	InputSchema json.RawMessage `json:"inputSchema"`
+	Annotations *struct {
+		ReadOnlyHint    *bool `json:"readOnlyHint"`
+		DestructiveHint *bool `json:"destructiveHint"`
+		OpenWorldHint   *bool `json:"openWorldHint"`
+	} `json:"annotations,omitempty"`
+}
+
+// ReadOnly reports whether the server marks the tool as read-only.
+func (t Tool) ReadOnly() bool {
+	return t.Annotations != nil && t.Annotations.ReadOnlyHint != nil && *t.Annotations.ReadOnlyHint
+}
+
+type rpcMessage struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      *json.RawMessage `json:"id,omitempty"`
+	Method  string          `json:"method,omitempty"`
+	Params  json.RawMessage `json:"params,omitempty"`
+	Result  json.RawMessage `json:"result,omitempty"`
+	Error   *rpcError       `json:"error,omitempty"`
+}
+
+type rpcError struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+}
+
+func (e *rpcError) Error() string { return fmt.Sprintf("mcp error %d: %s", e.Code, e.Message) }
+
+// Client is a connection to one MCP server process.
+type Client struct {
+	name   string
+	cmd    *exec.Cmd
+	stdin  io.WriteCloser
+	nextID atomic.Int64
+
+	mu      sync.Mutex
+	pending map[int64]chan rpcMessage
+	writeMu sync.Mutex
+	closed  chan struct{}
+	stderr  *tailBuffer
+
+	ServerName string
+}
+
+// Start launches a server and performs the initialize handshake.
+func Start(ctx context.Context, name, command string, args []string, env []string, dir string) (*Client, error) {
+	cmd := exec.Command(command, args...)
+	cmd.Env = env
+	cmd.Dir = dir
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return nil, err
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	tb := &tailBuffer{max: 4096}
+	cmd.Stderr = tb
+	if err := cmd.Start(); err != nil {
+		return nil, fmt.Errorf("start plugin %s: %w", name, err)
+	}
+	c := &Client{name: name, cmd: cmd, stdin: stdin, pending: map[int64]chan rpcMessage{}, closed: make(chan struct{}), stderr: tb}
+	go c.readLoop(stdout)
+
+	initCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	defer cancel()
+	var initRes struct {
+		ServerInfo struct {
+			Name    string `json:"name"`
+			Version string `json:"version"`
+		} `json:"serverInfo"`
+	}
+	err = c.call(initCtx, "initialize", map[string]any{
+		"protocolVersion": ProtocolVersion,
+		"capabilities":    map[string]any{},
+		"clientInfo":      map[string]any{"name": "kite", "version": "0.1.0"},
+	}, &initRes)
+	if err != nil {
+		c.Close()
+		return nil, fmt.Errorf("initialize plugin %s: %w%s", name, err, c.stderrHint())
+	}
+	c.ServerName = initRes.ServerInfo.Name
+	if err := c.notify("notifications/initialized", map[string]any{}); err != nil {
+		c.Close()
+		return nil, err
+	}
+	return c, nil
+}
+
+func (c *Client) stderrHint() string {
+	s := strings.TrimSpace(c.stderr.String())
+	if s == "" {
+		return ""
+	}
+	return "\nplugin stderr: " + s
+}
+
+func (c *Client) readLoop(r io.Reader) {
+	defer close(c.closed)
+	sc := bufio.NewScanner(r)
+	sc.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" {
+			continue
+		}
+		var msg rpcMessage
+		if err := json.Unmarshal([]byte(line), &msg); err != nil {
+			continue // servers sometimes log to stdout; ignore non-JSON lines
+		}
+		switch {
+		case msg.Method != "" && msg.ID != nil:
+			c.handleServerRequest(msg)
+		case msg.Method != "":
+			// notification from server: ignored
+		case msg.ID != nil:
+			var id int64
+			if err := json.Unmarshal(*msg.ID, &id); err != nil {
+				continue
+			}
+			c.mu.Lock()
+			ch := c.pending[id]
+			delete(c.pending, id)
+			c.mu.Unlock()
+			if ch != nil {
+				ch <- msg
+			}
+		}
+	}
+	c.mu.Lock()
+	for id, ch := range c.pending {
+		ch <- rpcMessage{Error: &rpcError{Code: -32000, Message: "plugin process exited"}}
+		delete(c.pending, id)
+	}
+	c.mu.Unlock()
+}
+
+func (c *Client) handleServerRequest(msg rpcMessage) {
+	resp := map[string]any{"jsonrpc": "2.0", "id": msg.ID}
+	switch msg.Method {
+	case "ping":
+		resp["result"] = map[string]any{}
+	case "roots/list":
+		resp["result"] = map[string]any{"roots": []any{}}
+	default:
+		resp["error"] = map[string]any{"code": -32601, "message": "method not supported by kite: " + msg.Method}
+	}
+	_ = c.write(resp)
+}
+
+func (c *Client) write(v any) error {
+	data, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	c.writeMu.Lock()
+	defer c.writeMu.Unlock()
+	_, err = c.stdin.Write(append(data, '\n'))
+	return err
+}
+
+func (c *Client) notify(method string, params any) error {
+	return c.write(map[string]any{"jsonrpc": "2.0", "method": method, "params": params})
+}
+
+func (c *Client) call(ctx context.Context, method string, params, out any) error {
+	id := c.nextID.Add(1)
+	ch := make(chan rpcMessage, 1)
+	c.mu.Lock()
+	c.pending[id] = ch
+	c.mu.Unlock()
+	if err := c.write(map[string]any{"jsonrpc": "2.0", "id": id, "method": method, "params": params}); err != nil {
+		c.mu.Lock()
+		delete(c.pending, id)
+		c.mu.Unlock()
+		return err
+	}
+	select {
+	case msg := <-ch:
+		if msg.Error != nil {
+			return msg.Error
+		}
+		if out != nil {
+			return json.Unmarshal(msg.Result, out)
+		}
+		return nil
+	case <-ctx.Done():
+		c.mu.Lock()
+		delete(c.pending, id)
+		c.mu.Unlock()
+		_ = c.notify("notifications/cancelled", map[string]any{"requestId": id, "reason": "cancelled by kite"})
+		return ctx.Err()
+	case <-c.closed:
+		return errors.New("plugin process exited" + c.stderrHint())
+	}
+}
+
+// ListTools returns all tools, following pagination.
+func (c *Client) ListTools(ctx context.Context) ([]Tool, error) {
+	var all []Tool
+	cursor := ""
+	for i := 0; i < 50; i++ {
+		params := map[string]any{}
+		if cursor != "" {
+			params["cursor"] = cursor
+		}
+		var res struct {
+			Tools      []Tool `json:"tools"`
+			NextCursor string `json:"nextCursor"`
+		}
+		if err := c.call(ctx, "tools/list", params, &res); err != nil {
+			return nil, err
+		}
+		all = append(all, res.Tools...)
+		if res.NextCursor == "" {
+			break
+		}
+		cursor = res.NextCursor
+	}
+	return all, nil
+}
+
+// CallResult is the outcome of tools/call.
+type CallResult struct {
+	Text    string
+	IsError bool
+}
+
+// CallTool invokes a tool.
+func (c *Client) CallTool(ctx context.Context, name string, args json.RawMessage) (*CallResult, error) {
+	if len(args) == 0 {
+		args = json.RawMessage("{}")
+	}
+	var res struct {
+		Content []struct {
+			Type     string `json:"type"`
+			Text     string `json:"text"`
+			MimeType string `json:"mimeType"`
+			Resource *struct {
+				URI  string `json:"uri"`
+				Text string `json:"text"`
+			} `json:"resource"`
+		} `json:"content"`
+		StructuredContent json.RawMessage `json:"structuredContent"`
+		IsError           bool            `json:"isError"`
+	}
+	if err := c.call(ctx, "tools/call", map[string]any{"name": name, "arguments": args}, &res); err != nil {
+		return nil, err
+	}
+	var parts []string
+	for _, ct := range res.Content {
+		switch ct.Type {
+		case "text":
+			parts = append(parts, ct.Text)
+		case "resource":
+			if ct.Resource != nil {
+				parts = append(parts, fmt.Sprintf("[resource %s]\n%s", ct.Resource.URI, ct.Resource.Text))
+			}
+		default:
+			parts = append(parts, fmt.Sprintf("[%s content, %s]", ct.Type, ct.MimeType))
+		}
+	}
+	if len(parts) == 0 && len(res.StructuredContent) > 0 {
+		parts = append(parts, string(res.StructuredContent))
+	}
+	return &CallResult{Text: strings.Join(parts, "\n"), IsError: res.IsError}, nil
+}
+
+// Close stops the server.
+func (c *Client) Close() error {
+	_ = c.stdin.Close()
+	done := make(chan struct{})
+	go func() {
+		_ = c.cmd.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		_ = c.cmd.Process.Kill()
+		<-done
+	}
+	return nil
+}
+
+type tailBuffer struct {
+	mu  sync.Mutex
+	max int
+	buf []byte
+}
+
+func (t *tailBuffer) Write(p []byte) (int, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.buf = append(t.buf, p...)
+	if len(t.buf) > t.max {
+		t.buf = t.buf[len(t.buf)-t.max:]
+	}
+	return len(p), nil
+}
+
+func (t *tailBuffer) String() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return string(t.buf)
+}

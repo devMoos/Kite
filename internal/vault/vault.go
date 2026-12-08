@@ -1,0 +1,264 @@
+// Package vault stores API keys and other secrets locally, per user, encrypted.
+//
+// Secrets are kept in <kite dir>/secrets.enc, encrypted with AES-256-GCM.
+// The 32-byte master key lives in <kite dir>/master.key with 0600 permissions.
+// On Windows the master key is additionally protected with DPAPI, so it can only
+// be decrypted by the same Windows user account. Secrets never leave the machine.
+package vault
+
+import (
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+)
+
+const (
+	keyFile     = "master.key"
+	secretsFile = "secrets.enc"
+)
+
+var nameRE = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$`)
+
+// Vault is an encrypted key-value store for secrets.
+type Vault struct {
+	dir string
+	mu  sync.Mutex
+}
+
+// Open returns the vault in dir.
+func Open(dir string) *Vault { return &Vault{dir: dir} }
+
+// ValidName reports whether name can be used as a secret name.
+func ValidName(name string) bool { return nameRE.MatchString(name) }
+
+// Set stores a secret.
+func (v *Vault) Set(name, value string) error {
+	if !ValidName(name) {
+		return fmt.Errorf("invalid secret name %q (letters, digits, _ . - only)", name)
+	}
+	if value == "" {
+		return errors.New("empty secret value")
+	}
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	m, err := v.load()
+	if err != nil {
+		return err
+	}
+	m[name] = value
+	return v.save(m)
+}
+
+// Get returns a secret and whether it exists.
+func (v *Vault) Get(name string) (string, bool, error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	m, err := v.load()
+	if err != nil {
+		return "", false, err
+	}
+	s, ok := m[name]
+	return s, ok, nil
+}
+
+// Delete removes a secret.
+func (v *Vault) Delete(name string) (bool, error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	m, err := v.load()
+	if err != nil {
+		return false, err
+	}
+	if _, ok := m[name]; !ok {
+		return false, nil
+	}
+	delete(m, name)
+	return true, v.save(m)
+}
+
+// Names lists stored secret names (never values).
+func (v *Vault) Names() ([]string, error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	m, err := v.load()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
+// Values returns all secret values, used to redact tool output.
+func (v *Vault) Values() []string {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	m, err := v.load()
+	if err != nil {
+		return nil
+	}
+	out := make([]string, 0, len(m))
+	for _, s := range m {
+		if len(s) >= 6 {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func (v *Vault) masterKey(create bool) ([]byte, error) {
+	path := filepath.Join(v.dir, keyFile)
+	data, err := os.ReadFile(path)
+	if err == nil {
+		key, err := unprotect(data)
+		if err != nil {
+			return nil, fmt.Errorf("unlock master key: %w", err)
+		}
+		if len(key) != 32 {
+			return nil, errors.New("master key is corrupt")
+		}
+		return key, nil
+	}
+	if !errors.Is(err, os.ErrNotExist) || !create {
+		return nil, err
+	}
+	key := make([]byte, 32)
+	if _, err := io.ReadFull(rand.Reader, key); err != nil {
+		return nil, err
+	}
+	wrapped, err := protect(key)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(v.dir, 0o700); err != nil {
+		return nil, err
+	}
+	if err := writeAtomic(path, wrapped); err != nil {
+		return nil, err
+	}
+	return key, nil
+}
+
+func (v *Vault) load() (map[string]string, error) {
+	m := map[string]string{}
+	data, err := os.ReadFile(filepath.Join(v.dir, secretsFile))
+	if errors.Is(err, os.ErrNotExist) {
+		return m, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	key, err := v.masterKey(false)
+	if err != nil {
+		return nil, err
+	}
+	gcm, err := newGCM(key)
+	if err != nil {
+		return nil, err
+	}
+	if len(data) < gcm.NonceSize() {
+		return nil, errors.New("secrets file is corrupt")
+	}
+	plain, err := gcm.Open(nil, data[:gcm.NonceSize()], data[gcm.NonceSize():], []byte("kite-vault-v1"))
+	if err != nil {
+		return nil, errors.New("cannot decrypt secrets (wrong master key or corrupt file)")
+	}
+	if err := json.Unmarshal(plain, &m); err != nil {
+		return nil, err
+	}
+	return m, nil
+}
+
+func (v *Vault) save(m map[string]string) error {
+	key, err := v.masterKey(true)
+	if err != nil {
+		return err
+	}
+	gcm, err := newGCM(key)
+	if err != nil {
+		return err
+	}
+	plain, err := json.Marshal(m)
+	if err != nil {
+		return err
+	}
+	nonce := make([]byte, gcm.NonceSize())
+	if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
+		return err
+	}
+	out := gcm.Seal(nonce, nonce, plain, []byte("kite-vault-v1"))
+	return writeAtomic(filepath.Join(v.dir, secretsFile), out)
+}
+
+func newGCM(key []byte) (cipher.AEAD, error) {
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, err
+	}
+	return cipher.NewGCM(block)
+}
+
+func writeAtomic(path string, data []byte) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".tmp-"+filepath.Base(path)+"-*")
+	if err != nil {
+		return err
+	}
+	name := tmp.Name()
+	_ = tmp.Chmod(0o600)
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		os.Remove(name)
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		os.Remove(name)
+		return err
+	}
+	if err := os.Rename(name, path); err != nil {
+		os.Remove(name)
+		return err
+	}
+	return nil
+}
+
+// Redactor replaces known secret values in text.
+type Redactor struct{ values []string }
+
+// NewRedactor builds a redactor from secret values (short values are ignored).
+func NewRedactor(values ...string) *Redactor {
+	r := &Redactor{}
+	for _, v := range values {
+		if len(v) >= 6 {
+			r.values = append(r.values, v)
+		}
+	}
+	// longest first so overlapping secrets are fully replaced
+	sort.Slice(r.values, func(i, j int) bool { return len(r.values[i]) > len(r.values[j]) })
+	return r
+}
+
+// Redact hides secret values.
+func (r *Redactor) Redact(s string) string {
+	if r == nil {
+		return s
+	}
+	for _, v := range r.values {
+		if strings.Contains(s, v) {
+			s = strings.ReplaceAll(s, v, "[REDACTED]")
+		}
+	}
+	return s
+}

@@ -1,0 +1,332 @@
+package mcp
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/devmoos/kite/internal/llm"
+	"github.com/devmoos/kite/internal/policy"
+	"github.com/devmoos/kite/internal/sandbox"
+	"github.com/devmoos/kite/internal/tools"
+)
+
+// Manifest describes a plugin (an MCP server plus Kite permissions).
+//
+//	name: github
+//	version: 1.0.0
+//	command: docker
+//	args: [run, -i, --rm, -e, GITHUB_PERSONAL_ACCESS_TOKEN, ghcr.io/github/github-mcp-server]
+//	env:
+//	  GITHUB_PERSONAL_ACCESS_TOKEN: secret:github_token
+//	permissions: [network, "secrets:github_token"]
+//	tools: [create_issue, create_pull_request, list_repos]     # empty = all
+//	readonly_tools: [list_repos, get_issue]                    # run without approval
+type Manifest struct {
+	Name          string            `yaml:"name" json:"name"`
+	Version       string            `yaml:"version" json:"version"`
+	Description   string            `yaml:"description,omitempty" json:"description,omitempty"`
+	Command       string            `yaml:"command" json:"command"`
+	Args          []string          `yaml:"args,omitempty" json:"args,omitempty"`
+	Env           map[string]string `yaml:"env,omitempty" json:"env,omitempty"`
+	Permissions   []string          `yaml:"permissions,omitempty" json:"permissions,omitempty"`
+	Tools         []string          `yaml:"tools,omitempty" json:"tools,omitempty"`
+	ReadOnlyTools []string          `yaml:"readonly_tools,omitempty" json:"readonly_tools,omitempty"`
+	Resources     []string          `yaml:"resources,omitempty" json:"resources,omitempty"`
+	Enabled       bool              `yaml:"enabled" json:"enabled"`
+	// Setup is shown to the user after `kite plugin add`.
+	Setup string `yaml:"setup,omitempty" json:"setup,omitempty"`
+}
+
+// NeedsNetwork reports whether the plugin declares network permission.
+func (m *Manifest) NeedsNetwork() bool { return m.hasPerm("network") }
+
+// Secrets lists secret names the plugin may read.
+func (m *Manifest) Secrets() []string {
+	var out []string
+	for _, p := range m.Permissions {
+		if s, ok := strings.CutPrefix(p, "secrets:"); ok {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func (m *Manifest) hasPerm(p string) bool {
+	for _, x := range m.Permissions {
+		if x == p {
+			return true
+		}
+	}
+	return false
+}
+
+var pluginNameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
+
+// Validate checks a manifest.
+func (m *Manifest) Validate() error {
+	if !pluginNameRE.MatchString(m.Name) {
+		return fmt.Errorf("plugin name %q must be lowercase letters, digits, - or _", m.Name)
+	}
+	if m.Command == "" {
+		return errors.New("plugin command is required")
+	}
+	declared := map[string]bool{}
+	for _, s := range m.Secrets() {
+		declared[s] = true
+	}
+	for k, v := range m.Env {
+		if s, ok := strings.CutPrefix(v, "secret:"); ok && !declared[s] {
+			return fmt.Errorf("env %s uses secret %q which is not declared in permissions (add \"secrets:%s\")", k, s, s)
+		}
+	}
+	return nil
+}
+
+// PluginDir returns the plugin manifest directory.
+func PluginDir(kiteDir string) string { return filepath.Join(kiteDir, "plugins") }
+
+// LoadManifests reads all installed manifests.
+func LoadManifests(kiteDir string) ([]*Manifest, error) {
+	dir := PluginDir(kiteDir)
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var out []*Manifest
+	for _, e := range entries {
+		if e.IsDir() || !(strings.HasSuffix(e.Name(), ".yaml") || strings.HasSuffix(e.Name(), ".yml")) {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(dir, e.Name()))
+		if err != nil {
+			return nil, err
+		}
+		var m Manifest
+		if err := yaml.Unmarshal(data, &m); err != nil {
+			return nil, fmt.Errorf("%s: %w", e.Name(), err)
+		}
+		if err := m.Validate(); err != nil {
+			return nil, fmt.Errorf("%s: %w", e.Name(), err)
+		}
+		out = append(out, &m)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out, nil
+}
+
+// SaveManifest installs or updates a manifest.
+func SaveManifest(kiteDir string, m *Manifest) error {
+	if err := m.Validate(); err != nil {
+		return err
+	}
+	dir := PluginDir(kiteDir)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	data, err := yaml.Marshal(m)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, m.Name+".yaml"), data, 0o600)
+}
+
+// RemoveManifest uninstalls a plugin.
+func RemoveManifest(kiteDir, name string) error {
+	if !pluginNameRE.MatchString(name) {
+		return fmt.Errorf("invalid plugin name %q", name)
+	}
+	err := os.Remove(filepath.Join(PluginDir(kiteDir), name+".yaml"))
+	if errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("plugin %q is not installed", name)
+	}
+	return err
+}
+
+// SecretLookup resolves secret names from the vault.
+type SecretLookup func(name string) (string, bool)
+
+// Manager runs the enabled plugins for one session.
+type Manager struct {
+	mu      sync.Mutex
+	clients map[string]*Client
+	tools   []tools.Tool
+	Errors  []string
+}
+
+// StartAll launches enabled plugins and returns their tools. Failures are collected, not fatal.
+func StartAll(ctx context.Context, manifests []*Manifest, ws *sandbox.Workspace, secrets SecretLookup) *Manager {
+	m := &Manager{clients: map[string]*Client{}}
+	var wg sync.WaitGroup
+	for _, man := range manifests {
+		if !man.Enabled {
+			continue
+		}
+		wg.Add(1)
+		go func(man *Manifest) {
+			defer wg.Done()
+			ts, err := m.start(ctx, man, ws, secrets)
+			m.mu.Lock()
+			defer m.mu.Unlock()
+			if err != nil {
+				m.Errors = append(m.Errors, err.Error())
+				return
+			}
+			m.tools = append(m.tools, ts...)
+		}(man)
+	}
+	wg.Wait()
+	return m
+}
+
+func (m *Manager) start(ctx context.Context, man *Manifest, ws *sandbox.Workspace, secrets SecretLookup) ([]tools.Tool, error) {
+	env := sandbox.ScrubEnv(os.Environ())
+	resolved := map[string]string{}
+	for k, v := range man.Env {
+		if name, ok := strings.CutPrefix(v, "secret:"); ok {
+			val, found := secrets(name)
+			if !found {
+				return nil, fmt.Errorf("plugin %s needs secret %q: run `kite secrets set %s`", man.Name, name, name)
+			}
+			v = val
+		}
+		v = expand(v, ws)
+		resolved[k] = v
+		env = append(env, k+"="+v)
+	}
+	args := make([]string, len(man.Args))
+	for i, a := range man.Args {
+		a = expand(a, ws)
+		// ${NAME} in args refers to the plugin's own env (so secrets can be passed as arguments)
+		for k, v := range resolved {
+			a = strings.ReplaceAll(a, "${"+k+"}", v)
+		}
+		args[i] = a
+	}
+	c, err := Start(ctx, man.Name, man.Command, args, env, ws.Root)
+	if err != nil {
+		return nil, err
+	}
+	m.mu.Lock()
+	m.clients[man.Name] = c
+	m.mu.Unlock()
+	list, err := c.ListTools(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("plugin %s: list tools: %w", man.Name, err)
+	}
+	allowed := map[string]bool{}
+	for _, t := range man.Tools {
+		allowed[t] = true
+	}
+	ro := map[string]bool{}
+	for _, t := range man.ReadOnlyTools {
+		ro[t] = true
+	}
+	var out []tools.Tool
+	for _, t := range list {
+		if len(allowed) > 0 && !allowed[t.Name] {
+			continue
+		}
+		out = append(out, &pluginTool{plugin: man.Name, tool: t, client: c, network: man.NeedsNetwork(), readOnly: ro[t.Name]})
+	}
+	return out, nil
+}
+
+// Tools returns all plugin tools.
+func (m *Manager) Tools() []tools.Tool {
+	if m == nil {
+		return nil
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return append([]tools.Tool(nil), m.tools...)
+}
+
+// Close stops all plugin processes.
+func (m *Manager) Close() {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, c := range m.clients {
+		_ = c.Close()
+	}
+	m.clients = map[string]*Client{}
+}
+
+func expand(s string, ws *sandbox.Workspace) string {
+	return strings.ReplaceAll(s, "{workspace}", ws.Root)
+}
+
+var toolNameSanitizer = regexp.MustCompile(`[^a-zA-Z0-9_-]`)
+
+// pluginTool adapts an MCP tool to Kite's tool interface.
+type pluginTool struct {
+	plugin   string
+	tool     Tool
+	client   *Client
+	network  bool
+	readOnly bool // from manifest only: server hints are not trusted for policy
+}
+
+func (p *pluginTool) Name() string {
+	n := "mcp__" + p.plugin + "__" + toolNameSanitizer.ReplaceAllString(p.tool.Name, "_")
+	if len(n) > 64 {
+		n = n[:64]
+	}
+	return n
+}
+
+func (p *pluginTool) Def() llm.ToolDef {
+	schema := p.tool.InputSchema
+	if len(schema) == 0 || string(schema) == "null" {
+		schema = json.RawMessage(`{"type":"object","properties":{}}`)
+	}
+	desc := fmt.Sprintf("[plugin %s] %s", p.plugin, p.tool.Description)
+	if len(desc) > 1024 {
+		desc = desc[:1024]
+	}
+	return llm.ToolDef{Type: "function", Function: llm.FunctionDef{Name: p.Name(), Description: desc, Parameters: schema}}
+}
+
+func (p *pluginTool) Action(env *tools.Env, args json.RawMessage) (policy.Action, error) {
+	summary := fmt.Sprintf("%s/%s %s", p.plugin, p.tool.Name, compact(args, 200))
+	return policy.Action{Tool: p.Name(), Kind: policy.KindPlugin, Plugin: p.plugin, PluginTool: p.tool.Name,
+		PluginNetwork: p.network, PluginReadOnly: p.readOnly, Summary: summary}, nil
+}
+
+func (p *pluginTool) Run(ctx context.Context, env *tools.Env, args json.RawMessage) (string, error) {
+	res, err := p.client.CallTool(ctx, p.tool.Name, args)
+	if err != nil {
+		return "", err
+	}
+	text := res.Text
+	if env != nil && env.MaxOutput > 0 && len(text) > env.MaxOutput {
+		text = text[:env.MaxOutput] + "\n… [plugin output truncated]"
+	}
+	if res.IsError {
+		return text, errors.New("plugin tool reported an error")
+	}
+	return text, nil
+}
+
+func compact(raw json.RawMessage, max int) string {
+	s := strings.Join(strings.Fields(string(raw)), " ")
+	if len(s) > max {
+		s = s[:max] + "…"
+	}
+	return s
+}

@@ -1,0 +1,234 @@
+package agent
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/devmoos/kite/internal/llm"
+	"github.com/devmoos/kite/internal/policy"
+	"github.com/devmoos/kite/internal/store"
+)
+
+// VerifyReport is the verifier's result.
+type VerifyReport struct {
+	OK      bool
+	Checked int
+	Summary string
+	Text    string
+}
+
+// verify runs the verifier layer:
+//  1. machine-checkable postconditions from the spec (file predicates)
+//  2. verification commands (tests, lint, typecheck) through the policy gate
+//  3. diff review against the acceptance criteria and manual postconditions
+func (a *Agent) verify(ctx context.Context) VerifyReport {
+	var lines []string
+	failed := 0
+	checked := 0
+	ranCmd := map[string]bool{}
+
+	var conds []Condition
+	if a.spec != nil {
+		conds = a.spec.Postconditions
+	}
+	var manual []string
+	for _, c := range conds {
+		kind, arg, _ := strings.Cut(c.Check, ":")
+		switch kind {
+		case "manual":
+			manual = append(manual, c.Description)
+		case "command":
+			ranCmd[arg] = true
+			ok, out := a.runVerifyCommand(ctx, arg)
+			checked++
+			if !ok {
+				failed++
+			}
+			lines = append(lines, formatCheck(ok, c.Predicate(), out))
+		default:
+			ok, detail, err := checkCondition(a.ws, c)
+			checked++
+			if err != nil {
+				ok, detail = false, err.Error()
+			}
+			if !ok {
+				failed++
+			}
+			lines = append(lines, formatCheck(ok, c.Predicate(), detail))
+		}
+	}
+	for _, cmd := range a.verifyCommands() {
+		if ranCmd[cmd] {
+			continue
+		}
+		ok, out := a.runVerifyCommand(ctx, cmd)
+		checked++
+		if !ok {
+			failed++
+		}
+		lines = append(lines, formatCheck(ok, fmt.Sprintf("command(%q)", cmd), out))
+	}
+
+	changes := a.env.Changes.Changes()
+	if a.cfg.Agent.AutoVerify && len(changes) > 0 && a.spec != nil && (len(a.spec.Acceptance) > 0 || len(manual) > 0) {
+		ok, review := a.reviewDiff(ctx, append(append([]string(nil), a.spec.Acceptance...), manual...))
+		if review != "" {
+			checked++
+			if !ok {
+				failed++
+			}
+			lines = append(lines, formatCheck(ok, "diff_review(acceptance_criteria)", review))
+		}
+	}
+
+	a.verifiedVersion = a.env.Changes.Version
+	rep := VerifyReport{OK: failed == 0, Checked: checked}
+	switch {
+	case checked == 0:
+		rep.Summary = "no verification available (no tests or checks configured)"
+	case failed == 0:
+		rep.Summary = fmt.Sprintf("all %d checks passed", checked)
+	default:
+		rep.Summary = fmt.Sprintf("%d of %d checks failed", failed, checked)
+	}
+	rep.Text = "Verification: " + rep.Summary + "\n" + strings.Join(lines, "\n")
+	a.lastVerify = rep.Text
+	a.emit("verify", map[string]any{"ok": rep.OK, "checked": checked, "failed": failed, "summary": rep.Summary, "report": truncateStr(rep.Text, 8000)})
+	return rep
+}
+
+func formatCheck(ok bool, what, detail string) string {
+	mark := "PASS"
+	if !ok {
+		mark = "FAIL"
+	}
+	detail = strings.TrimSpace(detail)
+	if detail == "" {
+		return fmt.Sprintf("[%s] %s", mark, what)
+	}
+	return fmt.Sprintf("[%s] %s\n%s", mark, what, indent(truncateStr(detail, 3000)))
+}
+
+func indent(s string) string {
+	return "    " + strings.ReplaceAll(s, "\n", "\n    ")
+}
+
+// runVerifyCommand executes a verification command through the policy gate.
+func (a *Agent) runVerifyCommand(ctx context.Context, cmd string) (bool, string) {
+	act := policy.Action{Tool: "verify", Kind: policy.KindExec, Command: cmd, Summary: "$ " + cmd}
+	v := a.engine.Evaluate(act)
+	by := "policy"
+	if v.Decision == policy.Ask && a.deps.Approver != nil && !a.opts.Subagent {
+		req := ApprovalRequest{ID: store.NewID("apr"), SessionID: a.sess.ID, Action: act, Reason: "verification: " + v.Reason}
+		a.emit("approval_request", map[string]any{"id": req.ID, "action": act, "reason": req.Reason})
+		ans, err := a.deps.Approver.Approve(ctx, req)
+		by = "user"
+		switch {
+		case err == nil && ans == ApproveAlways:
+			a.engine.Grant(act)
+			v = policy.Verdict{Decision: policy.Allow, Reason: "approved by user for this session"}
+		case err == nil && ans == ApproveOnce:
+			v = policy.Verdict{Decision: policy.Allow, Reason: "approved by user"}
+		default:
+			v = policy.Verdict{Decision: policy.Deny, Reason: "denied by user"}
+		}
+		a.emit("approval", map[string]any{"id": req.ID, "decision": v.Decision, "reason": v.Reason})
+	}
+	id, _ := a.deps.Store.Audit(context.Background(), store.AuditRecord{SessionID: a.sess.ID, Tool: "verify", Kind: "exec",
+		Summary: act.Summary, Decision: string(v.Decision), Reason: v.Reason, DecidedBy: by})
+	if v.Decision != policy.Allow {
+		_ = a.deps.Store.SetAuditOutcome(context.Background(), id, "not executed")
+		return false, "not run: " + v.Reason
+	}
+	res, err := a.env.Exec.Run(ctx, cmd, 10*time.Minute)
+	if err != nil {
+		_ = a.deps.Store.SetAuditOutcome(context.Background(), id, "error: "+err.Error())
+		return false, err.Error()
+	}
+	_ = a.deps.Store.SetAuditOutcome(context.Background(), id, fmt.Sprintf("exit %d", res.ExitCode))
+	out := a.redact.Redact(res.Output)
+	if res.ExitCode == 0 {
+		// passing output is noise; keep only the tail
+		if len(out) > 600 {
+			out = "…" + out[len(out)-600:]
+		}
+		return true, out
+	}
+	return false, fmt.Sprintf("exit code %d\n%s", res.ExitCode, out)
+}
+
+const reviewPrompt = `You review a code change against acceptance criteria. Be strict but fair; judge only what the diff shows.
+Respond with ONE JSON object: {"pass": boolean, "issues": [string]} — issues must be concrete and actionable.`
+
+func (a *Agent) reviewDiff(ctx context.Context, criteria []string) (bool, string) {
+	d := a.env.Changes.Diff()
+	if len(d) > 40000 {
+		d = d[:40000] + "\n… (diff truncated)"
+	}
+	user := "Acceptance criteria:\n- " + strings.Join(criteria, "\n- ") + "\n\nDiff:\n" + d
+	out, err := a.auxCall(ctx, "review", []llm.Message{{Role: "system", Content: reviewPrompt}, {Role: "user", Content: user}}, 600)
+	if err != nil {
+		return true, ""
+	}
+	var r struct {
+		Pass   bool     `json:"pass"`
+		Issues []string `json:"issues"`
+	}
+	if err := decodeJSONObject(out, &r); err != nil {
+		return true, ""
+	}
+	if r.Pass {
+		return true, "reviewer: acceptance criteria met"
+	}
+	return false, "reviewer issues:\n- " + strings.Join(r.Issues, "\n- ")
+}
+
+const reflectPrompt = `You are the reflection step of a coding agent that learns across runs.
+Given a finished run, extract at most 3 short, general, reusable lessons for future runs IN THIS PROJECT
+(e.g. "Run make generate before go test in this repo", "Tests need the TZ=UTC env var").
+Only include lessons supported by the evidence. If nothing is worth learning, return an empty list.
+Respond with ONE JSON object: {"summary": string (one sentence), "lessons": [string]}`
+
+// learn records the episode and, when the run struggled, reflects to extract lessons (procedural memory).
+func (a *Agent) learn(ctx context.Context, task string, res *Result) {
+	success := res.State == StateDone
+	files := make([]string, 0, len(res.Changes))
+	for _, c := range res.Changes {
+		files = append(files, c.Path)
+	}
+	summary := fmt.Sprintf("%s → %s (%d steps, %d repairs, %s, files: %s)", titleFrom(task), res.State, res.Steps, res.Repairs,
+		fmt.Sprintf("$%.4f", res.CostUSD), strings.Join(files, ", "))
+	var lessons []string
+	struggled := a.fsm.Repairs > 0 || len(a.toolErrors) > 0 || a.denials > 0 || !success
+	if struggled && res.State != StateCancelled {
+		ev := map[string]any{"task": task, "final_state": res.State, "repairs": a.fsm.Repairs, "tool_errors": a.toolErrors,
+			"policy_denials": a.denials, "last_verification": truncateStr(a.lastVerify, 3000), "files_changed": files, "error": res.Error}
+		data, _ := json.Marshal(ev)
+		out, err := a.auxCall(ctx, "reflect", []llm.Message{{Role: "system", Content: reflectPrompt}, {Role: "user", Content: string(data)}}, 400)
+		if err == nil {
+			var r struct {
+				Summary string   `json:"summary"`
+				Lessons []string `json:"lessons"`
+			}
+			if decodeJSONObject(out, &r) == nil {
+				if r.Summary != "" {
+					summary = r.Summary + " — " + summary
+				}
+				if len(r.Lessons) > 3 {
+					r.Lessons = r.Lessons[:3]
+				}
+				lessons = r.Lessons
+			}
+		}
+	}
+	if err := a.mem.RecordEpisode(ctx, summary, success, lessons, a.usedMemories); err != nil {
+		a.emit("warning", map[string]any{"message": "memory: " + err.Error()})
+		return
+	}
+	if len(lessons) > 0 {
+		a.emit("memory", map[string]any{"learned": lessons})
+	}
+}

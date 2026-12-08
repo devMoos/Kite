@@ -1,0 +1,114 @@
+package agent
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"sync"
+
+	"github.com/devmoos/kite/internal/router"
+	"github.com/devmoos/kite/internal/store"
+)
+
+// Workflows chosen by the scheduler.
+const (
+	WorkflowDirect   = "direct"   // single agent, no verification (questions, research)
+	WorkflowSingle   = "single"   // single agent with verification
+	WorkflowParallel = "parallel" // parallel read-only subagents first, then single agent with verification
+)
+
+// SchedulePlan is the scheduler's decision for a run.
+type SchedulePlan struct {
+	Workflow  string
+	Verify    bool
+	Foresight string
+	Reason    string
+}
+
+// schedule picks the cheapest workflow that fits the task. It is re-evaluated
+// during the run through gate signals (consecutive failures escalate the model
+// tier in the router and switch foresight to every side-effecting action).
+func (a *Agent) schedule(class router.Class, spec *Spec) SchedulePlan {
+	p := SchedulePlan{Workflow: WorkflowSingle, Verify: a.cfg.Agent.AutoVerify, Foresight: a.foresightMode}
+	switch {
+	case class.Kind == router.KindChat:
+		p.Workflow, p.Verify, p.Reason = WorkflowDirect, false, "short question: one agent, no verification"
+	case len(spec.Subtasks) >= 2 && !a.opts.Subagent && a.opts.Mode != "cheap":
+		p.Workflow, p.Reason = WorkflowParallel, fmt.Sprintf("%d independent investigations run in parallel first", len(spec.Subtasks))
+	case class.Kind == router.KindResearch:
+		p.Workflow, p.Reason = WorkflowSingle, "research: one agent, verify only if files change"
+	default:
+		p.Reason = "single agent with verification"
+	}
+	if spec.Critical && p.Foresight != "off" {
+		p.Foresight = "risky"
+		p.Reason += "; critical task: predicting outcomes of commands and plugin calls"
+	}
+	if a.opts.NoVerify {
+		p.Verify = false
+	}
+	return p
+}
+
+// spawn runs read-only subagents in parallel, each with an isolated context,
+// and returns their final reports (merged into the parent context by the caller).
+func (a *Agent) spawn(ctx context.Context, tasks []string) ([]string, error) {
+	if a.opts.Subagent {
+		return nil, fmt.Errorf("subagents cannot spawn subagents")
+	}
+	if len(tasks) > 4 {
+		tasks = tasks[:4]
+	}
+	reports := make([]string, len(tasks))
+	var wg sync.WaitGroup
+	for i, task := range tasks {
+		wg.Add(1)
+		go func(i int, task string) {
+			defer wg.Done()
+			reports[i] = a.runSubagent(ctx, task)
+		}(i, task)
+	}
+	wg.Wait()
+	return reports, nil
+}
+
+func (a *Agent) runSubagent(ctx context.Context, task string) string {
+	child := &store.Session{ParentID: a.sess.ID, Workspace: a.ws.Root, Mode: a.opts.Mode, Permission: "read-only", Title: "subagent: " + titleFrom(task)}
+	if err := a.deps.Store.CreateSession(ctx, child); err != nil {
+		return "subagent failed: " + err.Error()
+	}
+	mode := "fast"
+	switch a.opts.Mode {
+	case "local", "max":
+		mode = a.opts.Mode
+	}
+	deps := a.deps
+	deps.Approver = nil
+	sink := a.deps.Sink
+	parentID := a.sess.ID
+	deps.Sink = func(ev Event) {
+		if sink == nil || ev.Type == "delta" || ev.Type == "reasoning" {
+			return
+		}
+		// surface subagent activity on the parent stream, tagged
+		if ev.Type == "tool_call" || ev.Type == "done" {
+			sink(Event{SessionID: parentID, Type: "subagent", Time: ev.Time, Data: map[string]any{"subagent": child.ID, "task": task, "event": ev.Type, "data": ev.Data}})
+		}
+	}
+	sub, err := build(ctx, deps, child, a.ws, Options{Mode: mode, Subagent: true, NoCompile: true, NoVerify: true, NoPlugins: true, MaxSteps: 15, Foresight: "off"}, a)
+	if err != nil {
+		return "subagent failed: " + err.Error()
+	}
+	sub.engine = a.engine.ReadOnlyCopy()
+	a.emit("subagent", map[string]any{"subagent": child.ID, "task": task, "event": "start"})
+	prompt := "You are a read-only research subagent. Investigate and report facts with file paths and line numbers. Do not propose to edit files yourself; you cannot. Keep the report under 400 words.\n\nTask: " + task
+	res, err := sub.Run(ctx, prompt)
+	if err != nil && (res == nil || res.Final == "") {
+		return "subagent failed: " + err.Error()
+	}
+	out := strings.TrimSpace(res.Final)
+	if out == "" {
+		out = "(no findings)"
+	}
+	return out
+}

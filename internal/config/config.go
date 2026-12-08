@@ -1,0 +1,348 @@
+// Package config loads Kite's per-user configuration.
+//
+// Everything Kite stores lives in one per-user directory:
+//
+//	Linux:   $XDG_CONFIG_HOME/kite  (usually ~/.config/kite)
+//	macOS:   ~/Library/Application Support/kite
+//	Windows: %AppData%\kite
+//
+// The directory can be overridden with the KITE_HOME environment variable.
+package config
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"gopkg.in/yaml.v3"
+)
+
+// Provider is an OpenAI-compatible model endpoint.
+type Provider struct {
+	BaseURL string `yaml:"base_url"`
+	// KeyEnv lists environment variables checked for an API key before the vault.
+	KeyEnv []string `yaml:"key_env,omitempty"`
+	// Local providers (Ollama, vLLM) need no API key and never leave the machine.
+	Local   bool              `yaml:"local,omitempty"`
+	Headers map[string]string `yaml:"headers,omitempty"`
+	// TimeoutSec bounds a single model request (default 300).
+	TimeoutSec int `yaml:"timeout_sec,omitempty"`
+}
+
+// Price is USD per one million tokens.
+type Price struct {
+	Input       float64 `yaml:"input"`
+	CachedInput float64 `yaml:"cached_input"`
+	Output      float64 `yaml:"output"`
+	// OffPeak is an optional discounted window (times in UTC, "HH:MM").
+	OffPeak *PriceWindow `yaml:"off_peak,omitempty"`
+}
+
+// PriceWindow describes time-of-day pricing.
+type PriceWindow struct {
+	StartUTC    string  `yaml:"start_utc"`
+	EndUTC      string  `yaml:"end_utc"`
+	Input       float64 `yaml:"input"`
+	CachedInput float64 `yaml:"cached_input"`
+	Output      float64 `yaml:"output"`
+}
+
+// Model maps a Kite model alias to a provider model.
+type Model struct {
+	Provider      string   `yaml:"provider"`
+	ID            string   `yaml:"id"`
+	ContextWindow int      `yaml:"context_window"`
+	MaxOutput     int      `yaml:"max_output,omitempty"`
+	Price         Price    `yaml:"price"`
+	Tags          []string `yaml:"tags,omitempty"`
+	NoTools       bool     `yaml:"no_tools,omitempty"`
+}
+
+// Budget limits spending. Zero means unlimited.
+type Budget struct {
+	PerTaskUSD float64 `yaml:"per_task_usd"`
+	DailyUSD   float64 `yaml:"daily_usd"`
+	// DowngradeAt is the fraction of a budget after which the router drops a tier.
+	DowngradeAt float64 `yaml:"downgrade_at"`
+}
+
+// Policy configures the host-side policy gate.
+type Policy struct {
+	// Permission is the default permission mode: read-only, workspace-write, ask, full.
+	Permission string `yaml:"permission"`
+	// AllowCommands are command prefixes that run without asking in workspace-write mode.
+	AllowCommands []string `yaml:"allow_commands"`
+	// AskCommands always require approval (unless mode is full).
+	AskCommands []string `yaml:"ask_commands"`
+	// DenyCommands are never executed, in any mode.
+	DenyCommands []string `yaml:"deny_commands"`
+	// NetworkCommands need network permission.
+	NetworkCommands []string `yaml:"network_commands"`
+	// Network enables outbound network for tools (fetch, network commands, plugins).
+	Network bool `yaml:"network"`
+	// NetworkAllow is a domain allowlist for the fetch tool when network is enabled.
+	// Empty means any domain.
+	NetworkAllow []string `yaml:"network_allow"`
+	// ProtectedPaths are glob patterns that always require approval to read or write.
+	ProtectedPaths []string `yaml:"protected_paths"`
+	// CommandTimeoutSec bounds every shell command.
+	CommandTimeoutSec int `yaml:"command_timeout_sec"`
+	// MaxOutputBytes caps tool output returned to the model.
+	MaxOutputBytes int `yaml:"max_output_bytes"`
+}
+
+// Sandbox configures optional OS-level isolation for shell commands.
+type Sandbox struct {
+	// Isolation: "none" or "bwrap" (Linux bubblewrap).
+	Isolation string `yaml:"isolation"`
+	// Writable extra directories inside the sandbox (e.g. build caches). ~ is expanded.
+	Writable []string `yaml:"writable,omitempty"`
+}
+
+// Agent tunes the orchestrator loop.
+type Agent struct {
+	MaxSteps      int  `yaml:"max_steps"`
+	MaxRepairs    int  `yaml:"max_repairs"`
+	AutoVerify    bool `yaml:"auto_verify"`
+	CompactAtFrac float64 `yaml:"compact_at_frac"`
+	Temperature   float64 `yaml:"temperature"`
+	// EscalateAfter consecutive failures the router moves to a stronger tier.
+	EscalateAfter int `yaml:"escalate_after"`
+}
+
+// Server configures the HTTP API.
+type Server struct {
+	Addr          string `yaml:"addr"`
+	RatePerMinute int    `yaml:"rate_per_minute"`
+	// MaxPermission caps the permission an API client may request.
+	MaxPermission string `yaml:"max_permission"`
+}
+
+// Config is the whole user configuration.
+type Config struct {
+	DefaultMode string              `yaml:"default_mode"`
+	Providers   map[string]Provider `yaml:"providers"`
+	Models      map[string]Model    `yaml:"models"`
+	// Tiers map router tiers (fast, standard, strong, long, local) to ordered model aliases.
+	Tiers   map[string][]string `yaml:"tiers"`
+	Budget  Budget              `yaml:"budget"`
+	Policy  Policy              `yaml:"policy"`
+	Sandbox Sandbox             `yaml:"sandbox"`
+	Agent   Agent               `yaml:"agent"`
+	Server  Server              `yaml:"server"`
+
+	path string
+}
+
+// Path returns the file the config was loaded from.
+func (c *Config) Path() string { return c.path }
+
+// Dir returns Kite's per-user directory, creating it if needed.
+func Dir() (string, error) {
+	if d := os.Getenv("KITE_HOME"); d != "" {
+		return d, os.MkdirAll(d, 0o700)
+	}
+	base, err := os.UserConfigDir()
+	if err != nil {
+		home, herr := os.UserHomeDir()
+		if herr != nil {
+			return "", fmt.Errorf("cannot locate config dir: %w", err)
+		}
+		base = filepath.Join(home, ".config")
+	}
+	d := filepath.Join(base, "kite")
+	return d, os.MkdirAll(d, 0o700)
+}
+
+// Load reads config.yaml from the Kite directory, creating it with defaults on first run.
+func Load() (*Config, error) {
+	dir, err := Dir()
+	if err != nil {
+		return nil, err
+	}
+	return LoadFile(filepath.Join(dir, "config.yaml"))
+}
+
+// LoadFile reads a config file, writing defaults if it does not exist.
+func LoadFile(path string) (*Config, error) {
+	cfg := Default()
+	cfg.path = path
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		if err := cfg.Save(); err != nil {
+			return nil, err
+		}
+		return cfg, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := yaml.Unmarshal(data, cfg); err != nil {
+		return nil, fmt.Errorf("parse %s: %w", path, err)
+	}
+	cfg.path = path
+	cfg.fill()
+	return cfg, cfg.Validate()
+}
+
+// Save writes the config back to disk.
+func (c *Config) Save() error {
+	data, err := yaml.Marshal(c)
+	if err != nil {
+		return err
+	}
+	header := "# Kite configuration. Docs: https://github.com/devmoos/kite#configuration\n" +
+		"# Model prices are USD per 1M tokens. Providers change prices often: verify them.\n"
+	if err := os.MkdirAll(filepath.Dir(c.path), 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(c.path, append([]byte(header), data...), 0o600)
+}
+
+// fill sets zero values that must not stay zero.
+func (c *Config) fill() {
+	d := Default()
+	if c.DefaultMode == "" {
+		c.DefaultMode = d.DefaultMode
+	}
+	if c.Policy.Permission == "" {
+		c.Policy.Permission = d.Policy.Permission
+	}
+	if c.Policy.CommandTimeoutSec <= 0 {
+		c.Policy.CommandTimeoutSec = d.Policy.CommandTimeoutSec
+	}
+	if c.Policy.MaxOutputBytes <= 0 {
+		c.Policy.MaxOutputBytes = d.Policy.MaxOutputBytes
+	}
+	if c.Agent.MaxSteps <= 0 {
+		c.Agent.MaxSteps = d.Agent.MaxSteps
+	}
+	if c.Agent.CompactAtFrac <= 0 || c.Agent.CompactAtFrac >= 1 {
+		c.Agent.CompactAtFrac = d.Agent.CompactAtFrac
+	}
+	if c.Agent.EscalateAfter <= 0 {
+		c.Agent.EscalateAfter = d.Agent.EscalateAfter
+	}
+	if c.Budget.DowngradeAt <= 0 || c.Budget.DowngradeAt > 1 {
+		c.Budget.DowngradeAt = d.Budget.DowngradeAt
+	}
+	if c.Server.Addr == "" {
+		c.Server.Addr = d.Server.Addr
+	}
+	if c.Server.RatePerMinute <= 0 {
+		c.Server.RatePerMinute = d.Server.RatePerMinute
+	}
+	if c.Server.MaxPermission == "" {
+		c.Server.MaxPermission = d.Server.MaxPermission
+	}
+	if c.Sandbox.Isolation == "" {
+		c.Sandbox.Isolation = "none"
+	}
+	for k, v := range d.Providers {
+		if _, ok := c.Providers[k]; !ok {
+			if c.Providers == nil {
+				c.Providers = map[string]Provider{}
+			}
+			c.Providers[k] = v
+		}
+	}
+	if len(c.Models) == 0 {
+		c.Models = d.Models
+	}
+	if len(c.Tiers) == 0 {
+		c.Tiers = d.Tiers
+	}
+}
+
+// Modes are the router modes.
+var Modes = []string{"auto", "fast", "smart", "max", "cheap", "local"}
+
+// Permissions are the policy permission modes, from least to most privileged.
+var Permissions = []string{"read-only", "ask", "workspace-write", "full"}
+
+// PermissionRank orders permission modes; higher is more privileged. -1 if unknown.
+func PermissionRank(p string) int {
+	for i, v := range Permissions {
+		if v == p {
+			return i
+		}
+	}
+	return -1
+}
+
+// Validate checks internal consistency.
+func (c *Config) Validate() error {
+	var problems []string
+	if !contains(Modes, c.DefaultMode) {
+		problems = append(problems, fmt.Sprintf("default_mode %q is not one of %v", c.DefaultMode, Modes))
+	}
+	if PermissionRank(c.Policy.Permission) < 0 {
+		problems = append(problems, fmt.Sprintf("policy.permission %q is not one of %v", c.Policy.Permission, Permissions))
+	}
+	if PermissionRank(c.Server.MaxPermission) < 0 {
+		problems = append(problems, fmt.Sprintf("server.max_permission %q is not one of %v", c.Server.MaxPermission, Permissions))
+	}
+	for name, m := range c.Models {
+		if _, ok := c.Providers[m.Provider]; !ok {
+			problems = append(problems, fmt.Sprintf("model %q uses unknown provider %q", name, m.Provider))
+		}
+		if m.ID == "" {
+			problems = append(problems, fmt.Sprintf("model %q has no id", name))
+		}
+		if p := m.Price.OffPeak; p != nil {
+			if _, err := ParseClock(p.StartUTC); err != nil {
+				problems = append(problems, fmt.Sprintf("model %q off_peak.start_utc: %v", name, err))
+			}
+			if _, err := ParseClock(p.EndUTC); err != nil {
+				problems = append(problems, fmt.Sprintf("model %q off_peak.end_utc: %v", name, err))
+			}
+		}
+	}
+	for tier, names := range c.Tiers {
+		for _, n := range names {
+			if _, ok := c.Models[n]; !ok {
+				problems = append(problems, fmt.Sprintf("tier %q references unknown model %q", tier, n))
+			}
+		}
+	}
+	if c.Sandbox.Isolation != "none" && c.Sandbox.Isolation != "bwrap" {
+		problems = append(problems, fmt.Sprintf("sandbox.isolation %q must be none or bwrap", c.Sandbox.Isolation))
+	}
+	if len(problems) > 0 {
+		sort.Strings(problems)
+		return fmt.Errorf("invalid config %s:\n  - %s", c.path, strings.Join(problems, "\n  - "))
+	}
+	return nil
+}
+
+// ParseClock parses "HH:MM" into a duration since midnight.
+func ParseClock(s string) (time.Duration, error) {
+	t, err := time.Parse("15:04", s)
+	if err != nil {
+		return 0, fmt.Errorf("want HH:MM, got %q", s)
+	}
+	return time.Duration(t.Hour())*time.Hour + time.Duration(t.Minute())*time.Minute, nil
+}
+
+// ModelNames returns all model aliases sorted.
+func (c *Config) ModelNames() []string {
+	out := make([]string, 0, len(c.Models))
+	for k := range c.Models {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func contains(list []string, s string) bool {
+	for _, v := range list {
+		if v == s {
+			return true
+		}
+	}
+	return false
+}

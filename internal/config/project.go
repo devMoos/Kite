@@ -1,0 +1,85 @@
+package config
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+)
+
+// Project is the per-repository configuration in <workspace>/.kite/project.yaml.
+//
+// A project file comes from the repository, so it is untrusted: it can describe
+// how to verify work and add instructions, but it can never raise permissions.
+// Verify commands still pass through the policy gate like any other command.
+type Project struct {
+	// Verify commands run after the agent changes files (tests, lint, typecheck).
+	Verify []string `yaml:"verify"`
+	// Instructions are appended to the system prompt.
+	Instructions string `yaml:"instructions,omitempty"`
+	// Template the project was initialised from.
+	Template string `yaml:"template,omitempty"`
+}
+
+// ProjectDir is the per-workspace Kite directory.
+func ProjectDir(workspace string) string { return filepath.Join(workspace, ".kite") }
+
+// LoadProject reads .kite/project.yaml, returning an empty project if absent.
+func LoadProject(workspace string) (*Project, error) {
+	p := &Project{}
+	data, err := os.ReadFile(filepath.Join(ProjectDir(workspace), "project.yaml"))
+	if errors.Is(err, os.ErrNotExist) {
+		return p, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := yaml.Unmarshal(data, p); err != nil {
+		return nil, err
+	}
+	return p, nil
+}
+
+// SaveProject writes .kite/project.yaml.
+func SaveProject(workspace string, p *Project) error {
+	dir := ProjectDir(workspace)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	data, err := yaml.Marshal(p)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, "project.yaml"), data, 0o644)
+}
+
+// DetectVerify guesses verification commands from files in the workspace.
+func DetectVerify(workspace string) []string {
+	exists := func(name string) bool {
+		_, err := os.Stat(filepath.Join(workspace, name))
+		return err == nil
+	}
+	var out []string
+	switch {
+	case exists("go.mod"):
+		out = append(out, "go build ./...", "go test ./...")
+	case exists("Cargo.toml"):
+		out = append(out, "cargo test")
+	case exists("package.json"):
+		if data, err := os.ReadFile(filepath.Join(workspace, "package.json")); err == nil && containsBytes(data, `"test"`) {
+			out = append(out, "npm test")
+		}
+		if exists("tsconfig.json") {
+			out = append(out, "npx tsc --noEmit")
+		}
+	case exists("pyproject.toml") || exists("pytest.ini") || exists("setup.py"):
+		out = append(out, "python -m pytest -q")
+	case exists("Makefile"):
+		out = append(out, "make test")
+	}
+	return out
+}
+
+func containsBytes(data []byte, s string) bool { return strings.Contains(string(data), s) }

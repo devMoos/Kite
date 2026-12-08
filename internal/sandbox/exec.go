@@ -1,0 +1,232 @@
+package sandbox
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Executor runs shell commands inside a workspace.
+type Executor struct {
+	Workspace *Workspace
+	// Timeout is the default per-command timeout.
+	Timeout time.Duration
+	// MaxOutput caps captured output (head and tail are kept).
+	MaxOutput int
+	// Isolation is "none" or "bwrap".
+	Isolation string
+	// Writable are extra directories writable under bwrap.
+	Writable []string
+	// AllowNetwork controls network namespace isolation under bwrap.
+	AllowNetwork bool
+}
+
+// Result of a command.
+type Result struct {
+	Output   string
+	ExitCode int
+	TimedOut bool
+	Duration time.Duration
+	Shell    string
+}
+
+// Shell returns the shell program and argument prefix used on this OS.
+func Shell() (string, []string) {
+	if runtime.GOOS == "windows" {
+		if p, err := exec.LookPath("pwsh.exe"); err == nil {
+			return p, []string{"-NoLogo", "-NoProfile", "-NonInteractive", "-Command"}
+		}
+		if p, err := exec.LookPath("powershell.exe"); err == nil {
+			return p, []string{"-NoLogo", "-NoProfile", "-NonInteractive", "-Command"}
+		}
+		return "cmd.exe", []string{"/C"}
+	}
+	if p, err := exec.LookPath("bash"); err == nil {
+		return p, []string{"-c"}
+	}
+	return "/bin/sh", []string{"-c"}
+}
+
+// Run executes command with the workspace as working directory.
+func (e *Executor) Run(ctx context.Context, command string, timeout time.Duration) (*Result, error) {
+	if timeout <= 0 {
+		timeout = e.Timeout
+	}
+	if timeout <= 0 {
+		timeout = 5 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	shell, args := Shell()
+	argv := append(append([]string{shell}, args...), command)
+	if e.Isolation == "bwrap" {
+		wrapped, err := e.bwrapArgs(argv)
+		if err != nil {
+			return nil, err
+		}
+		argv = wrapped
+	}
+	cmd := exec.Command(argv[0], argv[1:]...)
+	cmd.Dir = e.Workspace.Root
+	cmd.Env = ScrubEnv(os.Environ())
+	cmd.Stdin = nil
+	buf := &capBuffer{max: e.MaxOutput}
+	cmd.Stdout = buf
+	cmd.Stderr = buf
+	setProcessGroup(cmd)
+
+	start := time.Now()
+	if err := cmd.Start(); err != nil {
+		return nil, fmt.Errorf("start command: %w", err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	var waitErr error
+	timedOut := false
+	select {
+	case waitErr = <-done:
+	case <-ctx.Done():
+		killTree(cmd)
+		waitErr = <-done
+		timedOut = errors.Is(ctx.Err(), context.DeadlineExceeded)
+		if !timedOut {
+			return nil, ctx.Err()
+		}
+	}
+	res := &Result{Output: buf.String(), Duration: time.Since(start), TimedOut: timedOut, Shell: filepath.Base(shell)}
+	if waitErr != nil {
+		var ee *exec.ExitError
+		if errors.As(waitErr, &ee) {
+			res.ExitCode = ee.ExitCode()
+		} else if !timedOut {
+			return nil, waitErr
+		}
+	}
+	if timedOut {
+		res.ExitCode = -1
+		res.Output += fmt.Sprintf("\n[kite] command timed out after %s and was killed", timeout)
+	}
+	return res, nil
+}
+
+func (e *Executor) bwrapArgs(argv []string) ([]string, error) {
+	if runtime.GOOS != "linux" {
+		return nil, errors.New("sandbox.isolation=bwrap is only available on Linux")
+	}
+	bw, err := exec.LookPath("bwrap")
+	if err != nil {
+		return nil, errors.New("sandbox.isolation=bwrap but bubblewrap (bwrap) is not installed")
+	}
+	out := []string{bw,
+		"--ro-bind", "/", "/",
+		"--dev", "/dev",
+		"--proc", "/proc",
+		"--tmpfs", "/tmp",
+		"--bind", e.Workspace.Root, e.Workspace.Root,
+		"--die-with-parent",
+		"--new-session",
+		"--chdir", e.Workspace.Root,
+	}
+	for _, w := range e.Writable {
+		w = expandHome(w)
+		if err := os.MkdirAll(w, 0o755); err == nil {
+			out = append(out, "--bind", w, w)
+		}
+	}
+	if !e.AllowNetwork {
+		out = append(out, "--unshare-net")
+	}
+	return append(out, argv...), nil
+}
+
+// secretEnv matches environment variables that must not reach agent commands.
+var secretEnvMarkers = []string{"KEY", "TOKEN", "SECRET", "PASSWORD", "PASSWD", "CREDENTIAL", "PRIVATE", "SESSION", "COOKIE", "AUTH"}
+
+var safeEnv = map[string]bool{
+	"PATH": true, "HOME": true, "USER": true, "USERNAME": true, "LANG": true, "LC_ALL": true, "TERM": true,
+	"SHELL": true, "TMPDIR": true, "TEMP": true, "TMP": true, "SYSTEMROOT": true, "SystemRoot": true,
+	"COMSPEC": true, "PATHEXT": true, "WINDIR": true, "USERPROFILE": true, "APPDATA": true, "LOCALAPPDATA": true,
+	"PROGRAMFILES": true, "PROGRAMDATA": true, "GOPATH": true, "GOROOT": true, "GOCACHE": true, "GOMODCACHE": true,
+	"GOFLAGS": true, "GOPROXY": true, "NODE_ENV": true, "VIRTUAL_ENV": true, "PYTHONPATH": true, "CARGO_HOME": true,
+	"RUSTUP_HOME": true, "JAVA_HOME": true, "XDG_CACHE_HOME": true, "XDG_CONFIG_HOME": true, "CI": true,
+	"HTTP_PROXY": true, "HTTPS_PROXY": true, "NO_PROXY": true, "http_proxy": true, "https_proxy": true, "no_proxy": true,
+	"SSL_CERT_FILE": true, "NODE_EXTRA_CA_CERTS": true, "REQUESTS_CA_BUNDLE": true,
+}
+
+// ScrubEnv drops environment variables that look like credentials.
+func ScrubEnv(env []string) []string {
+	out := make([]string, 0, len(env)+1)
+	for _, kv := range env {
+		name, _, _ := strings.Cut(kv, "=")
+		if safeEnv[name] {
+			out = append(out, kv)
+			continue
+		}
+		upper := strings.ToUpper(name)
+		secret := strings.HasPrefix(upper, "KITE_") || strings.HasPrefix(upper, "AWS_") || strings.HasPrefix(upper, "AZURE_") || strings.HasPrefix(upper, "GCP_") || strings.HasPrefix(upper, "GOOGLE_")
+		for _, m := range secretEnvMarkers {
+			if strings.Contains(upper, m) {
+				secret = true
+				break
+			}
+		}
+		if !secret {
+			out = append(out, kv)
+		}
+	}
+	return append(out, "KITE_AGENT=1", "GIT_TERMINAL_PROMPT=0")
+}
+
+// capBuffer keeps the first and last max/2 bytes of output.
+type capBuffer struct {
+	mu      sync.Mutex
+	max     int
+	head    bytes.Buffer
+	tail    []byte
+	dropped int
+}
+
+func (b *capBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	max := b.max
+	if max <= 0 {
+		max = 64 * 1024
+	}
+	half := max / 2
+	n := len(p)
+	if room := half - b.head.Len(); room > 0 {
+		k := room
+		if k > len(p) {
+			k = len(p)
+		}
+		b.head.Write(p[:k])
+		p = p[k:]
+	}
+	if len(p) > 0 {
+		b.tail = append(b.tail, p...)
+		if over := len(b.tail) - half; over > 0 {
+			b.dropped += over
+			b.tail = append(b.tail[:0], b.tail[over:]...)
+		}
+	}
+	return n, nil
+}
+
+func (b *capBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.dropped == 0 {
+		return b.head.String() + string(b.tail)
+	}
+	return b.head.String() + fmt.Sprintf("\n[kite] … %d bytes of output omitted …\n", b.dropped) + string(b.tail)
+}

@@ -1,0 +1,650 @@
+// Package agent is Kite's orchestrator: it compiles intent into a task spec,
+// drives a bounded state machine (compile → plan → execute → verify → repair → done),
+// routes every model call, gates every tool call through the policy engine,
+// predicts the outcome of risky actions before running them, runs independent
+// research in parallel subagents, verifies the result and learns across runs.
+package agent
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"runtime"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/devmoos/kite/internal/config"
+	"github.com/devmoos/kite/internal/cost"
+	"github.com/devmoos/kite/internal/llm"
+	"github.com/devmoos/kite/internal/mcp"
+	"github.com/devmoos/kite/internal/memory"
+	"github.com/devmoos/kite/internal/policy"
+	"github.com/devmoos/kite/internal/router"
+	"github.com/devmoos/kite/internal/sandbox"
+	"github.com/devmoos/kite/internal/store"
+	"github.com/devmoos/kite/internal/tools"
+	"github.com/devmoos/kite/internal/vault"
+)
+
+// Event is something that happened during a run (streamed to CLI, API and dashboard).
+type Event struct {
+	Seq       int64          `json:"seq,omitempty"`
+	SessionID string         `json:"session_id"`
+	Type      string         `json:"type"`
+	Time      time.Time      `json:"time"`
+	Data      map[string]any `json:"data"`
+}
+
+// ephemeral events are streamed but not persisted.
+var ephemeral = map[string]bool{"delta": true, "reasoning": true}
+
+// Approval is a user's answer to an approval request.
+type Approval string
+
+// Approval answers.
+const (
+	ApproveOnce   Approval = "allow"
+	ApproveAlways Approval = "always"
+	ApproveDeny   Approval = "deny"
+)
+
+// ApprovalRequest asks a human whether an action may run.
+type ApprovalRequest struct {
+	ID         string        `json:"id"`
+	SessionID  string        `json:"session_id"`
+	Action     policy.Action `json:"action"`
+	Reason     string        `json:"reason"`
+	Prediction *Prediction   `json:"prediction,omitempty"`
+}
+
+// Approver answers approval requests. A nil Approver denies every "ask".
+type Approver interface {
+	Approve(ctx context.Context, req ApprovalRequest) (Approval, error)
+}
+
+// Options configure a run.
+type Options struct {
+	Mode       string  // router mode
+	Pin        string  // force a model alias
+	BudgetUSD  float64 // per-task budget override (0 = config)
+	NoVerify   bool
+	NoCompile  bool
+	NoPlugins  bool
+	MaxSteps   int
+	Foresight  string // off, risky, all (default from config: risky)
+	Subagent   bool
+	APIKeyID   string
+}
+
+// Deps are the shared services an agent needs.
+type Deps struct {
+	Config   *config.Config
+	Store    *store.Store
+	Vault    *vault.Vault
+	Approver Approver
+	Sink     func(Event)
+	// Clients overrides model clients per provider (tests).
+	Clients map[string]ModelClient
+	// KiteDir is the per-user directory (plugins).
+	KiteDir string
+}
+
+// ModelClient is implemented by *llm.Client.
+type ModelClient interface {
+	Chat(ctx context.Context, req llm.Request, onDelta func(llm.Delta)) (*llm.Response, error)
+}
+
+// Result summarises a finished run.
+type Result struct {
+	SessionID    string             `json:"session_id"`
+	State        State              `json:"state"`
+	Final        string             `json:"final"`
+	Changes      []tools.FileChange `json:"changes"`
+	Verified     bool               `json:"verified"`
+	VerifyReport string             `json:"verify_report,omitempty"`
+	CostUSD      float64            `json:"cost_usd"`
+	Steps        int                `json:"steps"`
+	Repairs      int                `json:"repairs"`
+	Error        string             `json:"error,omitempty"`
+	Spec         *Spec              `json:"spec,omitempty"`
+}
+
+// Agent runs tasks in one session.
+type Agent struct {
+	deps    Deps
+	cfg     *config.Config
+	opts    Options
+	sess    *store.Session
+	ws      *sandbox.Workspace
+	project *config.Project
+	engine  *policy.Engine
+	router  *router.Router
+	creds   *vault.Credentials
+	reg     *tools.Registry
+	env     *tools.Env
+	mem     *memory.Memory
+	plugins *mcp.Manager
+	redact  *vault.Redactor
+
+	mu       sync.Mutex
+	clients  map[string]ModelClient
+	messages []llm.Message
+	budget   *sharedBudget
+
+	// per-run state
+	fsm             *FSM
+	spec            *Spec
+	failures        int
+	verifiedVersion int
+	lastVerify      string
+	usedMemories    []int64
+	denials         int
+	toolErrors      []string
+	foresightMode   string
+	parent          *Agent
+	lastWindow      int
+}
+
+type sharedBudget struct {
+	mu sync.Mutex
+	b  cost.Budget
+}
+
+func (s *sharedBudget) add(usd float64) {
+	s.mu.Lock()
+	s.b.Add(usd)
+	s.mu.Unlock()
+}
+
+func (s *sharedBudget) snapshot() cost.Budget {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b
+}
+
+// New creates an agent for a new session in workspace.
+func New(ctx context.Context, deps Deps, workspace, permission string, opts Options) (*Agent, error) {
+	ws, err := sandbox.NewWorkspace(workspace)
+	if err != nil {
+		return nil, err
+	}
+	if permission == "" {
+		permission = deps.Config.Policy.Permission
+	}
+	if opts.Mode == "" {
+		opts.Mode = deps.Config.DefaultMode
+	}
+	sess := &store.Session{Workspace: ws.Root, Mode: opts.Mode, Permission: permission, APIKeyID: opts.APIKeyID}
+	if err := deps.Store.CreateSession(ctx, sess); err != nil {
+		return nil, err
+	}
+	return build(ctx, deps, sess, ws, opts, nil)
+}
+
+// Resume reopens an existing session.
+func Resume(ctx context.Context, deps Deps, sessionID string, opts Options) (*Agent, error) {
+	sess, err := deps.Store.GetSession(ctx, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	ws, err := sandbox.NewWorkspace(sess.Workspace)
+	if err != nil {
+		return nil, fmt.Errorf("workspace of session %s: %w", sess.ID, err)
+	}
+	if opts.Mode == "" {
+		opts.Mode = sess.Mode
+	}
+	a, err := build(ctx, deps, sess, ws, opts, nil)
+	if err != nil {
+		return nil, err
+	}
+	raws, err := deps.Store.LoadMessages(ctx, sess.ID)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range raws {
+		var m llm.Message
+		if err := json.Unmarshal(r, &m); err == nil {
+			a.messages = append(a.messages, m)
+		}
+	}
+	return a, nil
+}
+
+func build(ctx context.Context, deps Deps, sess *store.Session, ws *sandbox.Workspace, opts Options, parent *Agent) (*Agent, error) {
+	if err := ValidateGraph(); err != nil {
+		return nil, err
+	}
+	cfg := deps.Config
+	engine, err := policy.New(sess.Permission, cfg.Policy, ws)
+	if err != nil {
+		return nil, err
+	}
+	project, err := config.LoadProject(ws.Root)
+	if err != nil {
+		return nil, fmt.Errorf("read .kite/project.yaml: %w", err)
+	}
+	creds := vault.NewCredentials(cfg, deps.Vault)
+	a := &Agent{
+		deps: deps, cfg: cfg, opts: opts, sess: sess, ws: ws, project: project, engine: engine,
+		creds: creds, clients: map[string]ModelClient{}, parent: parent,
+	}
+	for k, v := range deps.Clients {
+		a.clients[k] = v
+	}
+	a.router = router.New(cfg, func(p string) bool {
+		if _, ok := a.clients[p]; ok {
+			return true
+		}
+		return creds.Has(p)
+	})
+	if parent != nil {
+		a.router = parent.router
+		a.budget = parent.budget
+	} else {
+		a.budget = &sharedBudget{}
+	}
+	var secretValues []string
+	if deps.Vault != nil {
+		secretValues = deps.Vault.Values()
+	}
+	for p := range cfg.Providers {
+		if k, _, ok := creds.Key(p); ok && k != "" {
+			secretValues = append(secretValues, k)
+		}
+	}
+	a.redact = vault.NewRedactor(secretValues...)
+	a.mem = memory.New(deps.Store, ws.Root, sess.ID)
+	a.foresightMode = opts.Foresight
+	if a.foresightMode == "" {
+		a.foresightMode = "risky"
+	}
+
+	a.env = &tools.Env{
+		WS: ws,
+		Exec: &sandbox.Executor{Workspace: ws, Timeout: time.Duration(cfg.Policy.CommandTimeoutSec) * time.Second,
+			MaxOutput: cfg.Policy.MaxOutputBytes, Isolation: cfg.Sandbox.Isolation, Writable: cfg.Sandbox.Writable,
+			AllowNetwork: engine.NetworkEnabled()},
+		Changes:   tools.NewChangeTracker(ws),
+		Plan:      &tools.Plan{},
+		Memory:    a.mem,
+		HTTP:      &http.Client{Timeout: 30 * time.Second},
+		MaxOutput: cfg.Policy.MaxOutputBytes,
+	}
+	a.env.Spawn = a.spawn
+	a.env.Verify = func(ctx context.Context) (string, bool, error) {
+		rep := a.verify(ctx)
+		return rep.Text, rep.OK, nil
+	}
+
+	all := tools.Builtins()
+	if !opts.NoPlugins && parent == nil && deps.KiteDir != "" {
+		manifests, err := mcp.LoadManifests(deps.KiteDir)
+		if err != nil {
+			a.emit("warning", map[string]any{"message": "plugins: " + err.Error()})
+		} else if len(manifests) > 0 {
+			a.plugins = mcp.StartAll(ctx, manifests, ws, func(name string) (string, bool) {
+				if deps.Vault == nil {
+					return "", false
+				}
+				v, ok, err := deps.Vault.Get(name)
+				return v, ok && err == nil
+			})
+			for _, e := range a.plugins.Errors {
+				a.emit("warning", map[string]any{"message": e})
+			}
+			all = append(all, a.plugins.Tools()...)
+		}
+	}
+	a.reg = tools.NewRegistry(all...)
+	if opts.Subagent {
+		a.reg = a.reg.Filter(func(t tools.Tool) bool {
+			switch t.Name() {
+			case "read_file", "list_files", "search", "git_status", "git_diff", "recall", "update_plan":
+				return true
+			}
+			return false
+		})
+	}
+	return a, nil
+}
+
+// Close releases plugin processes.
+func (a *Agent) Close() { a.plugins.Close() }
+
+// Session returns the session record.
+func (a *Agent) Session() *store.Session { return a.sess }
+
+// Workspace returns the workspace root.
+func (a *Agent) Workspace() string { return a.ws.Root }
+
+// Engine exposes the policy engine.
+func (a *Agent) Engine() *policy.Engine { return a.engine }
+
+// Changes returns the current file changes.
+func (a *Agent) Changes() []tools.FileChange { return a.env.Changes.Changes() }
+
+// Undo reverts files changed in this process.
+func (a *Agent) Undo() error { return a.env.Changes.Undo() }
+
+// ToolNames lists available tools.
+func (a *Agent) ToolNames() []string { return tools.SortedNames(a.reg) }
+
+// SetMode changes the router mode for later runs.
+func (a *Agent) SetMode(m string) { a.opts.Mode = m; a.sess.Mode = m }
+
+func (a *Agent) emit(typ string, data map[string]any) {
+	ev := Event{SessionID: a.sess.ID, Type: typ, Time: time.Now(), Data: data}
+	if !ephemeral[typ] && a.deps.Store != nil {
+		if stored, err := a.deps.Store.AppendEvent(context.Background(), a.sess.ID, typ, data); err == nil {
+			ev.Seq = stored.Seq
+		}
+	}
+	if a.deps.Sink != nil {
+		a.deps.Sink(ev)
+	}
+}
+
+func (a *Agent) appendMessages(ctx context.Context, msgs ...llm.Message) {
+	a.mu.Lock()
+	a.messages = append(a.messages, msgs...)
+	a.mu.Unlock()
+	anys := make([]any, len(msgs))
+	for i, m := range msgs {
+		anys[i] = m
+	}
+	if err := a.deps.Store.AppendMessages(ctx, a.sess.ID, anys...); err != nil {
+		a.emit("warning", map[string]any{"message": "persist messages: " + err.Error()})
+	}
+}
+
+func (a *Agent) verifyCommands() []string {
+	if len(a.project.Verify) > 0 {
+		return a.project.Verify
+	}
+	return config.DetectVerify(a.ws.Root)
+}
+
+// Run executes one user request to completion.
+func (a *Agent) Run(ctx context.Context, input string) (*Result, error) {
+	input = strings.TrimSpace(input)
+	if input == "" {
+		return nil, errors.New("empty task")
+	}
+	a.resetRunState(ctx)
+	if a.sess.Title == "" {
+		a.sess.Title = titleFrom(input)
+	}
+	a.sess.Status = store.StatusRunning
+	_ = a.deps.Store.UpdateSession(ctx, a.sess)
+	a.emit("session", map[string]any{"id": a.sess.ID, "workspace": a.ws.Root, "mode": a.opts.Mode, "permission": a.engine.Mode(), "task": input})
+
+	res, runErr := a.run(ctx, input)
+
+	switch a.fsm.State {
+	case StateDone:
+		a.sess.Status = store.StatusDone
+	case StateCancelled:
+		a.sess.Status = store.StatusCancelled
+	default:
+		a.sess.Status = store.StatusFailed
+	}
+	a.sess.State = string(a.fsm.State)
+	_ = a.deps.Store.UpdateSession(context.Background(), a.sess)
+
+	res.SessionID = a.sess.ID
+	res.State = a.fsm.State
+	res.Steps = a.fsm.Steps
+	res.Repairs = a.fsm.Repairs
+	res.Changes = a.env.Changes.Changes()
+	res.Spec = a.spec
+	b := a.budget.snapshot()
+	res.CostUSD = b.SpentTask
+	if runErr != nil {
+		res.Error = runErr.Error()
+	}
+	if len(res.Changes) > 0 {
+		a.emit("changes", map[string]any{"files": res.Changes})
+	}
+	if !a.opts.Subagent {
+		a.learn(context.Background(), input, res)
+	}
+	a.emit("done", map[string]any{"state": res.State, "cost_usd": res.CostUSD, "steps": res.Steps, "repairs": res.Repairs,
+		"verified": res.Verified, "error": res.Error, "files_changed": len(res.Changes)})
+	return res, runErr
+}
+
+func (a *Agent) resetRunState(ctx context.Context) {
+	maxSteps := a.opts.MaxSteps
+	if maxSteps <= 0 {
+		maxSteps = a.cfg.Agent.MaxSteps
+	}
+	a.fsm = NewFSM(Bounds{MaxSteps: maxSteps, MaxRepairs: a.cfg.Agent.MaxRepairs})
+	a.fsm.OnTransition = func(t Transition) {
+		a.sess.State = string(t.To)
+		_ = a.deps.Store.Checkpoint(context.Background(), a.sess.ID, string(t.To), map[string]any{
+			"transition": t, "steps": a.fsm.Steps, "repairs": a.fsm.Repairs, "plan": a.planSnapshot(),
+			"changes_version": a.env.Changes.Version, "messages": len(a.messages),
+		})
+		a.emit("state", map[string]any{"from": t.From, "to": t.To, "reason": t.Reason, "step": t.Step})
+	}
+	a.failures, a.denials = 0, 0
+	a.toolErrors = nil
+	a.verifiedVersion = -1
+	a.lastVerify = ""
+	if a.parent == nil {
+		a.budget.mu.Lock()
+		a.budget.b = cost.Budget{TaskLimit: a.cfg.Budget.PerTaskUSD, DailyLimit: a.cfg.Budget.DailyUSD}
+		if a.opts.BudgetUSD > 0 {
+			a.budget.b.TaskLimit = a.opts.BudgetUSD
+		}
+		if a.opts.Mode == "cheap" && (a.budget.b.TaskLimit == 0 || a.budget.b.TaskLimit > 0.10) && a.opts.BudgetUSD == 0 {
+			a.budget.b.TaskLimit = 0.10
+		}
+		if spent, err := a.deps.Store.SpentSince(ctx, startOfDay(time.Now())); err == nil {
+			a.budget.b.SpentToday = spent
+		}
+		a.budget.mu.Unlock()
+	}
+}
+
+func (a *Agent) run(ctx context.Context, input string) (*Result, error) {
+	res := &Result{}
+	if len(a.messages) == 0 {
+		a.appendMessages(ctx, llm.Message{Role: "system", Content: a.systemPrompt()})
+	}
+	brief, used, err := a.mem.Brief(ctx, input)
+	if err == nil {
+		a.usedMemories = used
+	}
+
+	// 1. Intent compiler.
+	class := router.Classify(input)
+	a.spec = a.compileSpec(ctx, input, class)
+	if a.spec.Critical {
+		class.Critical = true
+	}
+	a.emit("spec", map[string]any{"spec": a.spec, "formal": a.spec.Formal(), "class": class.Kind, "reason": class.Reason})
+	if ctx.Err() != nil {
+		_ = a.fsm.To(StateCancelled, "cancelled")
+		return res, ctx.Err()
+	}
+
+	// 2. Dynamic scheduler.
+	plan := a.schedule(class, a.spec)
+	a.emit("schedule", map[string]any{"workflow": plan.Workflow, "reason": plan.Reason, "verify": plan.Verify, "foresight": plan.Foresight})
+	a.foresightMode = plan.Foresight
+
+	var userMsg strings.Builder
+	userMsg.WriteString(input)
+	if brief != "" {
+		userMsg.WriteString("\n\n<memory>\n" + brief + "</memory>")
+	}
+	if a.spec.Compiled || len(a.spec.Postconditions) > 0 {
+		userMsg.WriteString("\n\n" + a.spec.Markdown())
+	}
+	if plan.Workflow == WorkflowParallel {
+		reports, err := a.spawn(ctx, a.spec.Subtasks)
+		if err == nil {
+			userMsg.WriteString("\n\n## Parallel research results (from isolated read-only subagents)\n")
+			for i, r := range reports {
+				fmt.Fprintf(&userMsg, "### %s\n%s\n", a.spec.Subtasks[i], r)
+			}
+		} else {
+			a.emit("warning", map[string]any{"message": "parallel research failed: " + err.Error()})
+		}
+	}
+	a.appendMessages(ctx, llm.Message{Role: "user", Content: userMsg.String()})
+
+	if class.Kind == router.KindChat {
+		_ = a.fsm.To(StateExecute, "short question: no plan needed")
+	} else {
+		_ = a.fsm.To(StatePlan, "multi-step task: plan first")
+	}
+
+	// 3. Execute / verify / repair loop.
+	for {
+		if err := ctx.Err(); err != nil {
+			_ = a.fsm.To(StateCancelled, "cancelled by user")
+			return res, err
+		}
+		if over, why := a.budget.snapshot().Exceeded(); over {
+			_ = a.fsm.To(StateFailed, why)
+			return res, fmt.Errorf("stopped: %s", why)
+		}
+		if !a.fsm.Step() {
+			_ = a.fsm.To(StateFailed, "step limit reached")
+			return res, fmt.Errorf("stopped after %d steps (agent.max_steps)", a.fsm.Bounds.MaxSteps)
+		}
+		a.maybeCompact(ctx)
+
+		resp, err := a.callModel(ctx, class)
+		if err != nil {
+			if ctx.Err() != nil {
+				_ = a.fsm.To(StateCancelled, "cancelled by user")
+				return res, ctx.Err()
+			}
+			_ = a.fsm.To(StateFailed, "model error: "+err.Error())
+			return res, err
+		}
+		msg := resp.Message
+		msg.Content = a.redact.Redact(msg.Content)
+		a.appendMessages(ctx, msg)
+		if msg.Content != "" {
+			a.emit("assistant", map[string]any{"content": msg.Content, "tool_calls": len(msg.ToolCalls)})
+		}
+
+		if len(msg.ToolCalls) == 0 {
+			if resp.FinishReason == "length" {
+				a.appendMessages(ctx, llm.Message{Role: "user", Content: "Your answer was cut off by the output limit. Continue exactly where you stopped."})
+				continue
+			}
+			if a.fsm.State == StatePlan {
+				_ = a.fsm.To(StateExecute, "model answered without tools")
+			}
+			res.Final = msg.Content
+			if plan.Verify && !a.opts.NoVerify && a.needsVerify() {
+				_ = a.fsm.To(StateVerify, "model reports completion")
+				rep := a.verify(ctx)
+				res.VerifyReport = rep.Text
+				res.Verified = rep.OK && rep.Checked > 0
+				if rep.OK {
+					_ = a.fsm.To(StateDone, rep.Summary)
+					return res, nil
+				}
+				a.failures++
+				if a.fsm.Repairs >= a.fsm.Bounds.MaxRepairs {
+					_ = a.fsm.To(StateFailed, "verification still failing after repairs")
+					return res, errors.New("verification failed: " + rep.Summary)
+				}
+				_ = a.fsm.To(StateRepair, rep.Summary)
+				a.appendMessages(ctx, llm.Message{Role: "user", Content: "Kite verification FAILED. Do not claim success.\n\n" + rep.Text +
+					"\n\nWrite a short repair plan with update_plan (root cause first), fix the problem, then finish again. Repair attempt " +
+					fmt.Sprintf("%d of %d.", a.fsm.Repairs, a.fsm.Bounds.MaxRepairs)})
+				_ = a.fsm.To(StateExecute, "repair plan")
+				continue
+			}
+			_ = a.fsm.To(StateDone, "completed")
+			return res, nil
+		}
+
+		if a.fsm.State == StatePlan {
+			reason := "plan written"
+			if !onlyPlanCalls(msg.ToolCalls) {
+				reason = "executing"
+			}
+			_ = a.fsm.To(StateExecute, reason)
+		}
+		a.execToolCalls(ctx, msg.ToolCalls)
+	}
+}
+
+func onlyPlanCalls(calls []llm.ToolCall) bool {
+	for _, c := range calls {
+		if c.Function.Name != "update_plan" {
+			return false
+		}
+	}
+	return true
+}
+
+func (a *Agent) needsVerify() bool {
+	if a.env.Changes.Version == a.verifiedVersion {
+		return false
+	}
+	return a.env.Changes.Version > 0 || len(a.spec.Postconditions) > 0 && a.spec.Kind != string(router.KindChat) && a.spec.Kind != string(router.KindResearch)
+}
+
+func (a *Agent) planSnapshot() []tools.PlanStep {
+	steps, _ := a.env.Plan.Snapshot()
+	return steps
+}
+
+func (a *Agent) systemPrompt() string {
+	shell, _ := sandbox.Shell()
+	var sb strings.Builder
+	fmt.Fprintf(&sb, `You are Kite, a precise, security-conscious software agent working in a local workspace.
+
+Environment:
+- Workspace root: %s (all relative paths resolve here)
+- OS: %s/%s, shell for run_shell: %s
+- Permission mode: %s. Every tool call passes a host-side policy gate; denied calls return a reason. Do not try to work around a denial: adapt or explain.
+
+How to work:
+1. For anything beyond a trivial answer, call update_plan first with short concrete steps, and keep it updated.
+2. Investigate before editing: list_files, search, read_file. For independent investigations use spawn_subagents.
+3. Make minimal, focused changes with edit_file (exact old_string from a fresh read_file) or write_file for new files.
+4. Run the project's tests/build/lint with run_shell or verify before finishing. Fix failures you caused.
+5. Use remember for durable facts, decisions, known bugs, preferences or reusable procedures worth keeping across sessions.
+6. Never print, copy or exfiltrate secrets. Never use the network unless the task requires it.
+7. Finish with a concise summary: what changed (files), how it was verified, anything left open. No filler.
+`, filepathToSlash(a.ws.Root), runtime.GOOS, runtime.GOARCH, shell, a.engine.Mode())
+	if v := a.verifyCommands(); len(v) > 0 {
+		fmt.Fprintf(&sb, "\nProject verification commands: %s\n", strings.Join(v, " ; "))
+	}
+	if a.project.Instructions != "" {
+		fmt.Fprintf(&sb, "\nProject instructions (.kite/project.yaml):\n%s\n", a.project.Instructions)
+	}
+	if notes := memory.ProjectNotes(a.ws.Root); notes != "" {
+		fmt.Fprintf(&sb, "\nProject notes:\n%s", notes)
+	}
+	return sb.String()
+}
+
+func filepathToSlash(p string) string { return strings.ReplaceAll(p, `\`, "/") }
+
+func titleFrom(s string) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if len(s) > 80 {
+		s = s[:80] + "…"
+	}
+	return s
+}
+
+func startOfDay(t time.Time) time.Time {
+	y, m, d := t.Date()
+	return time.Date(y, m, d, 0, 0, 0, 0, t.Location())
+}

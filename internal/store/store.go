@@ -1,0 +1,758 @@
+// Package store persists sessions, messages, events, usage, audit records,
+// memory and API keys in a local SQLite database (pure Go, no cgo).
+package store
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	_ "modernc.org/sqlite"
+)
+
+// Store wraps the database.
+type Store struct {
+	db *sql.DB
+}
+
+// Open opens (and migrates) the database at path. Use ":memory:" for tests.
+func Open(path string) (*Store, error) {
+	dsn := path
+	if path != ":memory:" {
+		dsn = "file:" + path + "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)"
+	} else {
+		dsn = "file::memory:?cache=shared&_pragma=foreign_keys(1)"
+	}
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, err
+	}
+	if path == ":memory:" {
+		db.SetMaxOpenConns(1)
+	}
+	s := &Store{db: db}
+	if err := s.migrate(); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("migrate %s: %w", path, err)
+	}
+	return s, nil
+}
+
+// Close closes the database.
+func (s *Store) Close() error { return s.db.Close() }
+
+const schema = `
+CREATE TABLE IF NOT EXISTS sessions (
+  id TEXT PRIMARY KEY,
+  parent_id TEXT,
+  title TEXT NOT NULL DEFAULT '',
+  workspace TEXT NOT NULL,
+  mode TEXT NOT NULL,
+  permission TEXT NOT NULL,
+  status TEXT NOT NULL,
+  state TEXT NOT NULL DEFAULT 'idle',
+  spec TEXT NOT NULL DEFAULT '',
+  api_key_id TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS messages (
+  session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  seq INTEGER NOT NULL,
+  data TEXT NOT NULL,
+  PRIMARY KEY (session_id, seq)
+);
+CREATE TABLE IF NOT EXISTS events (
+  session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  seq INTEGER NOT NULL,
+  type TEXT NOT NULL,
+  ts INTEGER NOT NULL,
+  data TEXT NOT NULL,
+  PRIMARY KEY (session_id, seq)
+);
+CREATE TABLE IF NOT EXISTS usage (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  session_id TEXT NOT NULL,
+  ts INTEGER NOT NULL,
+  model TEXT NOT NULL,
+  provider TEXT NOT NULL,
+  prompt_tokens INTEGER NOT NULL,
+  cached_tokens INTEGER NOT NULL,
+  completion_tokens INTEGER NOT NULL,
+  cost_usd REAL NOT NULL,
+  latency_ms INTEGER NOT NULL,
+  off_peak INTEGER NOT NULL DEFAULT 0,
+  estimated INTEGER NOT NULL DEFAULT 0,
+  api_key_id TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS usage_session ON usage(session_id);
+CREATE INDEX IF NOT EXISTS usage_ts ON usage(ts);
+CREATE TABLE IF NOT EXISTS audit (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  session_id TEXT NOT NULL,
+  ts INTEGER NOT NULL,
+  tool TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  summary TEXT NOT NULL,
+  decision TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  decided_by TEXT NOT NULL,
+  outcome TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS audit_session ON audit(session_id);
+CREATE TABLE IF NOT EXISTS checkpoints (
+  session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  seq INTEGER NOT NULL,
+  ts INTEGER NOT NULL,
+  state TEXT NOT NULL,
+  data TEXT NOT NULL,
+  PRIMARY KEY (session_id, seq)
+);
+CREATE TABLE IF NOT EXISTS memories (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  workspace TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  content TEXT NOT NULL,
+  tags TEXT NOT NULL DEFAULT '',
+  session_id TEXT NOT NULL DEFAULT '',
+  score REAL NOT NULL DEFAULT 1,
+  uses INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  last_used INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS memories_ws ON memories(workspace, kind);
+CREATE TABLE IF NOT EXISTS memory_links (
+  from_id INTEGER NOT NULL REFERENCES memories(id) ON DELETE CASCADE,
+  to_id INTEGER NOT NULL REFERENCES memories(id) ON DELETE CASCADE,
+  relation TEXT NOT NULL,
+  PRIMARY KEY (from_id, to_id, relation)
+);
+CREATE TABLE IF NOT EXISTS api_keys (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  prefix TEXT NOT NULL,
+  hash TEXT NOT NULL UNIQUE,
+  created_at INTEGER NOT NULL,
+  last_used INTEGER NOT NULL DEFAULT 0,
+  revoked INTEGER NOT NULL DEFAULT 0
+);
+`
+
+func (s *Store) migrate() error {
+	_, err := s.db.Exec(schema)
+	return err
+}
+
+// NewID returns a random identifier with a prefix.
+func NewID(prefix string) string {
+	b := make([]byte, 8)
+	_, _ = rand.Read(b)
+	return prefix + "_" + hex.EncodeToString(b)
+}
+
+// Session statuses.
+const (
+	StatusIdle      = "idle"
+	StatusRunning   = "running"
+	StatusDone      = "done"
+	StatusFailed    = "failed"
+	StatusCancelled = "cancelled"
+)
+
+// Session is one conversation / task thread.
+type Session struct {
+	ID         string    `json:"id"`
+	ParentID   string    `json:"parent_id,omitempty"`
+	Title      string    `json:"title"`
+	Workspace  string    `json:"workspace"`
+	Mode       string    `json:"mode"`
+	Permission string    `json:"permission"`
+	Status     string    `json:"status"`
+	State      string    `json:"state"`
+	Spec       string    `json:"spec,omitempty"`
+	APIKeyID   string    `json:"api_key_id,omitempty"`
+	CreatedAt  time.Time `json:"created_at"`
+	UpdatedAt  time.Time `json:"updated_at"`
+	CostUSD    float64   `json:"cost_usd"`
+}
+
+// CreateSession inserts a session (ID generated when empty).
+func (s *Store) CreateSession(ctx context.Context, sess *Session) error {
+	if sess.ID == "" {
+		sess.ID = NewID("ses")
+	}
+	now := time.Now()
+	sess.CreatedAt, sess.UpdatedAt = now, now
+	if sess.Status == "" {
+		sess.Status = StatusIdle
+	}
+	if sess.State == "" {
+		sess.State = "idle"
+	}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO sessions(id,parent_id,title,workspace,mode,permission,status,state,spec,api_key_id,created_at,updated_at)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, sess.ID, sess.ParentID, sess.Title, sess.Workspace, sess.Mode, sess.Permission,
+		sess.Status, sess.State, sess.Spec, sess.APIKeyID, now.UnixMilli(), now.UnixMilli())
+	return err
+}
+
+// UpdateSession saves mutable fields.
+func (s *Store) UpdateSession(ctx context.Context, sess *Session) error {
+	sess.UpdatedAt = time.Now()
+	_, err := s.db.ExecContext(ctx, `UPDATE sessions SET title=?, mode=?, permission=?, status=?, state=?, spec=?, updated_at=? WHERE id=?`,
+		sess.Title, sess.Mode, sess.Permission, sess.Status, sess.State, sess.Spec, sess.UpdatedAt.UnixMilli(), sess.ID)
+	return err
+}
+
+const sessionCols = `s.id, COALESCE(s.parent_id,''), s.title, s.workspace, s.mode, s.permission, s.status, s.state, s.spec, s.api_key_id, s.created_at, s.updated_at,
+	COALESCE((SELECT SUM(cost_usd) FROM usage u WHERE u.session_id = s.id), 0)`
+
+func scanSession(row interface{ Scan(...any) error }) (*Session, error) {
+	var sess Session
+	var c, u int64
+	if err := row.Scan(&sess.ID, &sess.ParentID, &sess.Title, &sess.Workspace, &sess.Mode, &sess.Permission, &sess.Status,
+		&sess.State, &sess.Spec, &sess.APIKeyID, &c, &u, &sess.CostUSD); err != nil {
+		return nil, err
+	}
+	sess.CreatedAt, sess.UpdatedAt = time.UnixMilli(c), time.UnixMilli(u)
+	return &sess, nil
+}
+
+// ErrNotFound is returned for missing rows.
+var ErrNotFound = errors.New("not found")
+
+// GetSession loads a session by ID or unique ID prefix.
+func (s *Store) GetSession(ctx context.Context, id string) (*Session, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+sessionCols+` FROM sessions s WHERE s.id = ? OR s.id LIKE ? ORDER BY s.id = ? DESC LIMIT 2`, id, id+"%", id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var found []*Session
+	for rows.Next() {
+		sess, err := scanSession(rows)
+		if err != nil {
+			return nil, err
+		}
+		found = append(found, sess)
+	}
+	if len(found) == 0 {
+		return nil, ErrNotFound
+	}
+	if len(found) > 1 && found[0].ID != id {
+		return nil, fmt.Errorf("session prefix %q is ambiguous", id)
+	}
+	return found[0], nil
+}
+
+// ListSessions returns recent top-level sessions, newest first.
+func (s *Store) ListSessions(ctx context.Context, limit int, apiKeyID string) ([]*Session, error) {
+	if limit <= 0 {
+		limit = 20
+	}
+	q := `SELECT ` + sessionCols + ` FROM sessions s WHERE COALESCE(s.parent_id,'') = ''`
+	args := []any{}
+	if apiKeyID != "" {
+		q += ` AND s.api_key_id = ?`
+		args = append(args, apiKeyID)
+	}
+	q += ` ORDER BY s.updated_at DESC LIMIT ?`
+	args = append(args, limit)
+	rows, err := s.db.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []*Session
+	for rows.Next() {
+		sess, err := scanSession(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, sess)
+	}
+	return out, rows.Err()
+}
+
+// LatestSession returns the most recently updated session for a workspace.
+func (s *Store) LatestSession(ctx context.Context, workspace string) (*Session, error) {
+	row := s.db.QueryRowContext(ctx, `SELECT `+sessionCols+` FROM sessions s WHERE s.workspace = ? AND COALESCE(s.parent_id,'') = '' ORDER BY s.updated_at DESC LIMIT 1`, workspace)
+	sess, err := scanSession(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return sess, err
+}
+
+// AppendMessages stores messages after the current last sequence number.
+func (s *Store) AppendMessages(ctx context.Context, sessionID string, msgs ...any) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var seq int64
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(seq),0) FROM messages WHERE session_id=?`, sessionID).Scan(&seq); err != nil {
+		return err
+	}
+	for _, m := range msgs {
+		seq++
+		data, err := json.Marshal(m)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO messages(session_id,seq,data) VALUES(?,?,?)`, sessionID, seq, string(data)); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// ReplaceMessages rewrites the whole message log (used after compaction).
+func (s *Store) ReplaceMessages(ctx context.Context, sessionID string, msgs []any) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `DELETE FROM messages WHERE session_id=?`, sessionID); err != nil {
+		return err
+	}
+	for i, m := range msgs {
+		data, err := json.Marshal(m)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO messages(session_id,seq,data) VALUES(?,?,?)`, sessionID, i+1, string(data)); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// LoadMessages returns raw JSON messages in order.
+func (s *Store) LoadMessages(ctx context.Context, sessionID string) ([]json.RawMessage, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT data FROM messages WHERE session_id=? ORDER BY seq`, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []json.RawMessage
+	for rows.Next() {
+		var d string
+		if err := rows.Scan(&d); err != nil {
+			return nil, err
+		}
+		out = append(out, json.RawMessage(d))
+	}
+	return out, rows.Err()
+}
+
+// Event is a persisted session event.
+type Event struct {
+	SessionID string          `json:"session_id"`
+	Seq       int64           `json:"seq"`
+	Type      string          `json:"type"`
+	Time      time.Time       `json:"time"`
+	Data      json.RawMessage `json:"data"`
+}
+
+// AppendEvent stores an event and returns its sequence number.
+func (s *Store) AppendEvent(ctx context.Context, sessionID, typ string, data any) (*Event, error) {
+	raw, err := json.Marshal(data)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now()
+	var seq int64
+	err = s.db.QueryRowContext(ctx, `INSERT INTO events(session_id,seq,type,ts,data)
+		VALUES(?, (SELECT COALESCE(MAX(seq),0)+1 FROM events WHERE session_id=?), ?, ?, ?) RETURNING seq`,
+		sessionID, sessionID, typ, now.UnixMilli(), string(raw)).Scan(&seq)
+	if err != nil {
+		return nil, err
+	}
+	return &Event{SessionID: sessionID, Seq: seq, Type: typ, Time: now, Data: raw}, nil
+}
+
+// ListEvents returns events after a sequence number.
+func (s *Store) ListEvents(ctx context.Context, sessionID string, after int64, limit int) ([]*Event, error) {
+	if limit <= 0 {
+		limit = 1000
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT seq,type,ts,data FROM events WHERE session_id=? AND seq>? ORDER BY seq LIMIT ?`, sessionID, after, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []*Event
+	for rows.Next() {
+		e := &Event{SessionID: sessionID}
+		var ts int64
+		var d string
+		if err := rows.Scan(&e.Seq, &e.Type, &ts, &d); err != nil {
+			return nil, err
+		}
+		e.Time = time.UnixMilli(ts)
+		e.Data = json.RawMessage(d)
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+// UsageRecord is one model call's accounting.
+type UsageRecord struct {
+	SessionID        string
+	Time             time.Time
+	Model            string
+	Provider         string
+	PromptTokens     int
+	CachedTokens     int
+	CompletionTokens int
+	CostUSD          float64
+	Latency          time.Duration
+	OffPeak          bool
+	Estimated        bool
+	APIKeyID         string
+}
+
+// RecordUsage stores usage.
+func (s *Store) RecordUsage(ctx context.Context, u UsageRecord) error {
+	if u.Time.IsZero() {
+		u.Time = time.Now()
+	}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO usage(session_id,ts,model,provider,prompt_tokens,cached_tokens,completion_tokens,cost_usd,latency_ms,off_peak,estimated,api_key_id)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, u.SessionID, u.Time.UnixMilli(), u.Model, u.Provider, u.PromptTokens, u.CachedTokens,
+		u.CompletionTokens, u.CostUSD, u.Latency.Milliseconds(), b2i(u.OffPeak), b2i(u.Estimated), u.APIKeyID)
+	return err
+}
+
+// CostRow is an aggregate line.
+type CostRow struct {
+	Key              string  `json:"key"`
+	Calls            int     `json:"calls"`
+	PromptTokens     int     `json:"prompt_tokens"`
+	CachedTokens     int     `json:"cached_tokens"`
+	CompletionTokens int     `json:"completion_tokens"`
+	CostUSD          float64 `json:"cost_usd"`
+	AvgLatencyMs     float64 `json:"avg_latency_ms"`
+	P95LatencyMs     int64   `json:"p95_latency_ms"`
+}
+
+// CacheHitRate is cached / prompt tokens.
+func (r CostRow) CacheHitRate() float64 {
+	if r.PromptTokens == 0 {
+		return 0
+	}
+	return float64(r.CachedTokens) / float64(r.PromptTokens)
+}
+
+// CostFilter narrows cost queries.
+type CostFilter struct {
+	SessionID string // includes child sessions
+	Since     time.Time
+	APIKeyID  string
+}
+
+// CostBy aggregates usage by "model", "provider", "day" or "session".
+func (s *Store) CostBy(ctx context.Context, group string, f CostFilter) ([]CostRow, error) {
+	var key string
+	switch group {
+	case "model":
+		key = "u.model"
+	case "provider":
+		key = "u.provider"
+	case "day":
+		key = "strftime('%Y-%m-%d', u.ts/1000, 'unixepoch', 'localtime')"
+	case "session":
+		key = "COALESCE(NULLIF(s.parent_id,''), u.session_id)"
+	case "total":
+		key = "'total'"
+	default:
+		return nil, fmt.Errorf("unknown grouping %q", group)
+	}
+	where, args := f.where()
+	q := fmt.Sprintf(`SELECT %s AS k, COUNT(*), SUM(u.prompt_tokens), SUM(u.cached_tokens), SUM(u.completion_tokens), SUM(u.cost_usd), AVG(u.latency_ms)
+		FROM usage u LEFT JOIN sessions s ON s.id = u.session_id %s GROUP BY k ORDER BY SUM(u.cost_usd) DESC`, key, where)
+	rows, err := s.db.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []CostRow
+	for rows.Next() {
+		var r CostRow
+		if err := rows.Scan(&r.Key, &r.Calls, &r.PromptTokens, &r.CachedTokens, &r.CompletionTokens, &r.CostUSD, &r.AvgLatencyMs); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if group == "model" || group == "provider" || group == "total" {
+		for i := range out {
+			out[i].P95LatencyMs = s.p95(ctx, group, out[i].Key, f)
+		}
+	}
+	return out, nil
+}
+
+func (s *Store) p95(ctx context.Context, group, key string, f CostFilter) int64 {
+	where, args := f.where()
+	switch group {
+	case "model":
+		where = addCond(where, "u.model = ?")
+		args = append(args, key)
+	case "provider":
+		where = addCond(where, "u.provider = ?")
+		args = append(args, key)
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT u.latency_ms FROM usage u LEFT JOIN sessions s ON s.id = u.session_id `+where+` ORDER BY u.latency_ms`, args...)
+	if err != nil {
+		return 0
+	}
+	defer rows.Close()
+	var lat []int64
+	for rows.Next() {
+		var v int64
+		if rows.Scan(&v) == nil {
+			lat = append(lat, v)
+		}
+	}
+	if len(lat) == 0 {
+		return 0
+	}
+	idx := int(float64(len(lat))*0.95+0.5) - 1
+	if idx < 0 {
+		idx = 0
+	}
+	if idx >= len(lat) {
+		idx = len(lat) - 1
+	}
+	return lat[idx]
+}
+
+func (f CostFilter) where() (string, []any) {
+	var conds []string
+	var args []any
+	if f.SessionID != "" {
+		conds = append(conds, "(u.session_id = ? OR s.parent_id = ?)")
+		args = append(args, f.SessionID, f.SessionID)
+	}
+	if !f.Since.IsZero() {
+		conds = append(conds, "u.ts >= ?")
+		args = append(args, f.Since.UnixMilli())
+	}
+	if f.APIKeyID != "" {
+		conds = append(conds, "u.api_key_id = ?")
+		args = append(args, f.APIKeyID)
+	}
+	if len(conds) == 0 {
+		return "", nil
+	}
+	return "WHERE " + strings.Join(conds, " AND "), args
+}
+
+func addCond(where, cond string) string {
+	if where == "" {
+		return "WHERE " + cond
+	}
+	return where + " AND " + cond
+}
+
+// SpentSince sums cost since t.
+func (s *Store) SpentSince(ctx context.Context, t time.Time) (float64, error) {
+	var v float64
+	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(cost_usd),0) FROM usage WHERE ts >= ?`, t.UnixMilli()).Scan(&v)
+	return v, err
+}
+
+// AuditRecord is one policy decision.
+type AuditRecord struct {
+	ID        int64     `json:"id"`
+	SessionID string    `json:"session_id"`
+	Time      time.Time `json:"time"`
+	Tool      string    `json:"tool"`
+	Kind      string    `json:"kind"`
+	Summary   string    `json:"summary"`
+	Decision  string    `json:"decision"`
+	Reason    string    `json:"reason"`
+	DecidedBy string    `json:"decided_by"` // policy, user, auto
+	Outcome   string    `json:"outcome"`
+}
+
+// Audit appends an audit record and returns its id.
+func (s *Store) Audit(ctx context.Context, r AuditRecord) (int64, error) {
+	if r.Time.IsZero() {
+		r.Time = time.Now()
+	}
+	res, err := s.db.ExecContext(ctx, `INSERT INTO audit(session_id,ts,tool,kind,summary,decision,reason,decided_by,outcome) VALUES(?,?,?,?,?,?,?,?,?)`,
+		r.SessionID, r.Time.UnixMilli(), r.Tool, r.Kind, r.Summary, r.Decision, r.Reason, r.DecidedBy, r.Outcome)
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
+}
+
+// SetAuditOutcome records what happened after an allowed action ran.
+func (s *Store) SetAuditOutcome(ctx context.Context, id int64, outcome string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE audit SET outcome=? WHERE id=?`, outcome, id)
+	return err
+}
+
+// ListAudit returns audit records, newest first.
+func (s *Store) ListAudit(ctx context.Context, sessionID string, limit int) ([]AuditRecord, error) {
+	if limit <= 0 {
+		limit = 100
+	}
+	q := `SELECT id,session_id,ts,tool,kind,summary,decision,reason,decided_by,outcome FROM audit`
+	args := []any{}
+	if sessionID != "" {
+		q += ` WHERE session_id IN (SELECT id FROM sessions WHERE id=? OR parent_id=?)`
+		args = append(args, sessionID, sessionID)
+	}
+	q += ` ORDER BY id DESC LIMIT ?`
+	args = append(args, limit)
+	rows, err := s.db.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []AuditRecord
+	for rows.Next() {
+		var r AuditRecord
+		var ts int64
+		if err := rows.Scan(&r.ID, &r.SessionID, &ts, &r.Tool, &r.Kind, &r.Summary, &r.Decision, &r.Reason, &r.DecidedBy, &r.Outcome); err != nil {
+			return nil, err
+		}
+		r.Time = time.UnixMilli(ts)
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// Checkpoint stores a state-machine snapshot.
+func (s *Store) Checkpoint(ctx context.Context, sessionID, state string, data any) error {
+	raw, err := json.Marshal(data)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.ExecContext(ctx, `INSERT INTO checkpoints(session_id,seq,ts,state,data)
+		VALUES(?, (SELECT COALESCE(MAX(seq),0)+1 FROM checkpoints WHERE session_id=?), ?, ?, ?)`,
+		sessionID, sessionID, time.Now().UnixMilli(), state, string(raw))
+	return err
+}
+
+// LastCheckpoint returns the most recent snapshot.
+func (s *Store) LastCheckpoint(ctx context.Context, sessionID string) (state string, data json.RawMessage, err error) {
+	var d string
+	err = s.db.QueryRowContext(ctx, `SELECT state, data FROM checkpoints WHERE session_id=? ORDER BY seq DESC LIMIT 1`, sessionID).Scan(&state, &d)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil, ErrNotFound
+	}
+	return state, json.RawMessage(d), err
+}
+
+// APIKey is a key for the HTTP API (only the hash is stored).
+type APIKey struct {
+	ID        string    `json:"id"`
+	Name      string    `json:"name"`
+	Prefix    string    `json:"prefix"`
+	CreatedAt time.Time `json:"created_at"`
+	LastUsed  time.Time `json:"last_used,omitempty"`
+	Revoked   bool      `json:"revoked"`
+}
+
+// CreateAPIKey creates a key and returns the plaintext token once.
+func (s *Store) CreateAPIKey(ctx context.Context, name string) (*APIKey, string, error) {
+	raw := make([]byte, 24)
+	if _, err := rand.Read(raw); err != nil {
+		return nil, "", err
+	}
+	token := "kite_" + hex.EncodeToString(raw)
+	k := &APIKey{ID: NewID("key"), Name: name, Prefix: token[:13], CreatedAt: time.Now()}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO api_keys(id,name,prefix,hash,created_at) VALUES(?,?,?,?,?)`,
+		k.ID, k.Name, k.Prefix, hashToken(token), k.CreatedAt.UnixMilli())
+	if err != nil {
+		return nil, "", err
+	}
+	return k, token, nil
+}
+
+// VerifyAPIKey returns the key for a token, or ErrNotFound.
+func (s *Store) VerifyAPIKey(ctx context.Context, token string) (*APIKey, error) {
+	var k APIKey
+	var c, l int64
+	var rev int
+	err := s.db.QueryRowContext(ctx, `SELECT id,name,prefix,created_at,last_used,revoked FROM api_keys WHERE hash=?`, hashToken(token)).
+		Scan(&k.ID, &k.Name, &k.Prefix, &c, &l, &rev)
+	if errors.Is(err, sql.ErrNoRows) || rev != 0 {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	k.CreatedAt = time.UnixMilli(c)
+	_, _ = s.db.ExecContext(ctx, `UPDATE api_keys SET last_used=? WHERE id=?`, time.Now().UnixMilli(), k.ID)
+	return &k, nil
+}
+
+// ListAPIKeys returns keys without secrets.
+func (s *Store) ListAPIKeys(ctx context.Context) ([]APIKey, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id,name,prefix,created_at,last_used,revoked FROM api_keys ORDER BY created_at`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []APIKey
+	for rows.Next() {
+		var k APIKey
+		var c, l int64
+		var rev int
+		if err := rows.Scan(&k.ID, &k.Name, &k.Prefix, &c, &l, &rev); err != nil {
+			return nil, err
+		}
+		k.CreatedAt = time.UnixMilli(c)
+		if l > 0 {
+			k.LastUsed = time.UnixMilli(l)
+		}
+		k.Revoked = rev != 0
+		out = append(out, k)
+	}
+	return out, rows.Err()
+}
+
+// RevokeAPIKey disables a key by id or prefix.
+func (s *Store) RevokeAPIKey(ctx context.Context, idOrPrefix string) (bool, error) {
+	res, err := s.db.ExecContext(ctx, `UPDATE api_keys SET revoked=1 WHERE id=? OR prefix=?`, idOrPrefix, idOrPrefix)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
+}
+
+// CountActiveAPIKeys returns how many keys are usable.
+func (s *Store) CountActiveAPIKeys(ctx context.Context) (int, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM api_keys WHERE revoked=0`).Scan(&n)
+	return n, err
+}
+
+func hashToken(t string) string {
+	h := sha256.Sum256([]byte(t))
+	return hex.EncodeToString(h[:])
+}
+
+func b2i(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}

@@ -1,0 +1,476 @@
+// Package policy is Kite's host-side policy gate. Every tool call is described
+// as an Action and evaluated here before it runs; the model is never trusted to
+// "do the right thing". Decisions are allow, deny or ask (user approval).
+package policy
+
+import (
+	"fmt"
+	"net/url"
+	"path/filepath"
+	"strings"
+	"sync"
+
+	"github.com/devmoos/kite/internal/config"
+	"github.com/devmoos/kite/internal/sandbox"
+)
+
+// Permission modes.
+const (
+	ReadOnly       = "read-only"
+	WorkspaceWrite = "workspace-write"
+	AskMode        = "ask"
+	Full           = "full"
+)
+
+// Kind classifies what an action does.
+type Kind string
+
+// Action kinds.
+const (
+	KindRead    Kind = "read"
+	KindWrite   Kind = "write"
+	KindExec    Kind = "exec"
+	KindNetwork Kind = "network"
+	KindPlugin  Kind = "plugin"
+	KindMeta    Kind = "meta" // plans, memory notes, subagents: no side effects outside Kite
+)
+
+// Action describes a tool call for the policy gate.
+type Action struct {
+	Tool    string   `json:"tool"`
+	Kind    Kind     `json:"kind"`
+	Paths   []string `json:"paths,omitempty"` // absolute paths
+	Command string   `json:"command,omitempty"`
+	URL     string   `json:"url,omitempty"`
+	// Plugin fields (MCP tools).
+	Plugin         string `json:"plugin,omitempty"`
+	PluginTool     string `json:"plugin_tool,omitempty"`
+	PluginNetwork  bool   `json:"plugin_network,omitempty"`
+	PluginReadOnly bool   `json:"plugin_read_only,omitempty"`
+	Summary        string `json:"summary"`
+}
+
+// Decision is the gate's answer.
+type Decision string
+
+// Decisions.
+const (
+	Allow Decision = "allow"
+	Deny  Decision = "deny"
+	Ask   Decision = "ask"
+)
+
+// Verdict is a decision with a human-readable reason.
+type Verdict struct {
+	Decision Decision `json:"decision"`
+	Reason   string   `json:"reason"`
+}
+
+// Engine evaluates actions.
+type Engine struct {
+	mode string
+	cfg  config.Policy
+	ws   *sandbox.Workspace
+
+	mu     sync.Mutex
+	grants map[string]bool
+}
+
+// New creates an engine for a workspace and permission mode.
+func New(mode string, cfg config.Policy, ws *sandbox.Workspace) (*Engine, error) {
+	if config.PermissionRank(mode) < 0 {
+		return nil, fmt.Errorf("unknown permission mode %q (use one of %v)", mode, config.Permissions)
+	}
+	return &Engine{mode: mode, cfg: cfg, ws: ws, grants: map[string]bool{}}, nil
+}
+
+// Mode returns the permission mode.
+func (e *Engine) Mode() string { return e.mode }
+
+// NetworkEnabled reports whether outbound network is allowed without asking.
+func (e *Engine) NetworkEnabled() bool { return e.cfg.Network || e.mode == Full }
+
+// ReadOnlyCopy returns an engine with the same rules in read-only mode (for subagents).
+func (e *Engine) ReadOnlyCopy() *Engine {
+	return &Engine{mode: ReadOnly, cfg: e.cfg, ws: e.ws, grants: map[string]bool{}}
+}
+
+// Grant records a session-wide "always allow" for actions like a.
+func (e *Engine) Grant(a Action) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.grants[GrantKey(a)] = true
+}
+
+// GrantKey groups similar actions for "always allow" answers.
+func GrantKey(a Action) string {
+	switch a.Kind {
+	case KindExec:
+		info := ParseShell(a.Command)
+		if len(info.Segments) > 0 && len(info.Segments[0].Words) > 0 {
+			w := info.Segments[0].Words
+			key := CommandName(w[0])
+			if len(w) > 1 && !strings.HasPrefix(w[1], "-") {
+				key += " " + w[1]
+			}
+			return "exec:" + key
+		}
+		return "exec:" + a.Command
+	case KindWrite:
+		return "write"
+	case KindNetwork:
+		if u, err := url.Parse(a.URL); err == nil {
+			return "net:" + u.Hostname()
+		}
+		return "net:" + a.URL
+	case KindPlugin:
+		return "plugin:" + a.Plugin + "/" + a.PluginTool
+	default:
+		return string(a.Kind) + ":" + strings.Join(a.Paths, ",")
+	}
+}
+
+// Evaluate decides whether an action may run.
+func (e *Engine) Evaluate(a Action) Verdict {
+	v := e.evaluate(a)
+	if v.Decision == Ask {
+		e.mu.Lock()
+		granted := e.grants[GrantKey(a)]
+		e.mu.Unlock()
+		if granted {
+			return Verdict{Decision: Allow, Reason: "allowed earlier in this session: " + v.Reason}
+		}
+	}
+	return v
+}
+
+func (e *Engine) evaluate(a Action) Verdict {
+	switch a.Kind {
+	case KindMeta:
+		return allow("no side effects")
+	case KindRead:
+		return e.evalRead(a)
+	case KindWrite:
+		return e.evalWrite(a)
+	case KindExec:
+		return e.evalExec(a.Command)
+	case KindNetwork:
+		return e.evalNetwork(a)
+	case KindPlugin:
+		return e.evalPlugin(a)
+	}
+	return deny("unknown action kind " + string(a.Kind))
+}
+
+func (e *Engine) evalRead(a Action) Verdict {
+	for _, p := range a.Paths {
+		if !e.ws.Contains(p) {
+			if e.mode == Full {
+				continue
+			}
+			return ask("read outside the workspace: " + p)
+		}
+		if e.protected(p) && e.mode != Full {
+			return ask("protected file (may contain secrets): " + e.ws.Rel(p))
+		}
+	}
+	return allow("read inside the workspace")
+}
+
+func (e *Engine) evalWrite(a Action) Verdict {
+	if e.mode == ReadOnly {
+		return deny("permission mode is read-only")
+	}
+	for _, p := range a.Paths {
+		if !e.ws.Contains(p) {
+			if e.mode == Full {
+				continue
+			}
+			if e.mode == AskMode {
+				return ask("write outside the workspace: " + p)
+			}
+			return deny("writes outside the workspace are not allowed in " + e.mode + " mode: " + p)
+		}
+		rel := e.ws.Rel(p)
+		if rel == ".git" || strings.HasPrefix(rel, ".git/") {
+			if e.mode != Full {
+				return deny("direct writes into .git are not allowed; use git commands")
+			}
+		}
+		if e.protected(p) && e.mode != Full {
+			return ask("protected file (may contain secrets): " + rel)
+		}
+	}
+	if e.mode == AskMode {
+		return ask("ask mode: file changes need approval")
+	}
+	return allow("write inside the workspace")
+}
+
+func (e *Engine) evalExec(command string) Verdict {
+	if strings.TrimSpace(command) == "" {
+		return deny("empty command")
+	}
+	if e.mode == ReadOnly {
+		return deny("permission mode is read-only: commands cannot run")
+	}
+	info := ParseShell(command)
+	// Hard denies apply in every mode, including full.
+	for _, seg := range info.Segments {
+		for _, rule := range e.cfg.DenyCommands {
+			if matchDeny(seg, rule) {
+				return deny(fmt.Sprintf("command matches deny rule %q", rule))
+			}
+		}
+		if reason := e.dangerousRemove(seg); reason != "" {
+			return deny(reason)
+		}
+	}
+	if e.mode == Full {
+		return allow("full mode (logged)")
+	}
+	if info.Complex {
+		return ask("cannot analyse command safely: " + info.ComplexReason)
+	}
+	var reasons []string
+	allAllowed := true
+	for _, seg := range info.Segments {
+		if len(seg.Words) == 0 {
+			continue
+		}
+		// network commands
+		if !e.cfg.Network {
+			for _, rule := range e.cfg.NetworkCommands {
+				if matchPrefix(seg.Words, rule) {
+					return ask(fmt.Sprintf("%q needs network access, which is disabled", rule))
+				}
+			}
+		}
+		for _, rule := range e.cfg.AskCommands {
+			if matchPrefix(seg.Words, rule) {
+				reasons = append(reasons, fmt.Sprintf("%q requires approval", rule))
+				allAllowed = false
+			}
+		}
+		if p := e.outsidePath(seg); p != "" {
+			return ask("command touches a path outside the workspace: " + p)
+		}
+		allowed := false
+		for _, rule := range e.cfg.AllowCommands {
+			if matchPrefix(seg.Words, rule) {
+				allowed = true
+				break
+			}
+		}
+		if !allowed {
+			allAllowed = false
+			reasons = append(reasons, fmt.Sprintf("%q is not on the allow list", CommandName(seg.Words[0])))
+		}
+		if len(seg.Redirects) > 0 && e.mode == AskMode {
+			allAllowed = false
+			reasons = append(reasons, "writes files via redirection")
+		}
+	}
+	if !allAllowed {
+		return ask(strings.Join(dedupe(reasons), "; "))
+	}
+	if e.mode == AskMode && !isInspection(info) {
+		return ask("ask mode: commands need approval")
+	}
+	return allow("allow-listed command inside the workspace")
+}
+
+func (e *Engine) evalNetwork(a Action) Verdict {
+	if e.mode == ReadOnly {
+		return deny("permission mode is read-only: no network access")
+	}
+	u, err := url.Parse(a.URL)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
+		return deny("only http(s) URLs can be fetched")
+	}
+	if e.mode == Full {
+		return allow("full mode (logged)")
+	}
+	if !e.cfg.Network {
+		return ask("network access is disabled; fetch " + u.Hostname() + "?")
+	}
+	if len(e.cfg.NetworkAllow) > 0 && !hostAllowed(u.Hostname(), e.cfg.NetworkAllow) {
+		return ask(u.Hostname() + " is not on the network allow list")
+	}
+	return allow("network enabled")
+}
+
+func (e *Engine) evalPlugin(a Action) Verdict {
+	if e.mode == Full {
+		return allow("full mode (logged)")
+	}
+	if e.mode == ReadOnly && !a.PluginReadOnly {
+		return deny("permission mode is read-only: plugin tool " + a.PluginTool + " may change things")
+	}
+	if a.PluginNetwork && !e.cfg.Network {
+		return ask(fmt.Sprintf("plugin %s uses the network, which is disabled", a.Plugin))
+	}
+	if a.PluginReadOnly {
+		return allow("read-only plugin tool")
+	}
+	return ask(fmt.Sprintf("plugin tool %s/%s may change external state", a.Plugin, a.PluginTool))
+}
+
+func (e *Engine) protected(abs string) bool {
+	rel := e.ws.Rel(abs)
+	base := filepath.Base(abs)
+	for _, pat := range e.cfg.ProtectedPaths {
+		if ok, _ := filepath.Match(pat, base); ok {
+			return true
+		}
+		if ok, _ := filepath.Match(pat, rel); ok {
+			return true
+		}
+		if strings.HasSuffix(pat, "/*") {
+			dir := strings.TrimSuffix(pat, "/*")
+			if strings.HasPrefix(rel, dir+"/") || strings.Contains(filepath.ToSlash(abs), "/"+dir+"/") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// outsidePath returns the first path-like argument or redirect target outside the workspace.
+func (e *Engine) outsidePath(seg Segment) string {
+	check := func(w string) string {
+		if w == "" || strings.Contains(w, "://") {
+			return ""
+		}
+		if _, after, ok := strings.Cut(w, "="); ok && strings.HasPrefix(w, "-") {
+			w = after
+		}
+		switch w {
+		case "/dev/null", "/dev/stdout", "/dev/stderr", "NUL", "nul", "$null":
+			return ""
+		}
+		if !(filepath.IsAbs(w) || strings.HasPrefix(w, "~") || strings.Contains(w, "..")) {
+			return ""
+		}
+		abs, inside, err := e.ws.Resolve(w)
+		if err != nil || !inside {
+			if abs == "" {
+				abs = w
+			}
+			return abs
+		}
+		return ""
+	}
+	for _, w := range seg.Words[1:] {
+		if p := check(w); p != "" {
+			return p
+		}
+	}
+	for _, r := range seg.Redirects {
+		if p := check(r); p != "" {
+			return p
+		}
+	}
+	return ""
+}
+
+// dangerousRemove blocks recursive deletes of the filesystem root, home or the workspace itself.
+func (e *Engine) dangerousRemove(seg Segment) string {
+	if len(seg.Words) == 0 {
+		return ""
+	}
+	name := CommandName(seg.Words[0])
+	if name != "rm" && name != "rmdir" && name != "remove-item" && name != "rd" && name != "del" {
+		return ""
+	}
+	recursive := false
+	var targets []string
+	for _, w := range seg.Words[1:] {
+		lw := strings.ToLower(w)
+		if strings.HasPrefix(w, "-") || (strings.HasPrefix(w, "/") && len(w) <= 3 && name != "rm") {
+			if strings.Contains(lw, "r") || lw == "/s" || lw == "-recurse" {
+				recursive = true
+			}
+			continue
+		}
+		targets = append(targets, w)
+	}
+	if !recursive {
+		return ""
+	}
+	for _, t := range targets {
+		if t == "~" || t == "$HOME" || t == "*" || t == "/*" || t == "." && false {
+			return "recursive delete of a protected location: " + t
+		}
+		abs, _, err := e.ws.Resolve(t)
+		if err != nil {
+			continue
+		}
+		clean := filepath.Clean(abs)
+		if clean == filepath.VolumeName(clean)+string(filepath.Separator) {
+			return "recursive delete of the filesystem root"
+		}
+		if clean == e.ws.Root {
+			return "recursive delete of the whole workspace"
+		}
+		if e.mode != Full && !e.ws.Contains(clean) {
+			return "recursive delete outside the workspace: " + clean
+		}
+	}
+	return ""
+}
+
+var inspectionCommands = map[string]bool{
+	"ls": true, "dir": true, "pwd": true, "cat": true, "head": true, "tail": true, "wc": true, "grep": true,
+	"rg": true, "find": true, "tree": true, "echo": true, "which": true, "where": true,
+}
+
+func isInspection(info ShellInfo) bool {
+	for _, s := range info.Segments {
+		if len(s.Words) == 0 {
+			continue
+		}
+		if len(s.Redirects) > 0 {
+			return false
+		}
+		name := CommandName(s.Words[0])
+		if inspectionCommands[name] {
+			continue
+		}
+		if name == "git" && len(s.Words) > 1 {
+			switch s.Words[1] {
+			case "status", "diff", "log", "show", "branch", "rev-parse", "ls-files":
+				continue
+			}
+		}
+		return false
+	}
+	return true
+}
+
+func hostAllowed(host string, allow []string) bool {
+	host = strings.ToLower(host)
+	for _, a := range allow {
+		a = strings.ToLower(strings.TrimPrefix(a, "*."))
+		if host == a || strings.HasSuffix(host, "."+a) {
+			return true
+		}
+	}
+	return false
+}
+
+func dedupe(in []string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, s := range in {
+		if !seen[s] {
+			seen[s] = true
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func allow(r string) Verdict { return Verdict{Decision: Allow, Reason: r} }
+func deny(r string) Verdict  { return Verdict{Decision: Deny, Reason: r} }
+func ask(r string) Verdict   { return Verdict{Decision: Ask, Reason: r} }

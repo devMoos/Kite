@@ -1,0 +1,287 @@
+package agent
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/devmoos/kite/internal/llm"
+	"github.com/devmoos/kite/internal/router"
+	"github.com/devmoos/kite/internal/sandbox"
+)
+
+// Spec is the compiled, machine-checkable form of the user's intent.
+type Spec struct {
+	Goal           string      `json:"goal"`
+	Kind           string      `json:"kind"`
+	Deliverables   []string    `json:"deliverables,omitempty"`
+	Preconditions  []Condition `json:"preconditions,omitempty"`
+	Postconditions []Condition `json:"postconditions,omitempty"`
+	Constraints    []string    `json:"constraints,omitempty"`
+	RiskyActions   []string    `json:"risky_actions,omitempty"`
+	Acceptance     []string    `json:"acceptance_criteria,omitempty"`
+	// Subtasks are independent read-only investigations that can run in parallel.
+	Subtasks []string `json:"parallel_subtasks,omitempty"`
+	Critical bool     `json:"critical,omitempty"`
+	// Compiled is false when the spec was derived heuristically (no model call).
+	Compiled bool `json:"compiled"`
+}
+
+// Condition is a predicate over the workspace. Machine-checkable forms:
+//
+//	command:<shell command>          exit code 0 (runs through the policy gate)
+//	file_exists:<path>
+//	file_absent:<path>
+//	file_contains:<path>::<text>
+//	file_not_contains:<path>::<text>
+//	manual:<description>             checked by diff review, not by the machine
+type Condition struct {
+	Description string `json:"description"`
+	Check       string `json:"check"`
+}
+
+// Predicate renders the condition in a first-order style, e.g. file_contains("a.go", "x").
+func (c Condition) Predicate() string {
+	kind, arg, ok := strings.Cut(c.Check, ":")
+	if !ok {
+		return "manual(" + quote(c.Description) + ")"
+	}
+	switch kind {
+	case "file_contains", "file_not_contains":
+		p, t, _ := strings.Cut(arg, "::")
+		return fmt.Sprintf("%s(%s, %s)", kind, quote(p), quote(t))
+	default:
+		return fmt.Sprintf("%s(%s)", kind, quote(arg))
+	}
+}
+
+func quote(s string) string { b, _ := json.Marshal(s); return string(b) }
+
+// Formal renders the spec as predicates (pre ⇒ post) for display and logs.
+func (s *Spec) Formal() string {
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "goal(%s).\n", quote(s.Goal))
+	for _, c := range s.Preconditions {
+		fmt.Fprintf(&sb, "pre :- %s.\n", c.Predicate())
+	}
+	for _, c := range s.Postconditions {
+		fmt.Fprintf(&sb, "post :- %s.\n", c.Predicate())
+	}
+	for _, c := range s.Constraints {
+		fmt.Fprintf(&sb, "constraint(%s).\n", quote(c))
+	}
+	for _, r := range s.RiskyActions {
+		fmt.Fprintf(&sb, "risky(%s).\n", quote(r))
+	}
+	for _, a := range s.Acceptance {
+		fmt.Fprintf(&sb, "accept(%s).\n", quote(a))
+	}
+	return sb.String()
+}
+
+// Markdown renders the spec for the model.
+func (s *Spec) Markdown() string {
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "## Task specification (compiled by Kite)\nGoal: %s\nKind: %s\n", s.Goal, s.Kind)
+	list := func(title string, items []string) {
+		if len(items) == 0 {
+			return
+		}
+		fmt.Fprintf(&sb, "%s:\n", title)
+		for _, it := range items {
+			fmt.Fprintf(&sb, "- %s\n", it)
+		}
+	}
+	list("Deliverables", s.Deliverables)
+	var pre, post []string
+	for _, c := range s.Preconditions {
+		pre = append(pre, fmt.Sprintf("%s  [%s]", c.Description, c.Check))
+	}
+	for _, c := range s.Postconditions {
+		post = append(post, fmt.Sprintf("%s  [%s]", c.Description, c.Check))
+	}
+	list("Preconditions", pre)
+	list("Postconditions (Kite verifies these when you finish)", post)
+	list("Constraints", s.Constraints)
+	list("Risky actions (expect approval or refusal)", s.RiskyActions)
+	list("Acceptance criteria", s.Acceptance)
+	return sb.String()
+}
+
+const compilerPrompt = `You are the intent compiler of a coding agent. Convert the user's request into a precise task specification.
+Respond with ONE JSON object and nothing else, using exactly these keys:
+{"goal": string,
+ "deliverables": [string],
+ "preconditions": [{"description": string, "check": string}],
+ "postconditions": [{"description": string, "check": string}],
+ "constraints": [string],
+ "risky_actions": [string],
+ "acceptance_criteria": [string],
+ "parallel_subtasks": [string],
+ "critical": boolean}
+Rules for "check": use one of "command:<shell command that exits 0 on success>", "file_exists:<path>", "file_absent:<path>",
+"file_contains:<path>::<text>", "file_not_contains:<path>::<text>", or "manual:<what a reviewer should confirm>".
+Only use commands that obviously exist in this project. Paths are relative to the workspace.
+"parallel_subtasks": at most 4 independent READ-ONLY investigations worth running in parallel before editing (empty for small tasks).
+"risky_actions": actions in this task that could destroy data, touch secrets, use the network or affect production.
+Keep every list short (max 6 items).`
+
+// compileSpec turns the task into a Spec with a cheap model call; falls back to heuristics.
+func (a *Agent) compileSpec(ctx context.Context, task string, class router.Class) *Spec {
+	base := heuristicSpec(task, class, a.verifyCommands())
+	if class.Kind == router.KindChat || a.opts.NoCompile {
+		return base
+	}
+	var files []string
+	if entries, err := os.ReadDir(a.ws.Root); err == nil {
+		for _, e := range entries {
+			if len(files) >= 40 {
+				break
+			}
+			n := e.Name()
+			if e.IsDir() {
+				n += "/"
+			}
+			files = append(files, n)
+		}
+	}
+	user := fmt.Sprintf("Workspace top-level entries: %s\nKnown verification commands: %s\n\nUser request:\n%s",
+		strings.Join(files, ", "), strings.Join(a.verifyCommands(), "; "), task)
+	resp, err := a.auxCall(ctx, "compile", []llm.Message{{Role: "system", Content: compilerPrompt}, {Role: "user", Content: user}}, 1200)
+	if err != nil {
+		a.emit("warning", map[string]any{"message": "intent compiler unavailable, using heuristic spec: " + err.Error()})
+		return base
+	}
+	var spec Spec
+	if err := decodeJSONObject(resp, &spec); err != nil || strings.TrimSpace(spec.Goal) == "" {
+		a.emit("warning", map[string]any{"message": "intent compiler returned invalid JSON, using heuristic spec"})
+		return base
+	}
+	spec.Kind = string(class.Kind)
+	spec.Critical = spec.Critical || class.Critical
+	spec.Compiled = true
+	spec.Postconditions = sanitizeConditions(spec.Postconditions, a.ws)
+	spec.Preconditions = sanitizeConditions(spec.Preconditions, a.ws)
+	// project verification always belongs to the postconditions
+	have := map[string]bool{}
+	for _, c := range spec.Postconditions {
+		have[c.Check] = true
+	}
+	for _, c := range base.Postconditions {
+		if !have[c.Check] {
+			spec.Postconditions = append(spec.Postconditions, c)
+		}
+	}
+	if len(spec.Subtasks) > 4 {
+		spec.Subtasks = spec.Subtasks[:4]
+	}
+	return &spec
+}
+
+func heuristicSpec(task string, class router.Class, verify []string) *Spec {
+	goal := strings.TrimSpace(task)
+	if len(goal) > 300 {
+		goal = goal[:300] + "…"
+	}
+	s := &Spec{Goal: goal, Kind: string(class.Kind), Critical: class.Critical}
+	for _, v := range verify {
+		s.Postconditions = append(s.Postconditions, Condition{Description: "project verification passes: " + v, Check: "command:" + v})
+	}
+	return s
+}
+
+func sanitizeConditions(in []Condition, ws *sandbox.Workspace) []Condition {
+	var out []Condition
+	for _, c := range in {
+		c.Check = strings.TrimSpace(c.Check)
+		kind, arg, ok := strings.Cut(c.Check, ":")
+		if !ok {
+			c.Check = "manual:" + c.Description
+			out = append(out, c)
+			continue
+		}
+		switch kind {
+		case "command", "manual":
+		case "file_exists", "file_absent", "file_contains", "file_not_contains":
+			p, _, _ := strings.Cut(arg, "::")
+			if _, inside, err := ws.Resolve(p); err != nil || !inside {
+				continue // never check paths outside the workspace
+			}
+		default:
+			c.Check = "manual:" + c.Description
+		}
+		out = append(out, c)
+		if len(out) >= 8 {
+			break
+		}
+	}
+	return out
+}
+
+// checkCondition evaluates a non-command condition. ok=false with err=nil means "not satisfied".
+func checkCondition(ws *sandbox.Workspace, c Condition) (ok bool, detail string, err error) {
+	kind, arg, _ := strings.Cut(c.Check, ":")
+	path, text, _ := strings.Cut(arg, "::")
+	abs, inside, rerr := ws.Resolve(path)
+	if kind != "manual" && kind != "command" && (rerr != nil || !inside) {
+		return false, "", errors.New("path outside workspace")
+	}
+	switch kind {
+	case "file_exists":
+		_, err := os.Stat(abs)
+		return err == nil, filepath.ToSlash(path), nil
+	case "file_absent":
+		_, err := os.Stat(abs)
+		return os.IsNotExist(err), filepath.ToSlash(path), nil
+	case "file_contains", "file_not_contains":
+		data, err := os.ReadFile(abs)
+		if err != nil {
+			return kind == "file_not_contains", "cannot read " + path, nil
+		}
+		has := strings.Contains(string(data), text)
+		if kind == "file_contains" {
+			return has, path, nil
+		}
+		return !has, path, nil
+	}
+	return false, "", fmt.Errorf("unsupported check %q", kind)
+}
+
+// decodeJSONObject extracts the first JSON object from model text (tolerates code fences and prose).
+func decodeJSONObject(text string, v any) error {
+	start := strings.Index(text, "{")
+	if start < 0 {
+		return errors.New("no JSON object")
+	}
+	depth, inStr, esc := 0, false, false
+	for i := start; i < len(text); i++ {
+		ch := text[i]
+		if inStr {
+			switch {
+			case esc:
+				esc = false
+			case ch == '\\':
+				esc = true
+			case ch == '"':
+				inStr = false
+			}
+			continue
+		}
+		switch ch {
+		case '"':
+			inStr = true
+		case '{':
+			depth++
+		case '}':
+			depth--
+			if depth == 0 {
+				return json.Unmarshal([]byte(text[start:i+1]), v)
+			}
+		}
+	}
+	return errors.New("unterminated JSON object")
+}

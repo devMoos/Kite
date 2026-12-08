@@ -1,0 +1,8 @@
+/dist/
+/kite
+/kite.exe
+*.db
+*.db-wal
+*.db-shm
+.kite/secrets*
+coverage.out
