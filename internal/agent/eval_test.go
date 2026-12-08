@@ -74,7 +74,7 @@ tasks:
 	if rep.CostUSD <= 0 || rep.CostPerSolved != rep.CostUSD {
 		t.Fatalf("cost %v per solved %v", rep.CostUSD, rep.CostPerSolved)
 	}
-	if rep.Results[1].State != StateDone || rep.Results[1].Checks[0].OK {
+	if rep.Results[1].State != StateUnverified || rep.Results[1].Checks[0].OK {
 		t.Fatalf("second task: %+v", rep.Results[1])
 	}
 	// the fixture itself is never modified

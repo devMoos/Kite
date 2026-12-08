@@ -97,6 +97,9 @@ func (s *Server) notifyEvent(ev agent.Event) {
 			if v, _ := d["verified"].(bool); v {
 				n.Body = "Finished and verified"
 			}
+		case "unverified":
+			n.Kind = "unverified"
+			n.Body = "Finished, not verified"
 		case "cancelled":
 			return
 		default:

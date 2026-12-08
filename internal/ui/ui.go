@@ -298,6 +298,12 @@ func (r *Renderer) Finish(res *agent.Result) {
 		col = c.red
 	case agent.StateCancelled:
 		col = c.yellow
+	case agent.StateUnverified:
+		col = c.yellow
+		state = "not verified"
+		if len(res.Changes) == 0 {
+			state = "not verified (nothing to check)"
+		}
 	}
 	fmt.Fprintf(r.out, "\n%s%s%s%s · %d steps", c.bold, col, state, c.reset, res.Steps)
 	if res.Repairs > 0 {

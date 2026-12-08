@@ -81,7 +81,8 @@ func TestAPI(t *testing.T) {
 		}
 		_ = json.Unmarshal(do("GET", "/sessions/"+sess.ID, nil, true).Body.Bytes(), &got)
 		if !got.Busy && got.Session.Status != "running" && got.Session.Status != "idle" {
-			if got.Session.Status != "done" {
+			// a question with nothing to check ends unverified, never done
+			if got.Session.Status != "unverified" {
 				t.Fatalf("status %s", got.Session.Status)
 			}
 			break

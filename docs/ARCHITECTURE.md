@@ -41,7 +41,7 @@ Kite is one Go binary (`cmd/kite`) with no cgo. It builds for Linux, Windows and
    - **direct**: a question; no verification.
    - **single**: one agent; verification on.
    - **parallel**: two or more independent subtasks. Read-only subagents run first, each with its own context and child session, at most four at once. Their findings seed the main agent.
-5. **State machine.** The run is a finite-state machine: `compile → plan → execute ⇄ verify → repair → done | failed | cancelled`.
+5. **State machine.** The run is a finite-state machine: `compile → plan → execute ⇄ verify → repair → done | unverified | failed | cancelled`. The only edge into `done` leaves `verify`, and it is taken only when at least one check ran and none failed. A run that ends with nothing checked (a question, a project with no tests and no postconditions, verification switched off) ends `unverified`. `ValidateGraph` refuses a transition table with any other edge into `done`. The trajectory check at the end of the run decides the stored outcome: a `done` that broke an invariant is stored and reported as `failed`.
    - `Transitions` is the only source of legal moves.
    - `ValidateGraph` checks that every state is reachable, every path terminates and every cycle is bounded. The tests run it.
    - The bounds are `MaxSteps` and `MaxRepairs`. Every transition writes a checkpoint.

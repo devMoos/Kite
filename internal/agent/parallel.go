@@ -371,7 +371,8 @@ func (a *Agent) runWriter(ctx context.Context, i int, e EditTask, input string, 
 	res, runErr := sub.Run(ctx, prompt)
 	if res != nil {
 		r.Report, r.Cost, r.Steps = strings.TrimSpace(res.Final), res.CostUSD, res.Steps
-		r.OK = res.State == StateDone
+		// writers never verify themselves; the lead verifies the merged result
+		r.OK = res.State == StateDone || res.State == StateUnverified
 	}
 	if runErr != nil && r.Report == "" {
 		r.Report = runErr.Error()

@@ -161,11 +161,13 @@ type DayStat struct {
 
 // Stats summarises what Kite did in a period.
 type Stats struct {
-	Days          int       `json:"days"`
-	Runs          int       `json:"runs"`
-	Done          int       `json:"done"`
-	Failed        int       `json:"failed"`
-	Cancelled     int       `json:"cancelled"`
+	Days      int `json:"days"`
+	Runs      int `json:"runs"`
+	Done      int `json:"done"`
+	Failed    int `json:"failed"`
+	Cancelled int `json:"cancelled"`
+	// Unverified runs ended without any check that could pass or fail.
+	Unverified    int       `json:"unverified"`
 	Verified      int       `json:"verified"`
 	VerifiedRate  float64   `json:"verified_rate"` // verified / finished runs
 	Repairs       int       `json:"repairs"`
@@ -231,6 +233,8 @@ func (s *Store) Stats(ctx context.Context, days int) (*Stats, error) {
 			}
 		case StatusCancelled:
 			st.Cancelled++
+		case StatusUnverified:
+			st.Unverified++
 		}
 	}
 	rows.Close()
@@ -247,7 +251,7 @@ func (s *Store) Stats(ctx context.Context, days int) (*Stats, error) {
 	if err != nil && err != sql.ErrNoRows {
 		return nil, err
 	}
-	if fin := st.Done + st.Failed; fin > 0 {
+	if fin := st.Done + st.Failed + st.Unverified; fin > 0 {
 		st.VerifiedRate = float64(st.Verified) / float64(fin)
 	}
 
@@ -334,7 +338,7 @@ func (s *Store) Forecast(ctx context.Context, workspace, mode string) (*Forecast
 		{"all", `1=1`, nil},
 	} {
 		rows, err := s.db.QueryContext(ctx, `SELECT s.status, s.updated_at-s.created_at, COALESCE((SELECT SUM(cost_usd) FROM usage u WHERE u.session_id=s.id),0)
-			FROM sessions s WHERE COALESCE(s.parent_id,'')='' AND s.status IN ('done','failed') AND `+c.where+` ORDER BY s.created_at DESC LIMIT 40`, c.args...)
+			FROM sessions s WHERE COALESCE(s.parent_id,'')='' AND s.status IN ('done','failed','unverified') AND `+c.where+` ORDER BY s.created_at DESC LIMIT 40`, c.args...)
 		if err != nil {
 			return nil, err
 		}

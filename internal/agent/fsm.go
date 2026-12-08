@@ -12,30 +12,42 @@ type State string
 // States. The language model decides which transition to take; the structure,
 // the allowed transitions and the bounds that guarantee termination are fixed here.
 const (
-	StateCompile   State = "compile"   // intent → task spec
-	StatePlan      State = "plan"      // model writes a plan
-	StateExecute   State = "execute"   // tool loop
-	StateVerify    State = "verify"    // tests, postconditions, diff review
-	StateRepair    State = "repair"    // verification failed → repair plan
-	StateDone      State = "done"      // terminal: success
-	StateFailed    State = "failed"    // terminal: gave up (limits, errors, verification)
-	StateCancelled State = "cancelled" // terminal: user cancelled
+	StateCompile State = "compile" // intent → task spec
+	StatePlan    State = "plan"    // model writes a plan
+	StateExecute State = "execute" // tool loop
+	StateVerify  State = "verify"  // tests, postconditions, diff review
+	StateRepair  State = "repair"  // verification failed → repair plan
+	StateDone    State = "done"    // terminal: success, reached only through a passing verification
+	// StateUnverified is terminal: the work ended but nothing checked it
+	// (no tests or checks, verification switched off, or a plain answer).
+	// It is not success.
+	StateUnverified State = "unverified"
+	StateFailed     State = "failed"    // terminal: gave up (limits, errors, verification)
+	StateCancelled  State = "cancelled" // terminal: user cancelled
 )
 
 // Transitions is the complete transition relation.
 var Transitions = map[State][]State{
-	StateCompile:   {StatePlan, StateExecute, StateFailed, StateCancelled},
-	StatePlan:      {StateExecute, StateVerify, StateDone, StateFailed, StateCancelled},
-	StateExecute:   {StateExecute, StateVerify, StateDone, StateFailed, StateCancelled},
-	StateVerify:    {StateDone, StateRepair, StateFailed, StateCancelled},
-	StateRepair:    {StateExecute, StateFailed, StateCancelled},
-	StateDone:      {},
-	StateFailed:    {},
-	StateCancelled: {},
+	StateCompile:    {StatePlan, StateExecute, StateFailed, StateCancelled},
+	StatePlan:       {StateExecute, StateFailed, StateCancelled},
+	StateExecute:    {StateExecute, StateVerify, StateUnverified, StateFailed, StateCancelled},
+	StateVerify:     {StateDone, StateUnverified, StateRepair, StateFailed, StateCancelled},
+	StateRepair:     {StateExecute, StateFailed, StateCancelled},
+	StateDone:       {},
+	StateUnverified: {},
+	StateFailed:     {},
+	StateCancelled:  {},
 }
 
 // Terminal reports whether s ends a run.
-func (s State) Terminal() bool { return s == StateDone || s == StateFailed || s == StateCancelled }
+func (s State) Terminal() bool {
+	return s == StateDone || s == StateUnverified || s == StateFailed || s == StateCancelled
+}
+
+// legacyTransitions were legal before done required a verification. Stored
+// runs from that time are replayed with them, so old logs do not start to
+// report a violation.
+var legacyTransitions = [][2]State{{StateExecute, StateDone}, {StatePlan, StateDone}, {StatePlan, StateVerify}}
 
 // Bounds are the counters that make every run terminate. Each loop in the
 // transition graph (execute→execute, execute→verify→repair→execute) consumes
@@ -146,6 +158,14 @@ func ValidateGraph() error {
 		for _, n := range Transitions[s] {
 			if _, ok := Transitions[n]; !ok {
 				problems = append(problems, fmt.Sprintf("transition %s → %s targets an unknown state", s, n))
+			}
+		}
+	}
+	// Success has one door: done is entered from verify and from nowhere else.
+	for s, tos := range Transitions {
+		for _, n := range tos {
+			if n == StateDone && s != StateVerify {
+				problems = append(problems, fmt.Sprintf("transition %s → done bypasses verification", s))
 			}
 		}
 	}

@@ -136,6 +136,9 @@ func runTask(ctx context.Context, a *agent.Agent, r *ui.Renderer, task string) e
 	if err != nil && res == nil {
 		return err
 	}
+	if res != nil && res.State == agent.StateUnverified {
+		return exitError(2) // ended, but nothing checked the result
+	}
 	return exitError(1)
 }
 

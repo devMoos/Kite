@@ -8,10 +8,10 @@ export type Mode = "auto" | "fast" | "smart" | "max" | "cheap" | "local";
 export type Permission = "read-only" | "ask" | "workspace-write" | "full";
 
 /** Stored session status. */
-export type SessionStatus = "idle" | "running" | "done" | "failed" | "cancelled";
+export type SessionStatus = "idle" | "running" | "done" | "unverified" | "failed" | "cancelled";
 
 /** Task state machine states. Empty before the first task runs. */
-export type TaskState = "" | "compile" | "plan" | "execute" | "verify" | "repair" | "done" | "failed" | "cancelled";
+export type TaskState = "" | "compile" | "plan" | "execute" | "verify" | "repair" | "done" | "unverified" | "failed" | "cancelled";
 
 /** Answer to an approval request. `always` grants the same command prefix or tool for the rest of the session. */
 export type ApprovalDecision = "allow" | "always" | "deny";
@@ -347,6 +347,8 @@ export interface Stats {
   done: number;
   failed: number;
   cancelled: number;
+  /** Runs that ended with nothing checked. */
+  unverified: number;
   verified: number;
   verified_rate: number;
   repairs: number;

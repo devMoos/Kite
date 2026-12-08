@@ -1,0 +1,177 @@
+package agent
+
+import (
+	"context"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/devmoos/kite/internal/llm"
+	"github.com/devmoos/kite/internal/store"
+)
+
+// The only way into "done" is through a verification.
+func TestDoneIsOnlyReachableFromVerify(t *testing.T) {
+	for from, tos := range Transitions {
+		for _, to := range tos {
+			if to == StateDone && from != StateVerify {
+				t.Errorf("edge %s -> done bypasses verification", from)
+			}
+		}
+	}
+	saved := Transitions[StateExecute]
+	defer func() { Transitions[StateExecute] = saved }()
+	Transitions[StateExecute] = append(append([]State(nil), saved...), StateDone)
+	if err := ValidateGraph(); err == nil {
+		t.Fatal("ValidateGraph accepted an edge into done that skips verify")
+	}
+}
+
+// A project with no checks at all and a single write: nothing could have
+// failed, so the run is not verified and not done.
+func TestNoChecksEndsUnverified(t *testing.T) {
+	fake := &fakeProvider{aux: func(kind string, req llm.Request) string {
+		if kind == "compile" {
+			return `{"goal":"add a note","postconditions":[]}`
+		}
+		return "{}"
+	}}
+	fake.script = func(n int, req llm.Request) (string, []llm.ToolCall) {
+		if n == 1 {
+			return "", []llm.ToolCall{call("c1", "write_file", map[string]any{"path": "notes.txt", "content": "hi\n"})}
+		}
+		return "Wrote the note.", nil
+	}
+	srv := httptest.NewServer(fake)
+	defer srv.Close()
+	st, err := store.Open(filepath.Join(t.TempDir(), "kite.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ctx := context.Background()
+	sink := &recordingSink{}
+	a, err := New(ctx, Deps{Config: testConfig(srv.URL), Store: st, Sink: sink.add}, t.TempDir(), "workspace-write", Options{Mode: "auto"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := a.Run(ctx, "Add a file notes.txt with a short note to this project")
+	if err != nil {
+		t.Fatalf("an unverified run is not an error: %v", err)
+	}
+	if res.State != StateUnverified || res.Verified || !res.Unverified {
+		t.Fatalf("want unverified, got state %s verified %v unverified %v", res.State, res.Verified, res.Unverified)
+	}
+	if sink.types()["verify_vacuous"] == 0 {
+		t.Fatalf("no verify_vacuous event: %v", sink.types())
+	}
+	sess, err := st.GetSession(ctx, res.SessionID)
+	if err != nil || sess.Status != store.StatusUnverified {
+		t.Fatalf("stored status: %+v %v", sess, err)
+	}
+	// the offline check reaches the same verdict from the log alone
+	rep, err := CheckSession(ctx, st, res.SessionID)
+	if err != nil || !rep.OK {
+		t.Fatalf("offline check: %+v %v", rep, err)
+	}
+}
+
+// A write that lands after the last passing verification must turn a claimed
+// "done" into "failed" before the outcome is stored or announced.
+func TestFinalCheckDecidesTheOutcome(t *testing.T) {
+	fake := &fakeProvider{aux: func(kind string, req llm.Request) string {
+		if kind == "compile" {
+			return `{"goal":"create out.txt","postconditions":[{"description":"file exists","check":"file_exists:out.txt"}]}`
+		}
+		return "{}"
+	}}
+	fake.script = func(n int, req llm.Request) (string, []llm.ToolCall) {
+		if n == 1 {
+			return "", []llm.ToolCall{call("c1", "write_file", map[string]any{"path": "out.txt", "content": "x\n"})}
+		}
+		return "Created it.", nil
+	}
+	srv := httptest.NewServer(fake)
+	defer srv.Close()
+	st, err := store.Open(filepath.Join(t.TempDir(), "kite.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ctx := context.Background()
+	var a *Agent
+	var doneEvent map[string]any
+	injected := false
+	sink := func(e Event) {
+		if e.Type == "done" {
+			doneEvent = e.Data
+		}
+		// simulate a change slipping in between the passing verification and the end
+		if e.Type == "state" && str(e.Data["to"]) == "done" && !injected {
+			injected = true
+			a.emit("tool_call", map[string]any{"id": "late", "tool": "write_file", "kind": "write", "paths": []string{"late.txt"}})
+			a.emit("policy", map[string]any{"id": "late", "decision": "allow", "by": "policy"})
+			a.emit("tool_result", map[string]any{"id": "late", "ok": true})
+		}
+	}
+	a, err = New(ctx, Deps{Config: testConfig(srv.URL), Store: st, Sink: sink}, t.TempDir(), "workspace-write", Options{Mode: "auto"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := a.Run(ctx, "Create the file out.txt with any content in this project")
+	if !injected {
+		t.Fatal("the run never reached done, the test did not exercise the final check")
+	}
+	if err == nil || res.State != StateFailed || res.Verified {
+		t.Fatalf("want failed, got state %s verified %v err %v", res.State, res.Verified, err)
+	}
+	if !strings.Contains(res.Error, "trajectory invariant violated") {
+		t.Fatalf("error: %q", res.Error)
+	}
+	sess, _ := st.GetSession(ctx, res.SessionID)
+	if sess.Status != store.StatusFailed {
+		t.Fatalf("stored status %q", sess.Status)
+	}
+	if str(doneEvent["state"]) != "failed" || doneEvent["invariants_hold"] != false {
+		t.Fatalf("done event: %+v", doneEvent)
+	}
+	// replaying the stored log gives the same answer
+	rep, err := CheckSession(ctx, st, res.SessionID)
+	if err != nil || rep.OK {
+		t.Fatalf("offline check disagrees: %+v %v", rep, err)
+	}
+}
+
+// Logs written before the unverified state existed still replay cleanly.
+func TestLegacyLogStillChecksClean(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "kite.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ctx := context.Background()
+	s := &store.Session{Workspace: t.TempDir(), Mode: "auto", Permission: "workspace-write"}
+	if err := st.CreateSession(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range []struct {
+		typ  string
+		data map[string]any
+	}{
+		{"session", map[string]any{"permission": "workspace-write"}},
+		{"state", map[string]any{"from": "", "to": "compile"}},
+		{"state", map[string]any{"from": "compile", "to": "plan"}},
+		{"state", map[string]any{"from": "plan", "to": "execute"}},
+		{"state", map[string]any{"from": "execute", "to": "done"}},
+		{"done", map[string]any{"state": "done"}},
+	} {
+		if _, err := st.AppendEvent(ctx, s.ID, e.typ, e.data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rep, err := CheckSession(ctx, st, s.ID)
+	if err != nil || !rep.OK {
+		t.Fatalf("an old log is reported as broken: %+v %v", rep, err)
+	}
+}

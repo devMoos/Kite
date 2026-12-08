@@ -110,6 +110,7 @@ func (a *Agent) verify(ctx context.Context) VerifyReport {
 
 	a.verifiedVersion = a.env.Changes.Version
 	a.verifyFailed = failed > 0
+	a.verifiedReal = failed == 0 && checked > 0
 	rep := VerifyReport{OK: failed == 0, Checked: checked}
 	switch {
 	case failed == 0 && checked == 0:
@@ -117,7 +118,11 @@ func (a *Agent) verify(ctx context.Context) VerifyReport {
 	case failed == 0:
 		rep.Summary = fmt.Sprintf("all %d checks passed; invariants hold", checked)
 	default:
-		rep.Summary = fmt.Sprintf("%d of %d checks failed", failed, checked+1)
+		total := checked
+		if a.traj != nil {
+			total++ // the invariant check
+		}
+		rep.Summary = fmt.Sprintf("%d of %d checks failed", failed, total)
 	}
 	rep.Text = "Verification: " + rep.Summary + "\n" + strings.Join(lines, "\n")
 	a.lastVerify = rep.Text
@@ -266,7 +271,8 @@ Respond with ONE JSON object: {"summary": string (one sentence), "lessons": [str
 
 // learn records the episode and, when the run struggled, reflects to extract lessons (procedural memory).
 func (a *Agent) learn(ctx context.Context, task string, res *Result) {
-	success := res.State == StateDone
+	// Only a verified result teaches the memory that its lessons worked.
+	success := res.State == StateDone && res.Verified
 	files := make([]string, 0, len(res.Changes))
 	for _, c := range res.Changes {
 		files = append(files, c.Path)

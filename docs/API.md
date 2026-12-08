@@ -80,7 +80,8 @@ Cancels the running task. Returns `{"cancelled": true|false}`.
 | `merge` | `wave, merged[{path, writer, deleted}], conflicts[{path, writers, reason}], refused[{path, writer, reason}]`: parallel writers' files merged into the workspace through the policy gate |
 | `usage` | `model, prompt_tokens, cached_tokens, completion_tokens, cache_hit_rate, cost_usd, task_cost_usd, latency_ms, off_peak, estimated`; `merged: true` (cost 0, `merged_prompt_tokens`) when the response was shared with an identical request already in flight |
 | `compact` | context compaction stats |
-| `verify` | `ok, checked, failed, summary, report, checks[{name, ok}]` |
+| `verify` | `ok, checked, failed, summary, report, checks[{name, ok}]`. `ok` with `checked: 0` means nothing ran that could have failed; it does not make a run `done` |
+| `verify_vacuous` | `reason`: the run is about to end `unverified` because no check ran |
 | `trajectory` | `phase` (`verify`, `final`), `ok, facts, rules, invariants, violations[{rule, subject}]`: the runtime trajectory check |
 | `changes` | `files`: the run's file changes, sent once before `done` |
 | `memory` | `learned` lessons |
@@ -90,7 +91,7 @@ Cancels the running task. Returns `{"cancelled": true|false}`.
 | `tools_found` | `query, tools[]`: app tools made callable by `find_tools` |
 | `hook` | `when` (`after_write`), `command, ok, exit, output`; or `skipped, reason` when the gate refused it |
 | `deferred` | `until, wait_s, model, reason`: an `off_peak` run waits for the discounted price window |
-| `done` | `state, cost_usd, steps, repairs, verified, error, files_changed, invariants_hold`; always the last event of a run |
+| `done` | `state` (`done`, `unverified`, `failed`, `cancelled`), `claimed` (the state before the final trajectory check; differs from `state` when that check turned a `done` into `failed`), `cost_usd, steps, repairs, verified, unverified, error, files_changed, invariants_hold`; always the last event of a run |
 
 ## Approvals
 
@@ -144,7 +145,7 @@ Changing apps or creating skills runs commands or writes files on the Kite machi
 | `POST /notifications/read` | body `{"ids": [...]}`; empty marks everything read |
 | `GET /notifications/events` | server-sent events, one `notification` per new item (`?token=` accepted) |
 | `GET /update?refresh=1` | `current`, `latest`, `available`, `url`, `checked_at`. Checks the GitHub release at most once a day; off with `updates.check: false` |
-| `GET /stats?days=30` | `stats`: runs, done, failed, verified rate, repairs, files changed, blocked actions, approvals, cost, cache hit rate, median duration, `by_day[]` |
+| `GET /stats?days=30` | `stats`: runs, done, unverified, failed, verified rate, repairs, files changed, blocked actions, approvals, cost, cache hit rate, median duration, `by_day[]` |
 | `GET /forecast?workspace=/path&mode=smart` | what similar finished runs cost and took: `basis`, `samples`, `cost_usd`, `cost_high_usd`, `seconds`, `seconds_high`, `done_rate` |
 | `GET /guards?workspace=/path` | invariants every new run in that project gets |
 | `POST /guards` | body `{"workspace", "invariant", "source"}` |

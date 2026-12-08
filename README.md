@@ -18,7 +18,7 @@ You see every step, cost and permission decision in the CLI, the web dashboard o
 - **Cheap by default.** DeepSeek V4 Flash handles most of the work. Kite escalates to Pro or Kimi only when the task is complex or keeps failing, and drops a tier when the budget runs low. It stays on the model that holds the provider's prompt cache.
 - **Secure by default.** The policy gate runs on the host, outside the model. It enforces a workspace jail, protected paths, a command allow/ask/deny list and network rules. Secrets are scrubbed from the environment and redacted from output, and every decision is logged.
 - **Local-first.** API keys, sessions, memory and cost history live in your user profile, encrypted where it matters. `--mode local` uses only Ollama or vLLM.
-- **Verified, not just "done".** A task counts as done only after its postconditions and the project's checks pass. Otherwise Kite enters a bounded repair loop.
+- **Verified, not just "done".** A task counts as done only after its postconditions and the project's checks pass. Otherwise Kite enters a bounded repair loop. When there was nothing to check, the run ends **not verified** instead of done, and `kite run` exits with code 2 (0 for done, 1 for failed).
 
 ## Install
 

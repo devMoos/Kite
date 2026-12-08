@@ -882,8 +882,13 @@ function summarize(events) {
   return { steps, label, done, task, verify };
 }
 
+// What a status is called on screen. "unverified" means the run ended and
+// nothing checked the result, which is not the same as a failure.
+const statusLabel = (st) => st === "unverified" ? "not verified" : st;
+
 function statusOf(s) {
   if (s.status === "running") return "running";
+  if (s.state === "unverified" || s.status === "unverified") return "unverified";
   if (s.state === "done" || s.status === "done") return "done";
   if (s.state === "failed" || s.status === "failed") return "failed";
   return s.status || "idle";
@@ -938,7 +943,7 @@ function bento() {
 
 function sessionCard(s, i) {
   const st = statusOf(s);
-  const r = ring(st === "done" || st === "failed" ? 1 : st === "running" ? .3 : 0, st);
+  const r = ring(st === "done" || st === "failed" || st === "unverified" ? 1 : st === "running" ? .3 : 0, st);
   if (st === "running" && !reduced) r.style.animation = "spin 1.4s linear infinite";
   const bodyInner = h("div", {}, h("p", { class: "muted", style: "margin:0;font-size:12px" }, "Loading…"));
   const body = fold(bodyInner, false);
@@ -959,7 +964,7 @@ function sessionCard(s, i) {
       h("div", { style: "min-width:0" },
         h("div", { class: "scard-title" }, s.title || "(untitled)"),
         h("div", { class: "scard-meta" },
-          tag(st, st, st === "running"),
+          tag(statusLabel(st), st, st === "running"),
           h("span", {}, base(s.workspace)), h("span", { class: "sep" }, "·"),
           h("span", {}, s.mode), h("span", { class: "sep" }, "·"), h("span", {}, rel(s.updated_at)))),
       h("div", { class: "scard-side" }, h("span", { class: "cost" }, usd(s.cost_usd)), moreBtn)),
@@ -983,7 +988,7 @@ function sessionCard(s, i) {
         n ? h("div", { class: "progress", style: "margin-top:6px" }, bar) : null,
         h("div", { class: "checklist-foot" },
           n ? counter : null,
-          sum.verify ? tag(sum.verify.ok ? "verified" : "not verified", sum.verify.ok ? "ok" : "bad") : null,
+          sum.verify && !(sum.verify.ok && sum.verify.checked === 0) ? tag(sum.verify.ok ? "verified" : "not verified", sum.verify.ok ? "ok" : "bad") : null,
           h("span", { class: "spacer" }),
           h("button", { class: "btn small primary", onclick: open }, "Open", icon("open"))));
       // render unchecked first so the ticks animate in, one after another
@@ -1021,9 +1026,9 @@ async function renderSession(id) {
   const s = info.session;
   let st = info.busy ? "running" : statusOf(s);
 
-  const statusSlot = h("span", {}, tag(st, st, st === "running"));
+  const statusSlot = h("span", {}, tag(statusLabel(st), st, st === "running"));
   const stopBtn = h("button", { class: "btn small danger", hidden: st !== "running", onclick: () => api(`/sessions/${s.id}/cancel`, { method: "POST" }).then(() => toast("Stopping…")).catch(ex => toast(ex.message, true)) }, icon("stop"), "Stop");
-  const setStatus = (x) => { st = x; statusSlot.replaceChildren(tag(x, x, x === "running")); stopBtn.hidden = x !== "running"; };
+  const setStatus = (x) => { st = x; statusSlot.replaceChildren(tag(statusLabel(x), x, x === "running")); stopBtn.hidden = x !== "running"; };
 
   const feed = h("div", { class: "feed" });
   // Approvals: one card from the agent, a checklist of what it wants to do.
@@ -1620,7 +1625,11 @@ async function renderSession(id) {
           stages.verify.sub.textContent = `${repairs} repair${repairs > 1 ? "s" : ""}`;
           lightStage("execute");
         } else if (data.to === "done") lightStage("done", "done");
-        else if (data.to === "failed" || data.to === "cancelled") {
+        else if (data.to === "unverified") {
+          stages.verify.el.classList.add("warn");
+          stages.verify.sub.textContent = "nothing checked";
+          stages.done.sub.textContent = "not verified";
+        } else if (data.to === "failed" || data.to === "cancelled") {
           lightStage(STAGES[Math.max(stageAt, 0)][0], "bad");
           stages.done.sub.textContent = data.to;
         } else lightStage(data.to);
@@ -1656,8 +1665,8 @@ async function renderSession(id) {
       }
       case "verify":
         turnVerified = data.ok && data.checked > 0 ? true : data.ok ? turnVerified : false;
-        stages.verify.sub.textContent = data.ok ? "passed" : "failed";
-        row(data.ok ? "check" : "x", data.ok ? "ok" : "bad", tag(data.ok ? "verified" : "verification failed", data.ok ? "ok" : "bad"), " ", data.summary || "",
+        stages.verify.sub.textContent = data.ok ? (data.checked === 0 ? "nothing checked" : "passed") : "failed";
+        row(data.ok ? "check" : "x", data.ok ? "ok" : "bad", data.ok && data.checked === 0 ? tag("nothing to check", "warn") : tag(data.ok ? "verified" : "verification failed", data.ok ? "ok" : "bad"), " ", data.summary || "",
           h("details", { open: !data.ok }, h("summary", { class: "sub" }, "report"), h("pre", {}, data.report || "")));
         if (planFromSpec) { planSteps = planSteps.map(x => ({ ...x, status: data.ok ? "done" : "pending" })); paintPlan(); }
         if (group) group.done = data.ok ? (data.checked ? `Checked the result: ${data.summary}` : "Checked the run's invariants") : "The checks failed";
@@ -1749,6 +1758,7 @@ async function renderSession(id) {
       case "done": {
         if (live) { live.remove(); live = null; }
         const ok = data.state === "done";
+        const unverified = data.state === "unverified";
         if (!turn) startTurn(time);
         closeGroup();
         {
@@ -1760,8 +1770,9 @@ async function renderSession(id) {
           if (data.repairs) bits.push(`${data.repairs} repair${data.repairs === 1 ? "" : "s"}`);
           if (data.files_changed) bits.push(`${data.files_changed} file${data.files_changed === 1 ? "" : "s"}`);
           bits.push(usd(data.cost_usd), dur);
-          turn.append(h("div", { class: "turn-foot" + (ok ? "" : " bad") },
+          turn.append(h("div", { class: "turn-foot" + (ok || unverified ? "" : " bad") },
             ok ? (turnVerified ? tag("verified", "ok") : h("span", { class: "foot-state" }, icon("check"), "Done"))
+              : unverified ? h("span", { class: "foot-state", "data-tip": "The task ended, but no test, build or check ran that could have failed." }, tag("not verified", "warn"))
               : h("span", { class: "foot-state" }, icon("x"), data.state === "cancelled" ? "Stopped" : "Did not finish"),
             data.invariants_hold === false ? tag("invariant broken", "bad") : null,
             h("span", { class: "foot-meta" }, bits.join(" · ")),
@@ -1774,8 +1785,9 @@ async function renderSession(id) {
           lastRow = null;
           turn = null;
         }
-        setStatus(data.state === "done" ? "done" : data.state === "cancelled" ? "cancelled" : "failed");
+        setStatus(data.state === "done" ? "done" : unverified ? "unverified" : data.state === "cancelled" ? "cancelled" : "failed");
         if (ok) lightStage("done", "done");
+        else if (unverified) stages.done.sub.textContent = "not verified";
         else if (!stages.done.sub.textContent) { lightStage(STAGES[Math.max(stageAt, 0)][0], "bad"); stages.done.sub.textContent = data.state; }
         if (ok && planSteps.length) paintPlan(true); // marking done ticks every step
         refreshChanges();
@@ -1798,7 +1810,7 @@ async function renderSession(id) {
   api(`/sessions/${s.id}/approvals`).then(list => list.forEach(r => showApproval(r))).catch(() => {});
   const es = new EventSource(`/sessions/${encodeURIComponent(s.id)}/events?token=${encodeURIComponent(state.key)}`);
   state.es = es;
-  const types = ["delta", "assistant", "tool_call", "tool_result", "policy", "approval_request", "approval", "state", "route", "fallback", "usage", "spec", "schedule", "plan", "foresight", "verify", "precheck", "trajectory", "merge", "deferred", "file_changed", "changes", "subagent", "memory", "compact", "warning", "model_error", "done", "session", "reverted", "secret_use", "plugin", "skill", "hook", "tools_found"];
+  const types = ["delta", "assistant", "tool_call", "tool_result", "policy", "approval_request", "approval", "state", "route", "fallback", "usage", "spec", "schedule", "plan", "foresight", "verify", "verify_vacuous", "precheck", "trajectory", "merge", "deferred", "file_changed", "changes", "subagent", "memory", "compact", "warning", "model_error", "done", "session", "reverted", "secret_use", "plugin", "skill", "hook", "tools_found"];
   for (const t of types) es.addEventListener(t, (e) => {
     const ev = JSON.parse(e.data);
     add(ev.type, ev.data, ev.time);

@@ -126,7 +126,7 @@ func TestNotificationsGuardsWhatIfRevertReceipt(t *testing.T) {
 		Unread int                  `json:"unread"`
 	}
 	do("GET", "/notifications", nil, &nl)
-	if nl.Unread != 1 || len(nl.Items) != 1 || nl.Items[0].Kind != "done" || nl.Items[0].SessionID != sess.ID {
+	if nl.Unread != 1 || len(nl.Items) != 1 || nl.Items[0].Kind != "unverified" || nl.Items[0].SessionID != sess.ID {
 		t.Fatalf("notifications: %+v", nl)
 	}
 	do("POST", "/notifications/read", map[string]any{}, nil)

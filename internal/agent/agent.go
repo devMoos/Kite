@@ -115,18 +115,20 @@ type ModelClient interface {
 
 // Result summarises a finished run.
 type Result struct {
-	SessionID    string             `json:"session_id"`
-	State        State              `json:"state"`
-	Final        string             `json:"final"`
-	Changes      []tools.FileChange `json:"changes"`
-	Verified     bool               `json:"verified"`
-	VerifyReport string             `json:"verify_report,omitempty"`
-	CostUSD      float64            `json:"cost_usd"`
-	Steps        int                `json:"steps"`
-	Repairs      int                `json:"repairs"`
-	Error        string             `json:"error,omitempty"`
-	Spec         *Spec              `json:"spec,omitempty"`
-	Trajectory   *TrajectoryReport  `json:"trajectory,omitempty"`
+	SessionID string             `json:"session_id"`
+	State     State              `json:"state"`
+	Final     string             `json:"final"`
+	Changes   []tools.FileChange `json:"changes"`
+	Verified  bool               `json:"verified"`
+	// Unverified: the run ended, but no check ran that could have failed.
+	Unverified   bool              `json:"unverified"`
+	VerifyReport string            `json:"verify_report,omitempty"`
+	CostUSD      float64           `json:"cost_usd"`
+	Steps        int               `json:"steps"`
+	Repairs      int               `json:"repairs"`
+	Error        string            `json:"error,omitempty"`
+	Spec         *Spec             `json:"spec,omitempty"`
+	Trajectory   *TrajectoryReport `json:"trajectory,omitempty"`
 }
 
 // Agent runs tasks in one session.
@@ -163,6 +165,7 @@ type Agent struct {
 	failures        int
 	verifiedVersion int
 	verifyFailed    bool
+	verifiedReal    bool               // the last verification passed and checked at least one thing
 	tokenRatio      map[string]float64 // per model: actual/estimated prompt tokens
 	lastVerify      string
 	usedMemories    []int64
@@ -457,24 +460,13 @@ func (a *Agent) Run(ctx context.Context, input string) (*Result, error) {
 	}
 	a.sess.Status = store.StatusRunning
 	_ = a.deps.Store.UpdateSession(ctx, a.sess)
-	a.emit("session", map[string]any{"id": a.sess.ID, "workspace": a.ws.Root, "mode": a.opts.Mode, "permission": a.engine.Mode(), "task": input, "invariants": a.opts.Invariants})
+	a.emit("session", map[string]any{"id": a.sess.ID, "workspace": a.ws.Root, "mode": a.opts.Mode, "permission": a.engine.Mode(), "task": input, "invariants": a.opts.Invariants, "fsm": fsmVersion})
 	// give quick apps a moment so their tools are there for the first step
 	a.plugins.WaitReady(2 * time.Second)
 	// the compile state is the machine's initial state; record it as a transition too
 	a.emit("state", map[string]any{"from": "", "to": StateCompile, "reason": "task received", "step": 0})
 
 	res, runErr := a.run(ctx, input)
-
-	switch a.fsm.State {
-	case StateDone:
-		a.sess.Status = store.StatusDone
-	case StateCancelled:
-		a.sess.Status = store.StatusCancelled
-	default:
-		a.sess.Status = store.StatusFailed
-	}
-	a.sess.State = string(a.fsm.State)
-	_ = a.deps.Store.UpdateSession(context.Background(), a.sess)
 
 	res.SessionID = a.sess.ID
 	res.State = a.fsm.State
@@ -487,21 +479,52 @@ func (a *Agent) Run(ctx context.Context, input string) (*Result, error) {
 	if runErr != nil {
 		res.Error = runErr.Error()
 	}
+
+	// The final trajectory check decides the outcome: a run that broke an
+	// invariant is not done, whatever the state machine reached. It is
+	// evaluated as if the run had finished in the state it claims, before
+	// that state is written anywhere.
+	claimed := res.State
+	tr := a.traj.CheckFinished(string(claimed))
+	if !tr.OK && claimed == StateDone {
+		res.State = StateFailed
+		res.Verified = false
+		first := tr.Violations[0]
+		res.Error = fmt.Sprintf("trajectory invariant violated: %s (%s)", first.Rule, first.Subject)
+		if runErr == nil {
+			runErr = errors.New(res.Error)
+		}
+	}
+	res.Unverified = res.State == StateUnverified
+	res.Trajectory = &tr
+
+	switch res.State {
+	case StateDone:
+		a.sess.Status = store.StatusDone
+	case StateUnverified:
+		a.sess.Status = store.StatusUnverified
+	case StateCancelled:
+		a.sess.Status = store.StatusCancelled
+	default:
+		a.sess.Status = store.StatusFailed
+	}
+	a.sess.State = string(res.State)
+	if err := a.deps.Store.UpdateSession(context.Background(), a.sess); err != nil {
+		a.emit("warning", map[string]any{"message": "could not save the session status: " + err.Error()})
+	}
+
 	if len(res.Changes) > 0 {
 		a.emit("changes", map[string]any{"files": res.Changes})
 	}
 	if !a.opts.Subagent {
 		a.learn(context.Background(), input, res)
 	}
-	// Final trajectory check over the whole run, emitted before "done" (the
-	// last event clients wait for). It is reproducible from the event log.
-	a.traj.Observe("done", map[string]any{"state": res.State})
-	tr := a.traj.Check()
-	res.Trajectory = &tr
 	a.emit("trajectory", map[string]any{"phase": "final", "ok": tr.OK, "facts": tr.Facts, "rules": tr.Rules,
 		"invariants": tr.Invariants, "violations": tr.Violations})
-	a.emit("done", map[string]any{"state": res.State, "cost_usd": res.CostUSD, "steps": res.Steps, "repairs": res.Repairs,
-		"verified": res.Verified, "error": res.Error, "files_changed": len(res.Changes), "invariants_hold": tr.OK})
+	// "claimed" lets a replay of the log reach the same verdict: it is the
+	// state the run had reached before the final check.
+	a.emit("done", map[string]any{"state": res.State, "claimed": claimed, "cost_usd": res.CostUSD, "steps": res.Steps, "repairs": res.Repairs,
+		"verified": res.Verified, "unverified": res.Unverified, "error": res.Error, "files_changed": len(res.Changes), "invariants_hold": tr.OK})
 	return res, runErr
 }
 
@@ -524,6 +547,7 @@ func (a *Agent) resetRunState(ctx context.Context) {
 	a.toolErrors = nil
 	a.verifiedVersion = -1
 	a.verifyFailed = false
+	a.verifiedReal = false
 	a.lastVerify = ""
 	if a.parent == nil {
 		a.budget.mu.Lock()
@@ -671,8 +695,14 @@ func (a *Agent) run(ctx context.Context, input string) (*Result, error) {
 				rep := a.verify(ctx)
 				res.VerifyReport = rep.Text
 				res.Verified = rep.OK && rep.Checked > 0
-				if rep.OK {
+				if res.Verified {
 					_ = a.fsm.To(StateDone, rep.Summary)
+					return res, nil
+				}
+				if rep.OK {
+					// Nothing failed because nothing was checked. That is not a verification.
+					a.emit("verify_vacuous", map[string]any{"reason": rep.Summary})
+					_ = a.fsm.To(StateUnverified, rep.Summary)
 					return res, nil
 				}
 				a.failures++
@@ -687,7 +717,23 @@ func (a *Agent) run(ctx context.Context, input string) (*Result, error) {
 				_ = a.fsm.To(StateExecute, "repair plan")
 				continue
 			}
-			_ = a.fsm.To(StateDone, "completed")
+			if plan.Verify && !a.opts.NoVerify && a.verifiedReal && a.env.Changes.Version == a.verifiedVersion {
+				// A verification already passed on exactly this state of the files.
+				_ = a.fsm.To(StateVerify, "model reports completion")
+				res.VerifyReport = a.lastVerify
+				res.Verified = true
+				_ = a.fsm.To(StateDone, "verified earlier in this run; no changes since")
+				return res, nil
+			}
+			reason := "nothing to verify"
+			switch {
+			case a.opts.NoVerify:
+				reason = "verification was switched off"
+			case !plan.Verify:
+				reason = "no verification planned for this kind of task"
+			}
+			a.emit("verify_vacuous", map[string]any{"reason": reason})
+			_ = a.fsm.To(StateUnverified, reason)
 			return res, nil
 		}
 

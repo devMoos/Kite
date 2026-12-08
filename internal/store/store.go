@@ -166,11 +166,13 @@ func NewID(prefix string) string {
 
 // Session statuses.
 const (
-	StatusIdle      = "idle"
-	StatusRunning   = "running"
-	StatusDone      = "done"
-	StatusFailed    = "failed"
-	StatusCancelled = "cancelled"
+	StatusIdle    = "idle"
+	StatusRunning = "running"
+	StatusDone    = "done"
+	// StatusUnverified: the run ended without a check that could pass or fail.
+	StatusUnverified = "unverified"
+	StatusFailed     = "failed"
+	StatusCancelled  = "cancelled"
 )
 
 // Session is one conversation / task thread.

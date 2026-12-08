@@ -52,6 +52,8 @@ verified_after(S) :- written_at(S), verify_ok(V), lt(S, V).
 violation("verifier: finished done with changes made after the last passing verification", S) :- finished("done"), verify_planned, written_at(S), not verified_after(S).
 passed_after(F) :- verify_failed(F), verify_ok(V), lt(F, V).
 violation("verifier: finished done after a verification that failed and never passed", F) :- finished("done"), verify_failed(F), not passed_after(F).
+checked_something :- verify_real(_).
+violation("verifier: finished done without a verification that checked anything", "done") :- finished("done"), strict, not checked_something.
 `
 
 var systemRuleSet = logic.MustParse(systemRules)
@@ -173,6 +175,14 @@ func (t *Trajectory) Observe(typ string, data map[string]any) {
 	switch typ {
 	case "session":
 		db.Add("mode", str(d["permission"]))
+		if _, ok := d["fsm"]; ok {
+			db.Add("strict") // done must come from a verification that checked something
+		} else {
+			// a run recorded before that rule: replay it with the edges it had
+			for _, e := range legacyTransitions {
+				db.Add("legal", string(e[0]), string(e[1]))
+			}
+		}
 		// guardrails given with the run, so the stored log alone reproduces them
 		var invs []string
 		for _, v := range list(d["invariants"]) {
@@ -239,6 +249,9 @@ func (t *Trajectory) Observe(typ string, data map[string]any) {
 	case "verify":
 		if okv, _ := d["ok"].(bool); okv {
 			db.Add("verify_ok", seq)
+			if n, _ := d["checked"].(float64); n > 0 {
+				db.Add("verify_real", seq)
+			}
 		} else {
 			db.Add("verify_failed", seq)
 		}
@@ -253,7 +266,24 @@ func (t *Trajectory) Observe(typ string, data map[string]any) {
 		}
 	case "done":
 		db.Add("finished", str(d["state"]))
+		if c := str(d["claimed"]); c != "" && c != str(d["state"]) {
+			db.Add("finished", c) // the state the run reached before the final check overruled it
+		}
 	}
+}
+
+// fsmVersion marks runs recorded since done requires a real verification.
+const fsmVersion = 2
+
+// CheckFinished evaluates the invariants as if the run had just finished in
+// the given state, without recording that it did.
+func (t *Trajectory) CheckFinished(state string) TrajectoryReport {
+	t.mu.Lock()
+	db := t.db.Clone()
+	rules, invs := t.rules, t.invs
+	t.mu.Unlock()
+	db.Add("finished", state)
+	return check(db, rules, invs)
 }
 
 // Check evaluates every invariant over the facts recorded so far.
