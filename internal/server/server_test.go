@@ -40,6 +40,7 @@ func TestAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
+	cfg.Server.WorkspaceRoots = []string{os.TempDir()} // tests work in temp directories
 	s := New(agent.Deps{Config: cfg, Store: st, KiteDir: t.TempDir()})
 	h := s.Handler()
 	_, token, _ := st.CreateAPIKey(context.Background(), "test")
@@ -191,7 +192,9 @@ func TestSkillsAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	h := New(agent.Deps{Config: config.Default(), Store: st, KiteDir: t.TempDir()}).Handler()
+	skillCfg := config.Default()
+	skillCfg.Server.WorkspaceRoots = []string{os.TempDir()}
+	h := New(agent.Deps{Config: skillCfg, Store: st, KiteDir: t.TempDir()}).Handler()
 	_, token, _ := st.CreateAPIKey(context.Background(), "test")
 	ws := t.TempDir()
 	do := func(method, path string, body any, remote string) (int, string) {

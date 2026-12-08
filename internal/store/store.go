@@ -268,7 +268,8 @@ func (s *Store) ListSessions(ctx context.Context, limit int, apiKeyID string) ([
 	q := `SELECT ` + sessionCols + ` FROM sessions s WHERE COALESCE(s.parent_id,'') = ''`
 	args := []any{}
 	if apiKeyID != "" {
-		q += ` AND s.api_key_id = ?`
+		// a key sees its own sessions and those nobody owns (started from the CLI)
+		q += ` AND s.api_key_id IN (?, '')`
 		args = append(args, apiKeyID)
 	}
 	q += ` ORDER BY s.updated_at DESC LIMIT ?`
@@ -466,6 +467,9 @@ type CostFilter struct {
 	SessionID string // includes child sessions
 	Since     time.Time
 	APIKeyID  string
+	// VisibleTo limits the rows to what this API key may see: its own usage
+	// and usage nobody owns (CLI runs). Empty: no limit.
+	VisibleTo string
 }
 
 // CostBy aggregates usage by "model", "provider", "day" or "session".
@@ -562,6 +566,10 @@ func (f CostFilter) where() (string, []any) {
 		conds = append(conds, "u.api_key_id = ?")
 		args = append(args, f.APIKeyID)
 	}
+	if f.VisibleTo != "" {
+		conds = append(conds, "u.api_key_id IN (?, '')")
+		args = append(args, f.VisibleTo)
+	}
 	if len(conds) == 0 {
 		return "", nil
 	}
@@ -616,16 +624,28 @@ func (s *Store) SetAuditOutcome(ctx context.Context, id int64, outcome string) e
 }
 
 // ListAudit returns audit records, newest first.
+// ListAuditVisible is the audit log across sessions, limited to those the API
+// key may see: its own and those nobody owns.
+func (s *Store) ListAuditVisible(ctx context.Context, apiKeyID string, limit int) ([]AuditRecord, error) {
+	return s.listAudit(ctx, ` WHERE session_id IN (`+visibleSessions+`)`, []any{apiKeyID}, limit)
+}
+
+// visibleSessions selects the ids of the sessions an API key may see. Child
+// sessions (subagents) follow their parent.
+const visibleSessions = `SELECT v.id FROM sessions v LEFT JOIN sessions vp ON vp.id = v.parent_id WHERE COALESCE(NULLIF(vp.api_key_id,''), v.api_key_id) IN (?, '')`
+
 func (s *Store) ListAudit(ctx context.Context, sessionID string, limit int) ([]AuditRecord, error) {
+	if sessionID != "" {
+		return s.listAudit(ctx, ` WHERE session_id IN (SELECT id FROM sessions WHERE id=? OR parent_id=?)`, []any{sessionID, sessionID}, limit)
+	}
+	return s.listAudit(ctx, "", nil, limit)
+}
+
+func (s *Store) listAudit(ctx context.Context, where string, args []any, limit int) ([]AuditRecord, error) {
 	if limit <= 0 {
 		limit = 100
 	}
-	q := `SELECT id,session_id,ts,tool,kind,summary,decision,reason,decided_by,outcome FROM audit`
-	args := []any{}
-	if sessionID != "" {
-		q += ` WHERE session_id IN (SELECT id FROM sessions WHERE id=? OR parent_id=?)`
-		args = append(args, sessionID, sessionID)
-	}
+	q := `SELECT id,session_id,ts,tool,kind,summary,decision,reason,decided_by,outcome FROM audit` + where
 	q += ` ORDER BY id DESC LIMIT ?`
 	args = append(args, limit)
 	rows, err := s.db.QueryContext(ctx, q, args...)

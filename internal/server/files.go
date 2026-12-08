@@ -34,6 +34,10 @@ func (s *Server) listFiles(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "workspace does not exist or is not a directory")
 		return
 	}
+	if err := s.checkWorkspace(ws); err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
 	writeJSON(w, 200, map[string]any{"files": searchFiles(r, ws, q)})
 }
 

@@ -155,7 +155,7 @@ func (s *Server) pushNotification(n *store.Notification) {
 
 func (s *Server) listNotifications(w http.ResponseWriter, r *http.Request) {
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-	items, unread, err := s.deps.Store.ListNotifications(r.Context(), limit)
+	items, unread, err := s.deps.Store.ListNotifications(r.Context(), limit, apiKey(r).ID)
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
@@ -168,7 +168,7 @@ func (s *Server) readNotifications(w http.ResponseWriter, r *http.Request) {
 		IDs []string `json:"ids"` // empty: all
 	}
 	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&req)
-	if err := s.deps.Store.MarkNotificationsRead(r.Context(), req.IDs); err != nil {
+	if err := s.deps.Store.MarkNotificationsRead(r.Context(), req.IDs, apiKey(r).ID); err != nil {
 		writeErr(w, 500, err.Error())
 		return
 	}
@@ -246,7 +246,7 @@ func (s *Server) updateInfo(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) stats(w http.ResponseWriter, r *http.Request) {
 	days, _ := strconv.Atoi(r.URL.Query().Get("days"))
-	st, err := s.deps.Store.Stats(r.Context(), days)
+	st, err := s.deps.Store.StatsVisible(r.Context(), days, apiKey(r).ID)
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
@@ -277,6 +277,12 @@ func (s *Server) forecast(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) listGuards(w http.ResponseWriter, r *http.Request) {
+	if ws := r.URL.Query().Get("workspace"); ws != "" {
+		if err := s.checkWorkspace(ws); err != nil {
+			writeErr(w, 400, err.Error())
+			return
+		}
+	}
 	gs, err := s.deps.Store.ListGuards(r.Context(), r.URL.Query().Get("workspace"))
 	if err != nil {
 		writeErr(w, 500, err.Error())
@@ -302,6 +308,10 @@ func (s *Server) addGuard(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "workspace and a valid invariant are required: no_write:<glob>, only_write:<glob>, no_command:<text> or no_network")
 		return
 	}
+	if err := s.checkWorkspace(req.Workspace); err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
 	if gs, _ := s.deps.Store.ListGuards(r.Context(), req.Workspace); len(gs) >= 32 {
 		writeErr(w, 400, "at most 32 guards per project")
 		return
@@ -315,6 +325,10 @@ func (s *Server) addGuard(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) removeGuard(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
+	if err := s.checkWorkspace(q.Get("workspace")); err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
 	if err := s.deps.Store.RemoveGuard(r.Context(), q.Get("workspace"), q.Get("invariant")); err != nil {
 		writeErr(w, 500, err.Error())
 		return
@@ -756,9 +770,9 @@ func (s *Server) stopProcess(w http.ResponseWriter, r *http.Request) {
 
 // skillWorkspace returns the workspace query parameter if it is a usable
 // absolute directory, or "" (then only the user's own skills are listed).
-func skillWorkspace(r *http.Request) string {
+func (s *Server) skillWorkspace(r *http.Request) string {
 	ws := r.URL.Query().Get("workspace")
-	if ws == "" || !filepath.IsAbs(ws) {
+	if ws == "" || s.checkWorkspace(ws) != nil {
 		return ""
 	}
 	if info, err := os.Stat(ws); err != nil || !info.IsDir() {
@@ -768,7 +782,7 @@ func skillWorkspace(r *http.Request) string {
 }
 
 func (s *Server) listSkills(w http.ResponseWriter, r *http.Request) {
-	ws := skillWorkspace(r)
+	ws := s.skillWorkspace(r)
 	all := skills.Load(ws, s.deps.KiteDir)
 	if all == nil {
 		all = []skills.Skill{}
@@ -781,7 +795,7 @@ func (s *Server) listSkills(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) showSkill(w http.ResponseWriter, r *http.Request) {
-	for _, sk := range skills.Load(skillWorkspace(r), s.deps.KiteDir) {
+	for _, sk := range skills.Load(s.skillWorkspace(r), s.deps.KiteDir) {
 		if sk.Name == r.PathValue("name") {
 			body, err := skills.Body(sk)
 			if err != nil {
@@ -815,6 +829,10 @@ func (s *Server) createSkill(w http.ResponseWriter, r *http.Request) {
 	if req.Workspace != "" {
 		if !filepath.IsAbs(req.Workspace) {
 			writeErr(w, 400, "workspace must be an absolute path")
+			return
+		}
+		if err := s.checkWorkspace(req.Workspace); err != nil {
+			writeErr(w, 400, err.Error())
 			return
 		}
 		if info, err := os.Stat(req.Workspace); err != nil || !info.IsDir() {

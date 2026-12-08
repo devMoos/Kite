@@ -71,6 +71,7 @@ func TestNotificationsGuardsWhatIfRevertReceipt(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
+	cfg.Server.WorkspaceRoots = []string{os.TempDir()} // tests work in temp directories
 	s := New(agent.Deps{Config: cfg, Store: st, KiteDir: t.TempDir()})
 	h := s.Handler()
 	_, token, _ := st.CreateAPIKey(context.Background(), "test")

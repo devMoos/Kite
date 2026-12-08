@@ -1,0 +1,162 @@
+package server
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/devmoos/kite/internal/store"
+)
+
+// ---------- who may see a session ----------
+
+// sessionVisible reports whether the API key may see the session: its own
+// sessions, and sessions nobody owns (started from the CLI on this machine).
+// A session of another key is answered exactly like one that does not exist.
+func sessionVisible(k *store.APIKey, sess *store.Session) bool {
+	return sess.APIKeyID == "" || (k != nil && sess.APIKeyID == k.ID)
+}
+
+// ownsSession loads the session named in a /sessions/{id}/… route and checks
+// that the caller may see it. It writes the 404 itself.
+func (s *Server) ownsSession(w http.ResponseWriter, r *http.Request, k *store.APIKey) bool {
+	id := r.PathValue("id")
+	if id == "" || !strings.HasPrefix(r.URL.Path, "/sessions/") {
+		return true
+	}
+	sess, err := s.deps.Store.GetSession(r.Context(), id)
+	if err != nil || !sessionVisible(k, sess) {
+		writeErr(w, 404, "session not found")
+		return false
+	}
+	// a subagent's session belongs to whoever owns its parent
+	if sess.APIKeyID == "" && sess.ParentID != "" {
+		if parent, err := s.deps.Store.GetSession(r.Context(), sess.ParentID); err == nil && !sessionVisible(k, parent) {
+			writeErr(w, 404, "session not found")
+			return false
+		}
+	}
+	return true
+}
+
+// ---------- where a workspace may be ----------
+
+// workspaceRoots are the directories API clients may use as, or inside of, a
+// workspace: server.workspace_roots, or the user's home directory when that
+// is not set.
+func (s *Server) workspaceRoots() []string {
+	roots := s.deps.Config.Server.WorkspaceRoots
+	if len(roots) == 0 {
+		if home, err := os.UserHomeDir(); err == nil && home != "" {
+			roots = []string{home}
+		}
+	}
+	out := make([]string, 0, len(roots))
+	for _, r := range roots {
+		if abs, err := filepath.Abs(r); err == nil {
+			if real, err := filepath.EvalSymlinks(abs); err == nil {
+				abs = real
+			}
+			out = append(out, abs)
+		}
+	}
+	return out
+}
+
+// checkWorkspace refuses a workspace path an API client must not reach: one
+// that is not absolute, or lies outside every allowed root. Links are
+// resolved first, so a link inside a root that points elsewhere is judged by
+// where it points.
+func (s *Server) checkWorkspace(ws string) error {
+	if ws == "" || !filepath.IsAbs(ws) {
+		return errors.New("workspace must be an absolute path")
+	}
+	real := filepath.Clean(ws)
+	if r, err := filepath.EvalSymlinks(real); err == nil {
+		real = r
+	}
+	roots := s.workspaceRoots()
+	for _, root := range roots {
+		if rel, err := filepath.Rel(root, real); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel) {
+			return nil
+		}
+	}
+	return fmt.Errorf("workspace is outside the directories this server may use (%s); add its parent to server.workspace_roots in config.yaml", strings.Join(roots, ", "))
+}
+
+// ---------- failed sign-ins ----------
+
+// clientIP is the address the connection came from. Forwarding headers are
+// not trusted: anyone can write them.
+func clientIP(r *http.Request) string {
+	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
+		return host
+	}
+	return r.RemoteAddr
+}
+
+// ---------- stream tokens ----------
+
+// A stream token lets a client that cannot set headers (EventSource) open an
+// event stream without putting its API key in a URL. It is random, bound to
+// the key that asked for it, short-lived and good for streams only.
+const streamTokenTTL = 2 * time.Minute
+
+type streamTokens struct {
+	mu sync.Mutex
+	m  map[string]streamToken
+}
+
+type streamToken struct {
+	key     *store.APIKey
+	expires time.Time
+}
+
+func (t *streamTokens) issue(k *store.APIKey) (string, error) {
+	b := make([]byte, 24)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	tok := "kst_" + hex.EncodeToString(b)
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.m == nil {
+		t.m = map[string]streamToken{}
+	}
+	now := time.Now()
+	for k, v := range t.m {
+		if now.After(v.expires) {
+			delete(t.m, k)
+		}
+	}
+	t.m[tok] = streamToken{key: k, expires: now.Add(streamTokenTTL)}
+	return tok, nil
+}
+
+func (t *streamTokens) key(tok string) *store.APIKey {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	v, ok := t.m[tok]
+	if !ok || time.Now().After(v.expires) {
+		delete(t.m, tok)
+		return nil
+	}
+	return v.key
+}
+
+func (s *Server) streamToken(w http.ResponseWriter, r *http.Request) {
+	tok, err := s.streams.issue(apiKey(r))
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 201, map[string]any{"stream_token": tok, "expires_in": int(streamTokenTTL.Seconds())})
+}

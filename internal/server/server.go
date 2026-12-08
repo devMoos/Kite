@@ -37,6 +37,9 @@ type Server struct {
 	runs    map[string]*run
 	broker  *broker
 	limiter *limiter
+	// failed counts requests without a valid key, per client address
+	failed  *limiter
+	streams streamTokens
 	mux     *http.ServeMux
 }
 
@@ -56,7 +59,7 @@ var processIdle = 30 * time.Minute
 
 // New creates a server. deps.Sink and deps.Approver are set by the server.
 func New(deps agent.Deps) *Server {
-	s := &Server{deps: deps, runs: map[string]*run{}, broker: newBroker(), limiter: newLimiter(deps.Config.Server.RatePerMinute)}
+	s := &Server{deps: deps, runs: map[string]*run{}, broker: newBroker(), limiter: newLimiter(deps.Config.Server.RatePerMinute), failed: newLimiter(30)}
 	s.routes()
 	return s
 }
@@ -95,6 +98,7 @@ func (s *Server) routes() {
 	api("POST /keys/{id}/revoke", s.revokeKey)
 	api("GET /memory", s.memoryList)
 	api("GET /files", s.listFiles)
+	api("POST /auth/stream-token", s.streamToken)
 	s.extraRoutes(api)
 	s.mux = m
 }
@@ -105,22 +109,49 @@ const keyCtx ctxKey = 1
 
 func (s *Server) auth(next http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Requests without a valid key are counted per address before any
+		// key is checked, so guessing keys is slow and costs no lookups.
+		ip := "ip:" + clientIP(r)
+		if !s.failed.has(ip) {
+			w.Header().Set("Retry-After", "30")
+			writeErr(w, 429, "too many requests without a valid API key; wait and try again")
+			return
+		}
 		token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		var k *store.APIKey
 		if token == "" && r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/events") {
-			token = r.URL.Query().Get("token") // EventSource cannot set headers
+			// EventSource cannot set headers. Prefer a short-lived stream
+			// token (POST /auth/stream-token); the key itself is still
+			// accepted in ?token= for older clients.
+			if st := r.URL.Query().Get("stream_token"); st != "" {
+				if k = s.streams.key(st); k == nil {
+					s.failed.allow(ip)
+					writeErr(w, 401, "stream token is unknown or expired")
+					return
+				}
+			} else {
+				token = r.URL.Query().Get("token")
+			}
 		}
-		if token == "" {
-			writeErr(w, 401, "missing API key: send Authorization: Bearer <key> (create one with `kite keys create`)")
-			return
-		}
-		k, err := s.deps.Store.VerifyAPIKey(r.Context(), token)
-		if err != nil {
-			writeErr(w, 401, "invalid or revoked API key")
-			return
+		if k == nil {
+			if token == "" {
+				s.failed.allow(ip)
+				writeErr(w, 401, "missing API key: send Authorization: Bearer <key> (create one with `kite keys create`)")
+				return
+			}
+			var err error
+			if k, err = s.deps.Store.VerifyAPIKey(r.Context(), token); err != nil {
+				s.failed.allow(ip)
+				writeErr(w, 401, "invalid or revoked API key")
+				return
+			}
 		}
 		if !s.limiter.allow(k.ID) {
 			w.Header().Set("Retry-After", "10")
 			writeErr(w, 429, "rate limit exceeded")
+			return
+		}
+		if !s.ownsSession(w, r, k) {
 			return
 		}
 		next(w, r.WithContext(context.WithValue(r.Context(), keyCtx, k)))
@@ -158,6 +189,10 @@ func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
 	}
 	if st, err := os.Stat(req.Workspace); err != nil || !st.IsDir() {
 		writeErr(w, 400, "workspace does not exist or is not a directory")
+		return
+	}
+	if err := s.checkWorkspace(req.Workspace); err != nil {
+		writeErr(w, 400, err.Error())
 		return
 	}
 	cfg := s.deps.Config
@@ -316,7 +351,7 @@ func (s *Server) cancel(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) listSessions(w http.ResponseWriter, r *http.Request) {
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-	list, err := s.deps.Store.ListSessions(r.Context(), limit, "")
+	list, err := s.deps.Store.ListSessions(r.Context(), limit, apiKey(r).ID)
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
@@ -494,7 +529,7 @@ func (s *Server) sessionTrajectory(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) globalAudit(w http.ResponseWriter, r *http.Request) {
-	recs, err := s.deps.Store.ListAudit(r.Context(), "", 500)
+	recs, err := s.deps.Store.ListAuditVisible(r.Context(), apiKey(r).ID, 500)
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
@@ -507,7 +542,7 @@ func (s *Server) globalCost(w http.ResponseWriter, r *http.Request) {
 	if days <= 0 {
 		days = 30
 	}
-	f := store.CostFilter{Since: time.Now().AddDate(0, 0, -days)}
+	f := store.CostFilter{Since: time.Now().AddDate(0, 0, -days), VisibleTo: apiKey(r).ID}
 	if r.URL.Query().Get("mine") == "1" {
 		f.APIKeyID = apiKey(r).ID
 	}
@@ -623,6 +658,10 @@ func (s *Server) memoryList(w http.ResponseWriter, r *http.Request) {
 	ws := r.URL.Query().Get("workspace")
 	if ws == "" {
 		writeErr(w, 400, "workspace query parameter is required")
+		return
+	}
+	if err := s.checkWorkspace(ws); err != nil {
+		writeErr(w, 400, err.Error())
 		return
 	}
 	ms, err := s.deps.Store.ListMemories(r.Context(), ws, nil, 500)
@@ -778,6 +817,17 @@ func newLimiter(perMinute int) *limiter {
 		perMinute = 120
 	}
 	return &limiter{rate: float64(perMinute) / 60, burst: float64(perMinute), buckets: map[string]*bucket{}}
+}
+
+// has reports whether key still has a token, without taking one.
+func (l *limiter) has(key string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	b := l.buckets[key]
+	if b == nil {
+		return true
+	}
+	return b.tokens+time.Since(b.last).Seconds()*l.rate >= 1
 }
 
 func (l *limiter) allow(key string) bool {

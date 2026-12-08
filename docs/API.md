@@ -4,6 +4,12 @@ Start the server with `kite serve [--addr 127.0.0.1:7878]`. On first start it cr
 
 Every endpoint below needs `Authorization: Bearer <key>`. The only exceptions are `GET /api/health` and the dashboard at `/`. Requests are rate-limited per key (`server.rate_per_minute`, default 120); over the limit you get `429` with `Retry-After`. Errors look like `{"error": "message"}`.
 
+**Who sees what.** A session belongs to the API key that created it. Every `/sessions/{id}…` route answers `404` to any other key, the same as for an id that does not exist. `GET /sessions`, `/notifications`, `/audit`, `/stats` and `/cost` cover the caller's own sessions plus those nobody owns (runs started with `kite run` on the same machine).
+
+**Workspaces.** A workspace passed to the API (`POST /sessions`, `/files`, `/memory`, `/guards`, `/skills`) must be inside one of `server.workspace_roots`. When that list is empty, it is the home directory of the user running the server. Anything else is `400`. Symbolic links are resolved first.
+
+**Failed sign-ins.** Requests without a valid key are counted per client address (30 a minute); past that the address gets `429` before any key is checked.
+
 A Go client is in [`pkg/client`](../pkg/client).
 
 ## Sessions
@@ -52,7 +58,7 @@ Cancels the running task. Returns `{"cancelled": true|false}`.
 ### `GET /sessions/{id}/events`
 
 - With `Accept: text/event-stream`, this is a **Server-Sent Events** stream. It replays the stored events after `?after=<seq>`, then streams live ones. Every event has an `id:` (its sequence number), an `event:` (its type) and a JSON `data:` field: `{"seq", "type", "time", "data"}`. A `: ping` comment is sent every 15 s.
-- Browsers' `EventSource` cannot set headers, so the key may be passed as `?token=` on this endpoint only.
+- Browsers' `EventSource` cannot set headers. `POST /auth/stream-token` returns `{"stream_token": "kst_…", "expires_in": 120}`; pass it as `?stream_token=` to open a stream. It is bound to your key, works on event streams only and expires after two minutes. Passing the key itself as `?token=` still works on stream endpoints; prefer the stream token wherever URLs may be logged.
 - With `?format=json` (or no SSE `Accept` header), it returns the stored events as a JSON array.
 
 `delta` and `reasoning` are live-only (not stored) and carry no `seq`.

@@ -127,6 +127,10 @@ type Server struct {
 	RatePerMinute int    `yaml:"rate_per_minute"`
 	// MaxPermission caps the permission an API client may request.
 	MaxPermission string `yaml:"max_permission"`
+	// WorkspaceRoots are the directories API clients may open as a workspace
+	// (the directory itself or anything below it). Empty: the home directory
+	// of the user running the server.
+	WorkspaceRoots []string `yaml:"workspace_roots"`
 }
 
 // Config is the whole user configuration.

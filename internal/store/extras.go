@@ -70,11 +70,15 @@ func (s *Store) AddNotification(ctx context.Context, n *Notification) (added boo
 }
 
 // ListNotifications returns the newest notifications and the unread count.
-func (s *Store) ListNotifications(ctx context.Context, limit int) ([]Notification, int, error) {
+//
+// apiKeyID limits the list to notifications about sessions that key may see
+// (its own and those nobody owns); empty lists everything.
+func (s *Store) ListNotifications(ctx context.Context, limit int, apiKeyID string) ([]Notification, int, error) {
 	if limit <= 0 || limit > 200 {
 		limit = 50
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT id,kind,session_id,title,body,url,created_at,read_at FROM notifications ORDER BY created_at DESC, id DESC LIMIT ?`, limit)
+	scope, args := notifScope(apiKeyID)
+	rows, err := s.db.QueryContext(ctx, `SELECT id,kind,session_id,title,body,url,created_at,read_at FROM notifications WHERE `+scope+` ORDER BY created_at DESC, id DESC LIMIT ?`, append(append([]any{}, args...), limit)...)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -90,19 +94,27 @@ func (s *Store) ListNotifications(ctx context.Context, limit int) ([]Notificatio
 		out = append(out, n)
 	}
 	var unread int
-	_ = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM notifications WHERE read_at=0`).Scan(&unread)
+	_ = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM notifications WHERE read_at=0 AND `+scope, args...).Scan(&unread)
 	return out, unread, rows.Err()
 }
 
+func notifScope(apiKeyID string) (string, []any) {
+	if apiKeyID == "" {
+		return "1=1", nil
+	}
+	return `(session_id='' OR session_id IN (` + visibleSessions + `))`, []any{apiKeyID}
+}
+
 // MarkNotificationsRead marks the given notifications read (all when ids is empty).
-func (s *Store) MarkNotificationsRead(ctx context.Context, ids []string) error {
+func (s *Store) MarkNotificationsRead(ctx context.Context, ids []string, apiKeyID string) error {
 	now := time.Now().UnixMilli()
+	scope, args := notifScope(apiKeyID)
 	if len(ids) == 0 {
-		_, err := s.db.ExecContext(ctx, `UPDATE notifications SET read_at=? WHERE read_at=0`, now)
+		_, err := s.db.ExecContext(ctx, `UPDATE notifications SET read_at=? WHERE read_at=0 AND `+scope, append([]any{now}, args...)...)
 		return err
 	}
 	for _, id := range ids {
-		if _, err := s.db.ExecContext(ctx, `UPDATE notifications SET read_at=? WHERE id=? AND read_at=0`, now, id); err != nil {
+		if _, err := s.db.ExecContext(ctx, `UPDATE notifications SET read_at=? WHERE id=? AND read_at=0 AND `+scope, append([]any{now, id}, args...)...); err != nil {
 			return err
 		}
 	}
@@ -187,6 +199,21 @@ type Stats struct {
 
 // Stats computes the summary for the last days days (top-level runs only).
 func (s *Store) Stats(ctx context.Context, days int) (*Stats, error) {
+	return s.StatsVisible(ctx, days, "")
+}
+
+// StatsVisible is Stats over what an API key may see: its own sessions and
+// those nobody owns. An empty key counts everything.
+func (s *Store) StatsVisible(ctx context.Context, days int, apiKeyID string) (*Stats, error) {
+	sessScope, auditScope, usageScope := "", "", ""
+	var scopeArgs []any
+	if apiKeyID != "" {
+		sessScope = ` AND api_key_id IN (?, '')`
+		auditScope = ` AND session_id IN (` + visibleSessions + `)`
+		usageScope = ` AND api_key_id IN (?, '')`
+		scopeArgs = []any{apiKeyID}
+	}
+	with := func(first any) []any { return append([]any{first}, scopeArgs...) }
 	if days <= 0 || days > 365 {
 		days = 30
 	}
@@ -202,7 +229,7 @@ func (s *Store) Stats(ctx context.Context, days int) (*Stats, error) {
 	}
 	day := func(ms int64) *DayStat { return byDay[time.UnixMilli(ms).In(now.Location()).Format("2006-01-02")] }
 
-	rows, err := s.db.QueryContext(ctx, `SELECT status, created_at, updated_at FROM sessions WHERE COALESCE(parent_id,'')='' AND created_at>=?`, since)
+	rows, err := s.db.QueryContext(ctx, `SELECT status, created_at, updated_at FROM sessions WHERE COALESCE(parent_id,'')='' AND created_at>=?`+sessScope, with(since)...)
 	if err != nil {
 		return nil, err
 	}
@@ -246,8 +273,8 @@ func (s *Store) Stats(ctx context.Context, days int) (*Stats, error) {
 	// what the runs reported when they finished (the last "done" of each top-level session)
 	err = s.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(json_extract(e.data,'$.verified')),0), COALESCE(SUM(json_extract(e.data,'$.repairs')),0), COALESCE(SUM(json_extract(e.data,'$.files_changed')),0)
 		FROM events e JOIN sessions s ON s.id=e.session_id
-		WHERE e.type='done' AND COALESCE(s.parent_id,'')='' AND s.created_at>=?
-		AND e.seq=(SELECT MAX(seq) FROM events x WHERE x.session_id=e.session_id AND x.type='done')`, since).Scan(&st.Verified, &st.Repairs, &st.FilesChanged)
+		WHERE e.type='done' AND COALESCE(s.parent_id,'')='' AND s.created_at>=?`+strings.ReplaceAll(sessScope, "api_key_id", "s.api_key_id")+`
+		AND e.seq=(SELECT MAX(seq) FROM events x WHERE x.session_id=e.session_id AND x.type='done')`, with(since)...).Scan(&st.Verified, &st.Repairs, &st.FilesChanged)
 	if err != nil && err != sql.ErrNoRows {
 		return nil, err
 	}
@@ -255,7 +282,7 @@ func (s *Store) Stats(ctx context.Context, days int) (*Stats, error) {
 		st.VerifiedRate = float64(st.Verified) / float64(fin)
 	}
 
-	arows, err := s.db.QueryContext(ctx, `SELECT decision, decided_by, COUNT(*) FROM audit WHERE ts>=? GROUP BY decision, decided_by`, since)
+	arows, err := s.db.QueryContext(ctx, `SELECT decision, decided_by, COUNT(*) FROM audit WHERE ts>=?`+auditScope+` GROUP BY decision, decided_by`, with(since)...)
 	if err != nil {
 		return nil, err
 	}
@@ -279,7 +306,7 @@ func (s *Store) Stats(ctx context.Context, days int) (*Stats, error) {
 	}
 	arows.Close()
 
-	urows, err := s.db.QueryContext(ctx, `SELECT ts, prompt_tokens, cached_tokens, completion_tokens, cost_usd FROM usage WHERE ts>=?`, since)
+	urows, err := s.db.QueryContext(ctx, `SELECT ts, prompt_tokens, cached_tokens, completion_tokens, cost_usd FROM usage WHERE ts>=?`+usageScope, with(since)...)
 	if err != nil {
 		return nil, err
 	}

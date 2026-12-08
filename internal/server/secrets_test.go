@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -26,6 +27,7 @@ func TestSecretsAPIIsLocalOnlyAndNeverReturnsValues(t *testing.T) {
 	cfg := config.Default()
 	off := false
 	cfg.Updates.Check = &off
+	cfg.Server.WorkspaceRoots = []string{os.TempDir()} // tests work in temp directories
 	s := New(agent.Deps{Config: cfg, Store: st, Vault: v, KiteDir: dir})
 	h := s.Handler()
 	_, token, _ := st.CreateAPIKey(context.Background(), "test")

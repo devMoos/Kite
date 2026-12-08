@@ -87,3 +87,10 @@ Limit: a shell command that reads the whole tree without naming the file (`grep 
 - Prompt injection can still make the model *propose* harmful actions. Kite's job is to make sure those proposals are visible, gated and logged.
 
 Report security issues privately to the repository owner.
+
+## The HTTP API
+
+- A session is visible only to the API key that created it; other keys get `404`. Sessions started from the CLI have no owner and are visible to every key on that machine.
+- API clients can only open workspaces inside `server.workspace_roots` (default: the home directory of the user running the server).
+- Requests without a valid key are rate-limited per client address before any key is looked up.
+- A secret is used only if its use was written to the audit log. If that write fails, the call is refused. Other failed writes to the store (audit outcome, checkpoint, usage, session status) appear as `warning` events instead of being dropped.
