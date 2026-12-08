@@ -147,6 +147,8 @@ c.Stream(ctx, s.ID, 0, func(e client.Event) bool { fmt.Println(e.Type); return e
 
 ## Documentation
 
+A landing page for GitHub Pages is in [`docs/index.html`](docs/index.html). To publish it, enable Pages from the `docs/` folder.
+
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): components and the life of a task
 - [docs/SECURITY.md](docs/SECURITY.md): threat model and policy gate
 - [docs/API.md](docs/API.md): HTTP API

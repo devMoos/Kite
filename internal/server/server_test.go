@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -105,6 +106,32 @@ func TestAPI(t *testing.T) {
 		if rec := do("GET", p, nil, true); rec.Code != 200 {
 			t.Errorf("%s: %d %s", p, rec.Code, rec.Body)
 		}
+	}
+	if body := do("GET", "/models", nil, true).Body.String(); !strings.Contains(body, `"cached_input"`) {
+		t.Fatalf("model prices not serialised with json names: %s", body)
+	}
+	var cost map[string]any
+	_ = json.Unmarshal(do("GET", "/cost", nil, true).Body.Bytes(), &cost)
+	if b, ok := cost["budget"].(map[string]any); !ok || b["daily_usd"] == nil {
+		t.Fatalf("cost budget: %v", cost["budget"])
+	}
+	rec = do("POST", "/keys", map[string]any{"name": "ci"}, true)
+	var created struct {
+		Token string       `json:"token"`
+		Key   store.APIKey `json:"key"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &created)
+	if rec.Code != 201 || !strings.HasPrefix(created.Token, "kite_") {
+		t.Fatalf("create key: %d %s", rec.Code, rec.Body)
+	}
+	if rec := do("POST", "/keys/"+created.Key.ID+"/revoke", nil, true); rec.Code != 200 {
+		t.Fatalf("revoke: %d %s", rec.Code, rec.Body)
+	}
+	if _, err := st.VerifyAPIKey(context.Background(), created.Token); err == nil {
+		t.Fatal("revoked key still verifies")
+	}
+	if rec := do("POST", "/keys/nope/revoke", nil, true); rec.Code != 404 {
+		t.Fatalf("revoke unknown: %d", rec.Code)
 	}
 	if rec := do("GET", "/", nil, false); rec.Code != 200 || !bytes.Contains(rec.Body.Bytes(), []byte("Kite")) {
 		t.Fatalf("dashboard: %d", rec.Code)

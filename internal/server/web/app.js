@@ -836,15 +836,114 @@ async function renderSession(id) {
   });
 }
 
+// ---------- charts ----------
+const SERIES = ["var(--ink)", "#2f6bff", "#17a34a", "#d88a00", "#8e4ec6", "#0091a8", "#e5484d", "#c2410c"];
+
+function donut(parts, centerTop, centerBottom) {
+  const total = parts.reduce((a, p) => a + p.value, 0) || 1;
+  const s = document.createElementNS(SVGNS, "svg");
+  s.setAttribute("viewBox", "0 0 120 120");
+  s.setAttribute("class", "donut");
+  const R = 48, C = 2 * Math.PI * R;
+  const bg = document.createElementNS(SVGNS, "circle");
+  for (const [k, v] of [["cx", 60], ["cy", 60], ["r", R], ["class", "donut-bg"]]) bg.setAttribute(k, v);
+  s.append(bg);
+  let acc = 0;
+  parts.forEach((p, i) => {
+    const frac = p.value / total;
+    const c = document.createElementNS(SVGNS, "circle");
+    for (const [k, v] of [["cx", 60], ["cy", 60], ["r", R], ["class", "donut-seg"]]) c.setAttribute(k, v);
+    c.style.stroke = p.color;
+    const len = Math.max(0, frac * C - (parts.length > 1 ? 2 : 0));
+    c.setAttribute("stroke-dasharray", `0 ${C}`);
+    c.setAttribute("stroke-dashoffset", String(-acc * C));
+    c.style.transitionDelay = (i * 90) + "ms";
+    nextFrame().then(() => c.setAttribute("stroke-dasharray", `${len} ${C - len}`));
+    acc += frac;
+    s.append(c);
+  });
+  const wrap = h("div", { class: "donut-wrap" }, s, h("div", { class: "donut-center" }, h("div", { class: "v" }, centerTop), h("div", { class: "k" }, centerBottom)));
+  return wrap;
+}
+
+function gauge(frac, warnAt) {
+  const s = document.createElementNS(SVGNS, "svg");
+  s.setAttribute("viewBox", "0 0 200 112");
+  s.setAttribute("class", "gauge");
+  const path = "M 16 100 A 84 84 0 0 1 184 100";
+  const L = Math.PI * 84;
+  const bg = document.createElementNS(SVGNS, "path");
+  bg.setAttribute("d", path); bg.setAttribute("class", "gauge-bg");
+  const fg = document.createElementNS(SVGNS, "path");
+  fg.setAttribute("d", path); fg.setAttribute("class", "gauge-fg");
+  const f = Math.max(0, Math.min(1, frac));
+  fg.style.stroke = frac >= 1 ? "var(--red)" : frac >= warnAt ? "var(--amber)" : "var(--green)";
+  fg.setAttribute("stroke-dasharray", `0 ${L}`);
+  if (f === 0) fg.style.opacity = "0";
+  nextFrame().then(() => fg.setAttribute("stroke-dasharray", `${f * L} ${L}`));
+  // tick at the downgrade threshold
+  const a = Math.PI * (1 - warnAt);
+  const tick = document.createElementNS(SVGNS, "line");
+  tick.setAttribute("x1", String(100 + 72 * Math.cos(a))); tick.setAttribute("y1", String(100 - 72 * Math.sin(a)));
+  tick.setAttribute("x2", String(100 + 96 * Math.cos(a))); tick.setAttribute("y2", String(100 - 96 * Math.sin(a)));
+  tick.setAttribute("class", "gauge-tick");
+  s.append(bg, fg, tick);
+  return s;
+}
+
+function barList(rows, fmt) {
+  const max = Math.max(1e-9, ...rows.map(r => r.value));
+  return h("div", { class: "barlist" }, ...rows.map((r, i) => h("div", { class: "barlist-row", style: `--i:${i}` },
+    h("div", { class: "barlist-top" }, r.href ? h("a", { href: r.href, class: "ell" }, r.label) : h("span", { class: "ell" }, r.label), h("span", { class: "tab" }, fmt(r.value))),
+    h("div", { class: "barlist-track" }, h("i", { style: `width:${(r.value / max * 100).toFixed(1)}%;animation-delay:${i * 60}ms` })))));
+}
+
 // ---------- cost ----------
 async function renderCost() {
-  const c = await api("/cost?days=30");
+  const [c, sessions] = await Promise.all([api("/cost?days=30"), api("/sessions?limit=200").catch(() => [])]);
   const t = c.total[0] || {};
   const hit = t.prompt_tokens ? t.cached_tokens / t.prompt_tokens : 0;
-  const stat = (v, fmt, k) => { const el = h("div", { class: "v" }, fmt(0)); ticker(el, v, fmt); return h("div", { class: "stat" }, el, h("div", { class: "k" }, k)); };
   const secs = (v) => v ? (v / 1000).toFixed(1) + "s" : "—";
+  const stat = (v, fmt, k, dark) => { const el = h("div", { class: "v" }, fmt(0)); ticker(el, v, fmt); return h("div", { class: "stat" + (dark ? " dark" : "") }, el, h("div", { class: "k" }, k)); };
+  const titles = new Map(sessions.map(s => [s.id, s.title || s.id]));
+  const budget = c.budget || {};
 
-  // 30 bars, one per day, zero-filled
+  // spend by model (donut)
+  const models = [...c.model].sort((a, b) => b.cost_usd - a.cost_usd);
+  const useTokens = models.every(m => !m.cost_usd);
+  const parts = models.slice(0, 7).map((m, i) => ({ label: m.key, value: useTokens ? m.prompt_tokens + m.completion_tokens : m.cost_usd, color: SERIES[i % SERIES.length] }));
+  const partTotal = parts.reduce((a, p) => a + p.value, 0);
+  const modelCard = h("div", { class: "card cp" },
+    h("div", { class: "cp-head" }, h("h3", {}, useTokens ? "Tokens by model" : "Spend by model"), h("span", { class: "faint" }, "30 days")),
+    parts.length ? h("div", { class: "cp-donut" },
+      donut(parts, useTokens ? num(partTotal) : usd(partTotal), useTokens ? "tokens" : "spent"),
+      h("div", { class: "legend" }, ...parts.map(p => h("div", { class: "legend-row" },
+        h("span", { class: "sw", style: `background:${p.color}` }), h("span", { class: "ell" }, p.label),
+        h("span", { class: "tab muted" }, partTotal ? Math.round(p.value / partTotal * 100) + "%" : "—")))))
+      : h("p", { class: "empty" }, "No usage yet."));
+
+  // spend by task
+  const sessCost = c.session.some(r => r.cost_usd > 0);
+  const sVal = (r) => sessCost ? (r.cost_usd || 0) : (r.prompt_tokens + r.completion_tokens);
+  const bySession = [...c.session].sort((a, b) => sVal(b) - sVal(a)).slice(0, 5);
+  const taskCard = h("div", { class: "card cp" },
+    h("div", { class: "cp-head" }, h("h3", {}, sessCost ? "Spend by task" : "Tokens by task"), h("span", { class: "faint" }, "top " + bySession.length)),
+    bySession.length ? barList(bySession.map(r => ({ label: titles.get(r.key) || r.key, value: sVal(r), href: "#/session/" + r.key })), sessCost ? usd : num) : h("p", { class: "empty" }, "No tasks yet."));
+
+  // budget gauge
+  const daily = budget.daily_usd || 0, spent = budget.spent_today || 0, warnAt = budget.downgrade_at || 0.8;
+  const frac = daily ? spent / daily : 0;
+  const pctEl = h("div", { class: "v" }, "0%");
+  ticker(pctEl, frac, pct);
+  const budgetCard = h("div", { class: "card cp" },
+    h("div", { class: "cp-head" }, h("h3", {}, "Daily budget"), h("span", { class: "faint" }, "today")),
+    daily ? h("div", { class: "gauge-wrap" }, gauge(frac, warnAt), h("div", { class: "gauge-center" }, pctEl, h("div", { class: "k" }, `${usd(spent)} of ${usd(daily)}`)))
+      : h("p", { class: "empty" }, "No daily budget set."),
+    h("div", { class: "cp-foot" },
+      h("span", {}, h("span", { class: "sw", style: "background:var(--amber)" }), `router downgrades at ${Math.round(warnAt * 100)}%`),
+      h("span", { class: "muted" }, `${usd(budget.per_task_usd || 0)} per task`)));
+
+  // daily bars
   const byDay = new Map(c.day.map(d => [d.key, d]));
   const days = [];
   for (let i = 29; i >= 0; i--) {
@@ -853,10 +952,13 @@ async function renderCost() {
     days.push({ key, cost: (byDay.get(key) || {}).cost_usd || 0, calls: (byDay.get(key) || {}).calls || 0 });
   }
   const max = Math.max(1e-9, ...days.map(d => d.cost));
+  const anyCost = days.some(d => d.cost > 0);
+  const maxCalls = Math.max(1, ...days.map(d => d.calls));
   let tip = null;
   const bars = h("div", { class: "bars" }, ...days.map((d, i) => {
-    const b = h("div", { class: "b" + (d.cost ? "" : " zero"), style: `height:${Math.max(3, d.cost / max * 100)}%;animation-delay:${i * 18}ms` });
-    b.addEventListener("pointerenter", (e) => {
+    const v = anyCost ? d.cost / max : d.calls / maxCalls;
+    const b = h("div", { class: "b" + (v ? "" : " zero"), style: `height:${Math.max(3, v * 100)}%;animation-delay:${i * 18}ms` });
+    b.addEventListener("pointerenter", () => {
       tip = h("div", { class: "tip" }, `${d.key} · ${usd(d.cost)} · ${d.calls} calls`);
       document.body.append(tip);
       const r = b.getBoundingClientRect();
@@ -875,74 +977,181 @@ async function renderCost() {
     : h("p", { class: "empty" }, "No usage yet.");
 
   view().replaceChildren(
-    h("div", { class: "s-head rise" }, h("div", { style: "flex:1" }, h("h1", {}, "Cost"), h("p", { class: "muted", style: "margin:4px 0 0" }, "Last 30 days, priced from your local config. Cached input is billed at the provider's cache rate."))),
-    h("div", { class: "stats stagger" },
-      stat(t.cost_usd || 0, usd, "spent"),
-      stat(t.calls || 0, num, "model calls"),
-      stat(hit, pct, "prompt cache hit rate"),
-      h("div", { class: "stat" }, h("div", { class: "v" }, secs(t.p95_latency_ms)), h("div", { class: "k" }, "p95 latency"))),
-    h("div", { class: "card rise", style: "margin-top:14px;--i:4" }, h("div", { class: "card-head" }, h("h3", {}, "Daily spend")), bars,
-      h("div", { class: "bars-x" }, h("span", {}, days[0].key), h("span", {}, days[days.length - 1].key))),
-    h("div", { class: "card rise", style: "--i:5" }, h("div", { class: "card-head" }, h("h3", {}, "By model")), table(c.model, "Model")),
+    h("div", { class: "page-hero rise" },
+      h("span", { class: "eyebrow" }, "Cost control"),
+      h("h1", {}, "Every token, accounted for."),
+      h("p", { class: "muted" }, "Spend per model, per task and per day, priced from your local config. Cached input is billed at the provider's cache rate, so a high hit rate is money saved.")),
+    h("div", { class: "grid3 stagger" }, modelCard, taskCard, budgetCard),
+    h("div", { class: "band rise", style: "--i:4" },
+      h("div", { class: "band-head" }, h("h2", {}, "Last 30 days"), h("p", {}, "Cheap models first, escalation only when a task needs it, and the router stays on the model that holds the cache.")),
+      h("div", { class: "stats" },
+        stat(t.cost_usd || 0, usd, "spent", true),
+        stat(t.calls || 0, num, "model calls", true),
+        stat(hit, pct, "prompt cache hit rate", true),
+        h("div", { class: "stat dark" }, h("div", { class: "v" }, secs(t.p95_latency_ms)), h("div", { class: "k" }, "p95 latency"))),
+      h("div", { class: "band-chart" }, h("div", { class: "band-sub" }, anyCost ? "Daily spend" : "Daily model calls"), bars,
+        h("div", { class: "bars-x" }, h("span", {}, days[0].key), h("span", {}, days[days.length - 1].key)))),
+    h("div", { class: "card rise", style: "--i:5;margin-top:14px" }, h("div", { class: "card-head" }, h("h3", {}, "By model")), table(c.model, "Model")),
     h("div", { class: "card rise", style: "--i:6" }, h("div", { class: "card-head" }, h("h3", {}, "By provider")), table(c.provider, "Provider")));
 }
 
 // ---------- simple list pages ----------
-function page(title, lead, ...content) {
-  view().replaceChildren(
-    h("div", { class: "s-head rise" }, h("div", { style: "flex:1" }, h("h1", {}, title), lead ? h("p", { class: "muted", style: "margin:4px 0 0" }, ...[].concat(lead)) : null)),
-    h("div", { class: "card rise", style: "--i:1" }, ...content));
+function pageHero(eyebrow, title, lead) {
+  return h("div", { class: "page-hero rise" }, h("span", { class: "eyebrow" }, eyebrow), h("h1", {}, title), lead ? h("p", { class: "muted" }, ...[].concat(lead)) : null);
 }
 function tableOf(headers, rows, numCols = []) {
   return h("div", { class: "table-wrap" }, h("table", {},
     h("tr", {}, ...headers.map((t, i) => h("th", { class: numCols.includes(i) ? "num" : "" }, t))),
     ...rows));
 }
+function filterBar(options, current, onPick) {
+  const bar = h("div", { class: "filter" });
+  for (const [value, label] of options) {
+    bar.append(h("button", { type: "button", class: value === current ? "on" : "", onclick: (e) => {
+      bar.querySelectorAll("button").forEach(b => b.classList.remove("on"));
+      e.currentTarget.classList.add("on");
+      onPick(value);
+    } }, label));
+  }
+  return bar;
+}
 
+// ---------- permissions ----------
 async function renderAudit() {
   const recs = await api("/audit");
-  page("Permissions", "Every tool call passes the host-side policy gate before it runs. This is the full record of its decisions.",
-    recs.length ? tableOf(["Time", "Task", "Tool", "Action", "Decision", "By", "Reason", "Outcome"],
-      recs.map(r => h("tr", { class: "click", onclick: () => { location.hash = "#/session/" + r.session_id; } },
+  // a decision a person answered was an "ask" at first, whatever the answer was
+  const askedFirst = (r) => r.decision === "ask" || r.decided_by === "user" || r.decided_by === "api";
+  const kind = (r) => r.decision === "deny" && !askedFirst(r) ? "deny" : askedFirst(r) ? "ask" : r.decision;
+  const count = (d) => recs.filter(r => kind(r) === d).length;
+  const byUser = recs.filter(r => r.decided_by === "user" || r.decided_by === "api").length;
+  const stat = (v, k, cls) => { const el = h("div", { class: "v" + (cls ? " " + cls : "") }, "0"); ticker(el, v, num); return h("div", { class: "stat dark" }, el, h("div", { class: "k" }, k)); };
+  const tools = {};
+  for (const r of recs) tools[r.tool] = (tools[r.tool] || 0) + 1;
+  const topTools = Object.entries(tools).sort((a, b) => b[1] - a[1]).slice(0, 5);
+
+  const body = h("div", {});
+  const paint = (f) => {
+    const list = f === "all" ? recs : recs.filter(r => kind(r) === f);
+    body.replaceChildren(list.length ? tableOf(["When", "Task", "Tool", "Action", "Decision", "By", "Reason", "Outcome"],
+      list.map(r => h("tr", { class: "click", onclick: () => { location.hash = "#/session/" + r.session_id; } },
         h("td", { class: "muted", style: "white-space:nowrap" }, rel(r.time)), h("td", { class: "muted" }, r.session_id.slice(0, 10)),
         h("td", {}, r.tool), h("td", {}, h("code", {}, r.summary)), h("td", {}, tag(r.decision)), h("td", { class: "muted" }, r.decided_by),
         h("td", { class: "muted" }, r.reason), h("td", { class: "muted" }, r.outcome))))
-      : h("p", { class: "empty" }, "No decisions recorded yet."));
+      : h("p", { class: "empty" }, "Nothing here."));
+  };
+  paint("all");
+
+  view().replaceChildren(
+    pageHero("Policy gate", "Every action, checked before it runs.", "Kite turns each tool call into a structured action and decides it on the host, outside the model: workspace jail, protected paths, command and network rules. This is the full record."),
+    h("div", { class: "band rise", style: "--i:1" },
+      h("div", { class: "stats" },
+        stat(recs.length, "decisions"),
+        stat(count("allow"), "allowed by policy or grant", "g"),
+        stat(count("ask"), "asked you first", "a"),
+        stat(count("deny"), "denied by policy", "r")),
+      h("div", { class: "band-grid" },
+        h("div", {}, h("div", { class: "band-sub" }, "Most gated tools"),
+          topTools.length ? h("div", { class: "barlist dark" }, ...topTools.map(([tool, n], i) => h("div", { class: "barlist-row", style: `--i:${i}` },
+            h("div", { class: "barlist-top" }, h("span", {}, tool), h("span", { class: "tab" }, String(n))),
+            h("div", { class: "barlist-track" }, h("i", { style: `width:${(n / topTools[0][1] * 100).toFixed(1)}%;animation-delay:${i * 60}ms` })))))
+            : h("p", { class: "band-sub" }, "No decisions yet.")),
+        h("div", {}, h("div", { class: "band-sub" }, "Guarantees"),
+          h("ul", { class: "ticks" },
+            h("li", {}, "The model cannot change its own permissions"),
+            h("li", {}, "Deny rules apply in every mode, including full"),
+            h("li", {}, "World-model predictions can only tighten a decision"),
+            h("li", {}, "Secrets are redacted before the model, the UI or the disk sees them"),
+            h("li", {}, `${byUser} decisions were made by a person`))))),
+    h("div", { class: "card rise", style: "--i:2;margin-top:14px" },
+      h("div", { class: "card-head" }, h("h3", {}, "Decisions"),
+        filterBar([["all", "All"], ["ask", "Asked"], ["deny", "Denied"], ["allow", "Allowed"]], "all", paint)),
+      body));
 }
 
+// ---------- models ----------
 async function renderModels() {
   const m = await api("/models");
-  page("Models", `Default router mode: ${m.default_mode}. Prices are USD per 1M tokens from your config.yaml. Providers change prices, so keep them current.`,
-    tableOf(["Alias", "Provider", "Model", "Context", "Input", "Cached", "Output", "Tiers", ""],
-      m.models.map(r => h("tr", {}, h("td", {}, h("b", {}, r.name)), h("td", { class: "muted" }, r.provider), h("td", {}, h("code", {}, r.id)), h("td", { class: "num" }, num(r.context_window)),
-        h("td", { class: "num" }, "$" + r.price.input), h("td", { class: "num" }, "$" + r.price.cached_input), h("td", { class: "num" }, "$" + r.price.output),
-        h("td", { class: "muted" }, (r.tiers || []).join(", ")), h("td", {}, r.available ? tag("ready", "ok") : tag("no key", "warn")))),
-      [3, 4, 5, 6]));
+  state.models = m;
+  const byName = new Map(m.models.map(x => [x.name, x]));
+  const tierOrder = ["fast", "standard", "strong", "long", "local"];
+  const tierDesc = { fast: "Questions and cheap steps", standard: "Everyday coding", strong: "Complex, critical or failing tasks", long: "Long-context research", local: "Ollama / vLLM, nothing leaves the machine" };
+  // tier chains in their configured fallback order
+  const tiers = m.tiers || {};
+  if (!m.tiers) for (const x of m.models) for (const t of x.tiers || []) (tiers[t] = tiers[t] || []).push(x.name);
+  const ready = m.models.filter(x => x.available).length;
+  const tierCards = tierOrder.filter(t => tiers[t]).map((t, i) => h("div", { class: "card tier", style: `--i:${i}` },
+    h("div", { class: "cp-head" }, h("h3", {}, t), h("span", { class: "faint" }, tierDesc[t] || "")),
+    h("ol", { class: "chain" }, ...tiers[t].map(n => {
+      const x = byName.get(n);
+      return h("li", { class: x && x.available ? "" : "off" }, h("span", { class: "dot" }), h("span", { class: "ell" }, n),
+        h("span", { class: "tab muted" }, x ? `$${x.price.input} / $${x.price.output}` : ""));
+    }))));
+  view().replaceChildren(
+    pageHero("Router", "One runtime, any model.", [`${ready} of ${m.models.length} models ready. Default mode: `, h("b", {}, m.default_mode), ". Each tier is a fallback chain, tried top to bottom; slow or failing providers move to the back."]),
+    h("div", { class: "grid3 stagger" }, ...tierCards),
+    h("div", { class: "card rise", style: "--i:6;margin-top:14px" }, h("div", { class: "card-head" }, h("h3", {}, "All models"), h("span", { class: "faint" }, "USD per 1M tokens, from config.yaml — keep prices current")),
+      tableOf(["Alias", "Provider", "Model", "Context", "Input", "Cached", "Output", "Tiers", ""],
+        m.models.map(r => h("tr", {}, h("td", {}, h("b", {}, r.name)), h("td", { class: "muted" }, r.provider), h("td", {}, h("code", {}, r.id)), h("td", { class: "num" }, num(r.context_window)),
+          h("td", { class: "num" }, "$" + r.price.input), h("td", { class: "num" }, "$" + r.price.cached_input), h("td", { class: "num" }, "$" + r.price.output),
+          h("td", { class: "muted" }, (r.tiers || []).join(", ")), h("td", {}, r.available ? tag("ready", "ok") : tag("no key", "warn")))),
+        [3, 4, 5, 6])));
 }
 
+// ---------- apps ----------
 async function renderPlugins() {
   const p = await api("/plugins");
   state.plugins = p;
-  page("Apps", ["MCP plugins Kite can use. Install from the CLI with ", h("code", {}, "kite plugin add <name>"), "."],
-    p.installed.length ? h("div", { class: "agents" }, ...p.installed.map((m, i) => h("div", { class: "agent rise", style: `--i:${i}` },
-      h("div", { class: "agent-row", style: "cursor:default" },
-        h("span", { class: "av", style: `width:30px;height:30px;border-radius:9px;display:grid;place-items:center;color:#fff;font-weight:700;background:${avColor(m.name)}` }, m.name[0].toUpperCase()),
-        h("span", { class: "t" }, h("b", {}, m.name), h("span", {}, m.description || [m.command, ...(m.args || [])].join(" "))),
-        h("span", { class: "muted", style: "font-size:12px" }, (m.permissions || []).join(", ") || "no extra permissions"),
-        m.enabled ? tag("on", "ok") : tag("off")))))
-      : h("p", { class: "empty" }, "No apps connected."),
-    h("div", { style: "margin-top:16px" }, h("h3", { style: "margin-bottom:8px" }, "Catalog"),
-      h("div", { style: "display:flex;gap:6px;flex-wrap:wrap" }, ...p.catalog.map(n => h("button", { class: "chip", title: "kite plugin add " + n,
+  view().replaceChildren(
+    pageHero("MCP", "Connect the tools your agents need.", ["Plugins run as separate processes with the permissions their manifest declares, behind the same policy gate. Install with ", h("code", {}, "kite plugin add <name>"), "."]),
+    h("div", { class: "card rise", style: "--i:1" },
+      h("div", { class: "card-head" }, h("h3", {}, "Connected"), h("span", { class: "faint" }, String(p.installed.length))),
+      p.installed.length ? h("div", { class: "agents" }, ...p.installed.map((m, i) => h("div", { class: "agent", style: `--i:${i}` },
+        h("div", { class: "agent-row", style: "cursor:default" },
+          h("span", { class: "app-av", style: `background:${avColor(m.name)}` }, m.name[0].toUpperCase()),
+          h("span", { class: "t" }, h("b", {}, m.name), h("span", {}, m.description || [m.command, ...(m.args || [])].join(" "))),
+          h("span", { class: "muted", style: "font-size:12px" }, (m.permissions || []).join(", ") || "no extra permissions"),
+          m.enabled ? tag("on", "ok") : tag("off")))))
+        : h("p", { class: "empty" }, "No apps connected yet.")),
+    h("div", { class: "card rise", style: "--i:2" },
+      h("div", { class: "card-head" }, h("h3", {}, "Catalog"), h("span", { class: "faint" }, "click to copy the install command")),
+      h("div", { class: "catalog" }, ...p.catalog.map(n => h("button", { class: "cat", title: "kite plugin add " + n,
         onclick: () => navigator.clipboard.writeText("kite plugin add " + n).then(() => toast("Copied: kite plugin add " + n)) },
-        h("span", { class: "av", style: `width:16px;height:16px;border-radius:50%;display:grid;place-items:center;color:#fff;font-size:9px;font-weight:700;background:${avColor(n)}` }, n[0].toUpperCase()), n)))));
+        h("span", { class: "app-av", style: `background:${avColor(n)}` }, n[0].toUpperCase()), h("span", {}, n), h("code", {}, "kite plugin add " + n))))));
 }
 
+// ---------- keys ----------
 async function renderKeys() {
   const ks = await api("/keys");
-  page("API keys", ["Create with ", h("code", {}, "kite keys create <name>"), ", revoke with ", h("code", {}, "kite keys revoke <id>"), ". Only hashes are stored."],
-    tableOf(["Name", "Prefix", "Created", "Last used", ""],
-      ks.map(k => h("tr", {}, h("td", {}, h("b", {}, k.name)), h("td", {}, h("code", {}, k.prefix + "…")), h("td", { class: "muted" }, rel(k.created_at)),
-        h("td", { class: "muted" }, k.last_used && !k.last_used.startsWith("0001") ? rel(k.last_used) : "never"), h("td", {}, k.revoked ? tag("revoked", "bad") : tag("active", "ok"))))));
+  const name = h("input", { placeholder: "Key name, e.g. ci or laptop", maxlength: "60" });
+  const reveal = h("div", {});
+  const create = h("form", { class: "inline-form", onsubmit: async (e) => {
+    e.preventDefault();
+    if (!name.value.trim()) return;
+    try {
+      const r = await api("/keys", { method: "POST", body: JSON.stringify({ name: name.value.trim() }) });
+      const code = h("code", {}, r.token);
+      reveal.replaceChildren(h("div", { class: "token-box" },
+        h("div", {}, h("b", {}, "Copy this key now. "), h("span", { class: "muted" }, "Only its hash is stored; it will not be shown again.")),
+        h("div", { class: "token-row" }, code, h("button", { type: "button", class: "btn small primary", onclick: () => navigator.clipboard.writeText(r.token).then(() => toast("Key copied")) }, icon("copy"), "Copy"))));
+      name.value = "";
+      paintList(await api("/keys"));
+    } catch (ex) { toast(ex.message, true); }
+  } }, name, h("button", { type: "submit", class: "btn primary" }, "Create key"));
+  const list = h("div", {});
+  const paintList = (keys) => list.replaceChildren(tableOf(["Name", "Prefix", "Created", "Last used", "", ""],
+    keys.map(k => {
+      const btn = k.revoked ? null : h("button", { class: "btn small danger", onclick: (e) => menu(e.currentTarget, [
+        { label: "Revoke " + k.name, desc: "Clients using this key stop working immediately", red: true, icon: "x",
+          pick: () => api(`/keys/${encodeURIComponent(k.id)}/revoke`, { method: "POST" }).then(async () => { toast("Revoked " + k.name); paintList(await api("/keys")); }).catch(ex => toast(ex.message, true)) }], "right") }, "Revoke");
+      return h("tr", {}, h("td", {}, h("b", {}, k.name)), h("td", {}, h("code", {}, k.prefix + "…")), h("td", { class: "muted" }, rel(k.created_at)),
+        h("td", { class: "muted" }, k.last_used && !k.last_used.startsWith("0001") ? rel(k.last_used) : "never"),
+        h("td", {}, k.revoked ? tag("revoked", "bad") : tag("active", "ok")), h("td", { class: "num" }, btn));
+    })));
+  paintList(ks);
+  view().replaceChildren(
+    pageHero("Access", "API keys", ["Keys for the HTTP API, the SDK and this dashboard. Only SHA-256 hashes are stored. From a terminal: ", h("code", {}, "kite keys create <name>"), "."]),
+    h("div", { class: "card rise", style: "--i:1" }, create, reveal),
+    h("div", { class: "card rise", style: "--i:2" }, list));
 }
 
 route();

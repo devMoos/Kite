@@ -85,6 +85,8 @@ func (s *Server) routes() {
 	api("GET /models", s.models)
 	api("GET /plugins", s.plugins)
 	api("GET /keys", s.keys)
+	api("POST /keys", s.createKey)
+	api("POST /keys/{id}/revoke", s.revokeKey)
 	api("GET /memory", s.memoryList)
 	s.mux = m
 }
@@ -463,6 +465,10 @@ func (s *Server) globalCost(w http.ResponseWriter, r *http.Request) {
 		}
 		out[g] = nonNil(rows)
 	}
+	now := time.Now()
+	today, _ := s.deps.Store.SpentSince(r.Context(), time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()))
+	b := s.deps.Config.Budget
+	out["budget"] = map[string]any{"daily_usd": b.DailyUSD, "per_task_usd": b.PerTaskUSD, "downgrade_at": b.DowngradeAt, "spent_today": today}
 	writeJSON(w, 200, out)
 }
 
@@ -510,6 +516,40 @@ func (s *Server) keys(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, nonNil(ks))
+}
+
+func (s *Server) createKey(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Name string `json:"name"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&req); err != nil || strings.TrimSpace(req.Name) == "" {
+		writeErr(w, 400, `body must be {"name": "..."}`)
+		return
+	}
+	k, token, err := s.deps.Store.CreateAPIKey(r.Context(), strings.TrimSpace(req.Name))
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 201, map[string]any{"key": k, "token": token})
+}
+
+func (s *Server) revokeKey(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if cur := apiKey(r); cur != nil && (cur.ID == id || cur.Prefix == id) {
+		writeErr(w, 409, "refusing to revoke the key used for this request")
+		return
+	}
+	ok, err := s.deps.Store.RevokeAPIKey(r.Context(), id)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	if !ok {
+		writeErr(w, 404, "no such key")
+		return
+	}
+	writeJSON(w, 200, map[string]any{"revoked": true})
 }
 
 func (s *Server) memoryList(w http.ResponseWriter, r *http.Request) {

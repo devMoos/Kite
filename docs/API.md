@@ -95,11 +95,13 @@ A request with no answer is denied after 15 minutes.
 | `GET /sessions/{id}/cost` | `total`, `by_model`, `cache_hit_rate` for the session |
 | `GET /sessions/{id}/diff` | `files[{path, added, removed, created, diff}]` |
 | `GET /sessions/{id}/audit` | the session's permission decisions |
-| `GET /cost?days=30` | usage grouped by `total`, `model`, `provider` and `day`: calls, tokens, cached tokens, p95 latency, cost |
+| `GET /cost?days=30` | usage grouped by `total`, `model`, `provider`, `day` and `session` (calls, tokens, cached tokens, p95 latency, cost), plus `budget`: `daily_usd`, `per_task_usd`, `downgrade_at`, `spent_today` |
 | `GET /audit` | recent permission decisions across sessions |
 | `GET /models` | models with provider, id, context window, prices, tiers, `available` (key present) |
 | `GET /plugins` | installed MCP plugins and the catalog |
 | `GET /keys` | API keys (name, prefix, created, last used, revoked); never the key itself |
+| `POST /keys` | body `{"name": "ci"}`: creates a key, returns `{"key": {…}, "token": "kite_…"}`. The token is shown only once |
+| `POST /keys/{id}/revoke` | revokes a key by id or prefix (`409` for the key making the request) |
 | `GET /memory?workspace=/path` | persistent memory entries for a project |
 | `GET /api/health` | `{"ok": true, "version": "…"}` (no auth) |
 

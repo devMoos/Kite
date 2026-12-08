@@ -35,20 +35,20 @@ type Provider struct {
 
 // Price is USD per one million tokens.
 type Price struct {
-	Input       float64 `yaml:"input"`
-	CachedInput float64 `yaml:"cached_input"`
-	Output      float64 `yaml:"output"`
+	Input       float64 `yaml:"input" json:"input"`
+	CachedInput float64 `yaml:"cached_input" json:"cached_input"`
+	Output      float64 `yaml:"output" json:"output"`
 	// OffPeak is an optional discounted window (times in UTC, "HH:MM").
-	OffPeak *PriceWindow `yaml:"off_peak,omitempty"`
+	OffPeak *PriceWindow `yaml:"off_peak,omitempty" json:"off_peak,omitempty"`
 }
 
 // PriceWindow describes time-of-day pricing.
 type PriceWindow struct {
-	StartUTC    string  `yaml:"start_utc"`
-	EndUTC      string  `yaml:"end_utc"`
-	Input       float64 `yaml:"input"`
-	CachedInput float64 `yaml:"cached_input"`
-	Output      float64 `yaml:"output"`
+	StartUTC    string  `yaml:"start_utc" json:"start_utc"`
+	EndUTC      string  `yaml:"end_utc" json:"end_utc"`
+	Input       float64 `yaml:"input" json:"input"`
+	CachedInput float64 `yaml:"cached_input" json:"cached_input"`
+	Output      float64 `yaml:"output" json:"output"`
 }
 
 // Model maps a Kite model alias to a provider model.
