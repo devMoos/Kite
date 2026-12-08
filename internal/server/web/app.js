@@ -22,46 +22,14 @@ function h(tag, attrs, ...kids) {
   return el;
 }
 
-// ---------- icons (constant markup) ----------
-const ICONS = {
-  arrowUp: '<path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"/>',
-  folder: '<path d="M3.5 7.5a2 2 0 0 1 2-2h3.6l2 2.2h7.4a2 2 0 0 1 2 2v7.8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>',
-  sliders: '<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>',
-  shield: '<path d="M12 3.5 5 6v5.5c0 4.3 3 7.6 7 9 4-1.4 7-4.7 7-9V6z"/>',
-  alert: '<path d="M12 4 2.8 19.5h18.4z"/><path d="M12 10v4.2M12 17.2v.1"/>',
-  cpu: '<rect x="6" y="6" width="12" height="12" rx="2.5"/><path d="M9.5 2.5v3M14.5 2.5v3M9.5 18.5v3M14.5 18.5v3M2.5 9.5h3M2.5 14.5h3M18.5 9.5h3M18.5 14.5h3"/>',
-  coins: '<ellipse cx="12" cy="7" rx="7" ry="3"/><path d="M5 7v5c0 1.7 3.1 3 7 3s7-1.3 7-3V7M5 12v5c0 1.7 3.1 3 7 3s7-1.3 7-3v-5"/>',
-  more: '<circle cx="5.5" cy="12" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/><circle cx="18.5" cy="12" r="1.2" fill="currentColor"/>',
-  check: '<path d="m5 12.5 4.2 4.2L19 7"/>',
-  x: '<path d="M6 6l12 12M18 6 6 18"/>',
-  back: '<path d="M15 5.5 8.5 12 15 18.5"/>',
-  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.6 4.6 6 6M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4 6 18M18 6l1.4-1.4"/>',
-  moon: '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>',
-  auto: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17" /><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor"/>',
-  logout: '<path d="M14 4.5h3.5a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H14M10 16l-4-4 4-4M6 12h10"/>',
-  eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/>',
-  pencil: '<path d="m15.5 5 3.5 3.5L8.5 19H5v-3.5z"/>',
-  terminal: '<path d="m5 7.5 4.5 4.5L5 16.5M12 17h7"/>',
-  globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.6 3.5 5.4 3.5 8.5s-1 5.9-3.5 8.5c-2.5-2.6-3.5-5.4-3.5-8.5s1-5.9 3.5-8.5z"/>',
-  plug: '<path d="M9 3.5v4M15 3.5v4M6.5 7.5h11v3a5.5 5.5 0 0 1-11 0zM12 16v4.5"/>',
-  spark: '<path d="M12 3.5v4M12 16.5v4M3.5 12h4M16.5 12h4M6 6l2.6 2.6M15.4 15.4 18 18M6 18l2.6-2.6M15.4 8.6 18 6"/>',
-  brain: '<path d="M9 4.5a3 3 0 0 0-3 3 3 3 0 0 0-1.5 5.3A3 3 0 0 0 7.5 18 2.5 2.5 0 0 0 12 19.5V5.5A2.5 2.5 0 0 0 9 4.5zM15 4.5a3 3 0 0 1 3 3 3 3 0 0 1 1.5 5.3 3 3 0 0 1-3 5.2A2.5 2.5 0 0 1 12 19.5"/>',
-  route: '<circle cx="6" cy="18" r="2"/><circle cx="18" cy="6" r="2"/><path d="M8 18h6.5a3.5 3.5 0 0 0 0-7h-5a3.5 3.5 0 0 1 0-7H16"/>',
-  layers: '<path d="m12 4 8.5 4.5L12 13 3.5 8.5z"/><path d="m3.5 12.5 8.5 4.5 8.5-4.5"/>',
-  users: '<circle cx="9" cy="8.5" r="3.2"/><path d="M3 19c.6-3.2 3-5 6-5s5.4 1.8 6 5"/><path d="M15.5 5.6a3 3 0 0 1 0 5.8M17.5 14.3c1.8.6 3.1 2.2 3.5 4.7"/>',
-  copy: '<rect x="8.5" y="8.5" width="11" height="11" rx="2.5"/><path d="M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"/>',
-  open: '<path d="M13.5 5.5h5v5M18.5 5.5l-8 8M16.5 14v4a1.5 1.5 0 0 1-1.5 1.5H7A1.5 1.5 0 0 1 5.5 18v-8A1.5 1.5 0 0 1 7 8.5h4"/>',
-  stop: '<rect x="6.5" y="6.5" width="11" height="11" rx="2.5"/>',
-  user: '<circle cx="12" cy="8.5" r="3.5"/><path d="M5 19.5c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5"/>',
-  target: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r=".8" fill="currentColor"/>',
-};
+// ---------- icons and logos (constant markup from kit.js) ----------
 const SVGNS = "http://www.w3.org/2000/svg";
 function icon(name, cls) {
   const s = document.createElementNS(SVGNS, "svg");
   s.setAttribute("viewBox", "0 0 24 24");
   s.setAttribute("fill", "none");
   s.setAttribute("stroke", "currentColor");
-  s.setAttribute("stroke-width", "1.8");
+  s.setAttribute("stroke-width", "1.75");
   s.setAttribute("stroke-linecap", "round");
   s.setAttribute("stroke-linejoin", "round");
   s.setAttribute("aria-hidden", "true");
@@ -69,6 +37,22 @@ function icon(name, cls) {
   s.innerHTML = ICONS[name] || "";
   return s;
 }
+// Real brand logos (see kit.js); falls back to a lettered tile when none is bundled.
+const PROVIDER_LOGO = { deepseek: "deepseek", qwen: "qwen", glm: "glm", kimi: "kimi", openrouter: "openrouter", ollama: "ollama", vllm: "vllm" };
+const PLUGIN_ICON = { filesystem: "folderOpen", fetch: "globe", browser: "window" };
+function logo(name, size = 18) {
+  const el = h("span", { class: "logo", style: `width:${size}px;height:${size}px` });
+  if (LOGOS[name]) el.innerHTML = LOGOS[name];
+  else if (PLUGIN_ICON[name]) { el.classList.add("logo-icon"); el.append(icon(PLUGIN_ICON[name])); }
+  else { el.classList.add("logo-letter"); el.textContent = (name || "?")[0].toUpperCase(); }
+  return el;
+}
+const providerOf = (alias) => {
+  const m = state.models && state.models.models.find(x => x.name === alias);
+  return m ? m.provider : (alias || "").split("-")[0];
+};
+const modelLogo = (alias, size) => logo(PROVIDER_LOGO[providerOf(alias)] || providerOf(alias), size);
+
 function tickSvg() {
   const s = document.createElementNS(SVGNS, "svg");
   s.setAttribute("viewBox", "0 0 12 12");
@@ -154,6 +138,7 @@ function menu(anchor, items, align) {
     if (it === "-") { m.append(h("hr")); continue; }
     m.append(h("button", { type: "button", role: "menuitem", class: (it.on ? "on " : "") + (it.red ? "red" : ""), onclick: () => { closeMenu(); it.pick(); } },
       it.icon ? icon(it.icon, "chk") : icon("check", "chk"),
+      it.logo || null,
       h("span", {}, it.label, it.desc ? h("span", { class: "d" }, it.desc) : null)));
     if (it.icon) m.lastChild.firstChild.style.opacity = ".7";
   }
@@ -189,6 +174,9 @@ $("#login-form").addEventListener("submit", (e) => {
 });
 $("#logout").append(icon("logout"));
 $("#logout").addEventListener("click", () => { localStorage.removeItem("kite_key"); state.key = ""; showLogin(); });
+
+const NAV_ICONS = { home: "list", cost: "wallet", audit: "shieldCheck", models: "cpu", plugins: "box", keys: "key" };
+document.querySelectorAll("#nav a").forEach(a => a.prepend(icon(NAV_ICONS[a.dataset.view] || "spark")));
 
 const THEMES = ["system", "light", "dark"];
 function paintTheme() {
@@ -266,8 +254,6 @@ function rememberWorkspace(ws) {
   const list = recentWorkspaces([]).filter(w => w !== ws);
   localStorage.setItem("kite_wss", JSON.stringify([ws, ...list].slice(0, 12)));
 }
-const AV_COLORS = ["#2f6bff", "#17a34a", "#d88a00", "#e5484d", "#8e4ec6", "#0091a8", "#c2410c", "#111113"];
-const avColor = (s) => AV_COLORS[[...s].reduce((a, c) => a + c.charCodeAt(0), 0) % AV_COLORS.length];
 
 async function loadPlugins() {
   if (!state.plugins) state.plugins = await api("/plugins").catch(() => ({ installed: [], catalog: [] }));
@@ -338,12 +324,16 @@ function promptBox({ placeholder, onSubmit, recent = [], compact = false, note }
   paintPerm();
 
   const modelLabel = h("span", { class: "ell" }, o.model || "Router");
+  const modelIco = h("span", { class: "chip-ico" }, o.model ? modelLogo(o.model, 14) : icon("route"));
+  loadModels().then(() => { if (o.model) modelIco.replaceChildren(modelLogo(o.model, 14)); });
   const modelChip = h("button", { type: "button", class: "chip", onclick: async () => {
     const ms = await loadModels();
-    menu(modelChip, [{ label: "Router decides", desc: "Routes by task, budget and provider health", on: !o.model, pick: () => { o.model = ""; saveOpts(o); modelLabel.textContent = "Router"; } }, "-",
-      ...ms.models.filter(m => m.available).map(m => ({ label: m.name, desc: `${m.provider} · $${m.price.input}/$${m.price.output} per 1M`, on: o.model === m.name,
-        pick: () => { o.model = m.name; saveOpts(o); modelLabel.textContent = m.name; } }))]);
-  } }, icon("cpu"), modelLabel);
+    const avail = ms.models.filter(m => m.available);
+    menu(modelChip, [{ label: "Router decides", icon: "route", desc: "By task, budget, provider health and cache", on: !o.model, pick: () => { o.model = ""; saveOpts(o); modelLabel.textContent = "Router"; modelIco.replaceChildren(icon("route")); } }, "-",
+      ...avail.map(m => ({ label: m.name, logo: modelLogo(m.name, 16), desc: `${m.provider} · $${m.price.input} / $${m.price.output} per 1M`, on: o.model === m.name,
+        pick: () => { o.model = m.name; saveOpts(o); modelLabel.textContent = m.name; modelIco.replaceChildren(modelLogo(m.name, 14)); } })),
+      ...(avail.length ? [] : [{ label: "No models ready", icon: "key", desc: "Add a key: kite auth set deepseek", pick: () => {} }])]);
+  } }, modelIco, modelLabel);
   const budgetLabel = h("span", {}, o.budget ? "$" + o.budget : "Default");
   const budgetChip = h("button", { type: "button", class: "chip", onclick: () => menu(budgetChip, ["", "0.10", "0.50", "1", "5"].map(b => ({
     label: b ? "$" + b + " per task" : "Config default", on: o.budget === b, pick: () => { o.budget = b; saveOpts(o); budgetLabel.textContent = b ? "$" + b : "Default"; },
@@ -357,8 +347,7 @@ function promptBox({ placeholder, onSubmit, recent = [], compact = false, note }
     loadPlugins().then(p => {
       const list = p.installed || [];
       appsInner.replaceChildren(h("span", { class: "muted", style: "font-size:12px;margin-right:2px" }, "Apps"),
-        ...(list.length ? list.map(m => h("span", { class: "app-chip" + (m.enabled ? "" : " off") },
-          h("span", { class: "av", style: `background:${avColor(m.name)}` }, m.name[0].toUpperCase()), m.name))
+        ...(list.length ? list.map(m => h("span", { class: "app-chip" + (m.enabled ? "" : " off") }, logo(m.name, 16), m.name))
           : [h("span", { class: "faint", style: "font-size:12px" }, "None connected. Add one with "), h("code", {}, "kite plugin add github")]),
         h("span", { style: "flex:1" }), h("a", { href: "#/plugins", class: "muted", style: "font-size:12px" }, "Manage"));
     });
@@ -663,7 +652,7 @@ async function renderSession(id) {
     ticker(costV, c.total.cost_usd, usd);
     ticker(cacheV, c.cache_hit_rate || 0, pct);
     costK.textContent = `${num(c.total.prompt_tokens)} in · ${num(c.total.completion_tokens)} out`;
-    costModels.replaceChildren(h("table", {}, ...(c.by_model || []).map(r => h("tr", {}, h("td", {}, r.key), h("td", { class: "num muted" }, r.calls + "×"), h("td", { class: "num" }, usd(r.cost_usd))))));
+    costModels.replaceChildren(h("table", {}, ...(c.by_model || []).map(r => h("tr", {}, h("td", {}, h("span", { class: "with-logo" }, modelLogo(r.key, 15), r.key)), h("td", { class: "num muted" }, r.calls + "×"), h("td", { class: "num" }, usd(r.cost_usd))))));
   }, 250);
   const refreshChanges = debounce(async () => {
     const d = await api(`/sessions/${s.id}/diff`).catch(() => ({ files: [] }));
@@ -695,7 +684,7 @@ async function renderSession(id) {
   };
 
   const row = (ico, cls, ...body) => {
-    const el = h("div", { class: "ev " + (cls || "") }, h("div", { class: "ev-ico" }, icon(ico)), h("div", { class: "ev-main" }, ...body));
+    const el = h("div", { class: "ev " + (cls || "") }, h("div", { class: "ev-ico" }, typeof ico === "string" ? icon(ico) : ico), h("div", { class: "ev-main" }, ...body));
     feed.append(el);
     return el;
   };
@@ -740,8 +729,8 @@ async function renderSession(id) {
         row("shield", data.decision === "deny" ? "bad" : "ok", "You chose ", tag(data.decision), data.reason ? h("div", { class: "sub" }, data.reason) : null);
         break;
       case "state": row("route", "quiet", `${data.from} → ${data.to}`, data.reason ? h("span", { class: "faint" }, " · " + data.reason) : null); break;
-      case "route": row("cpu", "quiet", `${data.model} `, h("span", { class: "faint" }, `(${data.tier}) · ${data.reason}`)); break;
-      case "fallback": row("cpu", "warn quiet", `fallback to ${data.model}`, h("div", { class: "sub" }, data.reason)); break;
+      case "route": row(modelLogo(data.model, 13), "quiet", `${data.model} `, h("span", { class: "faint" }, `(${data.tier}) · ${data.reason}`)); break;
+      case "fallback": row(modelLogo(data.model, 13), "warn quiet", `fallback to ${data.model}`, h("div", { class: "sub" }, data.reason)); break;
       case "usage": refreshCost(); break;
       case "spec":
         specPre.textContent = data.formal || JSON.stringify(data.spec, null, 2);
@@ -900,7 +889,7 @@ function barList(rows, fmt) {
 
 // ---------- cost ----------
 async function renderCost() {
-  const [c, sessions] = await Promise.all([api("/cost?days=30"), api("/sessions?limit=200").catch(() => [])]);
+  const [c, sessions] = await Promise.all([api("/cost?days=30"), api("/sessions?limit=200").catch(() => []), loadModels()]);
   const t = c.total[0] || {};
   const hit = t.prompt_tokens ? t.cached_tokens / t.prompt_tokens : 0;
   const secs = (v) => v ? (v / 1000).toFixed(1) + "s" : "—";
@@ -918,7 +907,7 @@ async function renderCost() {
     parts.length ? h("div", { class: "cp-donut" },
       donut(parts, useTokens ? num(partTotal) : usd(partTotal), useTokens ? "tokens" : "spent"),
       h("div", { class: "legend" }, ...parts.map(p => h("div", { class: "legend-row" },
-        h("span", { class: "sw", style: `background:${p.color}` }), h("span", { class: "ell" }, p.label),
+        h("span", { class: "sw", style: `background:${p.color}` }), h("span", { class: "with-logo ell" }, modelLogo(p.label, 14), p.label),
         h("span", { class: "tab muted" }, partTotal ? Math.round(p.value / partTotal * 100) + "%" : "—")))))
       : h("p", { class: "empty" }, "No usage yet."));
 
@@ -971,7 +960,7 @@ async function renderCost() {
 
   const table = (rows, label) => rows.length ? h("div", { class: "table-wrap" }, h("table", {},
     h("tr", {}, h("th", {}, label), h("th", { class: "num" }, "Calls"), h("th", { class: "num" }, "Tokens in"), h("th", { class: "num" }, "Cache hit"), h("th", { class: "num" }, "Tokens out"), h("th", { class: "num" }, "p95"), h("th", { class: "num" }, "Cost")),
-    ...rows.map(r => h("tr", {}, h("td", {}, r.key), h("td", { class: "num" }, num(r.calls)), h("td", { class: "num" }, num(r.prompt_tokens)),
+    ...rows.map(r => h("tr", {}, h("td", {}, h("span", { class: "with-logo" }, label === "Provider" ? logo(PROVIDER_LOGO[r.key] || r.key, 16) : modelLogo(r.key, 16), r.key)), h("td", { class: "num" }, num(r.calls)), h("td", { class: "num" }, num(r.prompt_tokens)),
       h("td", { class: "num" }, pct(r.prompt_tokens ? r.cached_tokens / r.prompt_tokens : 0)), h("td", { class: "num" }, num(r.completion_tokens)),
       h("td", { class: "num muted" }, secs(r.p95_latency_ms)), h("td", { class: "num" }, usd(r.cost_usd))))))
     : h("p", { class: "empty" }, "No usage yet.");
@@ -1083,7 +1072,7 @@ async function renderModels() {
     h("div", { class: "cp-head" }, h("h3", {}, t), h("span", { class: "faint" }, tierDesc[t] || "")),
     h("ol", { class: "chain" }, ...tiers[t].map(n => {
       const x = byName.get(n);
-      return h("li", { class: x && x.available ? "" : "off" }, h("span", { class: "dot" }), h("span", { class: "ell" }, n),
+      return h("li", { class: x && x.available ? "" : "off" }, modelLogo(n, 16), h("span", { class: "ell" }, n),
         h("span", { class: "tab muted" }, x ? `$${x.price.input} / $${x.price.output}` : ""));
     }))));
   view().replaceChildren(
@@ -1091,7 +1080,7 @@ async function renderModels() {
     h("div", { class: "grid3 stagger" }, ...tierCards),
     h("div", { class: "card rise", style: "--i:6;margin-top:14px" }, h("div", { class: "card-head" }, h("h3", {}, "All models"), h("span", { class: "faint" }, "USD per 1M tokens, from config.yaml — keep prices current")),
       tableOf(["Alias", "Provider", "Model", "Context", "Input", "Cached", "Output", "Tiers", ""],
-        m.models.map(r => h("tr", {}, h("td", {}, h("b", {}, r.name)), h("td", { class: "muted" }, r.provider), h("td", {}, h("code", {}, r.id)), h("td", { class: "num" }, num(r.context_window)),
+        m.models.map(r => h("tr", {}, h("td", {}, h("span", { class: "with-logo" }, modelLogo(r.name, 18), h("b", {}, r.name))), h("td", { class: "muted" }, r.provider), h("td", {}, h("code", {}, r.id)), h("td", { class: "num" }, num(r.context_window)),
           h("td", { class: "num" }, "$" + r.price.input), h("td", { class: "num" }, "$" + r.price.cached_input), h("td", { class: "num" }, "$" + r.price.output),
           h("td", { class: "muted" }, (r.tiers || []).join(", ")), h("td", {}, r.available ? tag("ready", "ok") : tag("no key", "warn")))),
         [3, 4, 5, 6])));
@@ -1102,12 +1091,12 @@ async function renderPlugins() {
   const p = await api("/plugins");
   state.plugins = p;
   view().replaceChildren(
-    pageHero("MCP", "Connect the tools your agents need.", ["Plugins run as separate processes with the permissions their manifest declares, behind the same policy gate. Install with ", h("code", {}, "kite plugin add <name>"), "."]),
+    pageHero("Model Context Protocol", "Connect the tools your agents need.", ["Plugins run as separate processes with the permissions their manifest declares, behind the same policy gate. Install with ", h("code", {}, "kite plugin add <name>"), "."]),
     h("div", { class: "card rise", style: "--i:1" },
       h("div", { class: "card-head" }, h("h3", {}, "Connected"), h("span", { class: "faint" }, String(p.installed.length))),
       p.installed.length ? h("div", { class: "agents" }, ...p.installed.map((m, i) => h("div", { class: "agent", style: `--i:${i}` },
         h("div", { class: "agent-row", style: "cursor:default" },
-          h("span", { class: "app-av", style: `background:${avColor(m.name)}` }, m.name[0].toUpperCase()),
+          h("span", { class: "app-tile" }, logo(m.name, 18)),
           h("span", { class: "t" }, h("b", {}, m.name), h("span", {}, m.description || [m.command, ...(m.args || [])].join(" "))),
           h("span", { class: "muted", style: "font-size:12px" }, (m.permissions || []).join(", ") || "no extra permissions"),
           m.enabled ? tag("on", "ok") : tag("off")))))
@@ -1116,7 +1105,7 @@ async function renderPlugins() {
       h("div", { class: "card-head" }, h("h3", {}, "Catalog"), h("span", { class: "faint" }, "click to copy the install command")),
       h("div", { class: "catalog" }, ...p.catalog.map(n => h("button", { class: "cat", title: "kite plugin add " + n,
         onclick: () => navigator.clipboard.writeText("kite plugin add " + n).then(() => toast("Copied: kite plugin add " + n)) },
-        h("span", { class: "app-av", style: `background:${avColor(n)}` }, n[0].toUpperCase()), h("span", {}, n), h("code", {}, "kite plugin add " + n))))));
+        h("span", { class: "app-tile" }, logo(n, 18)), h("span", {}, n), h("code", {}, "kite plugin add " + n))))));
 }
 
 // ---------- keys ----------
