@@ -124,7 +124,6 @@ func (c *Client) stderrHint() string {
 }
 
 func (c *Client) readLoop(r io.Reader) {
-	defer close(c.closed)
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
 	for sc.Scan() {
@@ -155,6 +154,9 @@ func (c *Client) readLoop(r io.Reader) {
 			}
 		}
 	}
+	// Mark the client dead before waking the callers: one that sees "process
+	// exited" and then asks Alive() must get false, or it will not restart.
+	close(c.closed)
 	c.mu.Lock()
 	for id, ch := range c.pending {
 		ch <- rpcMessage{Error: &rpcError{Code: -32000, Message: "plugin process exited"}}
