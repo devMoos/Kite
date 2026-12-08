@@ -145,6 +145,10 @@ type Agent struct {
 	mem     *memory.Memory
 	plugins *mcp.Manager
 	redact  *vault.Redactor
+	// activeTools are the app tools the model asked for with find_tools (used
+	// only while there are too many app tools to send every schema).
+	activeTools map[string]bool
+	toolMu      sync.Mutex
 	// secretGrants are the secret@target pairs the user approved in this run.
 	secretGrants map[string]bool
 
@@ -307,6 +311,7 @@ func build(ctx context.Context, deps Deps, sess *store.Session, ws *sandbox.Work
 	}
 
 	all := tools.Builtins()
+	all = append(all, findTools{a}, useSkill{a})
 	a.reg = tools.NewRegistry(all...)
 	if opts.Subagent && opts.Writer {
 		a.reg = a.reg.Filter(func(t tools.Tool) bool {
@@ -320,7 +325,7 @@ func build(ctx context.Context, deps Deps, sess *store.Session, ws *sandbox.Work
 		a.reg = a.reg.Filter(func(t tools.Tool) bool {
 			switch t.Name() {
 			case "read_file", "list_files", "search", "git_status", "git_diff", "recall", "update_plan",
-				"glob", "read_many", "outline", "json_query", "repo_map", "find_symbol", "git_log", "git_show", "git_blame", "sqlite_query", "calc":
+				"use_skill", "glob", "read_many", "outline", "json_query", "repo_map", "find_symbol", "git_log", "git_show", "git_blame", "sqlite_query", "calc":
 				return true
 			}
 			return false
@@ -430,10 +435,11 @@ func (a *Agent) appendMessages(ctx context.Context, msgs ...llm.Message) {
 }
 
 func (a *Agent) verifyCommands() []string {
-	if len(a.project.Verify) > 0 {
-		return a.project.Verify
+	cmds := a.project.Verify
+	if len(cmds) == 0 {
+		cmds = config.DetectVerify(a.ws.Root)
 	}
-	return config.DetectVerify(a.ws.Root)
+	return append(append([]string(nil), cmds...), a.project.Hooks.BeforeDone...)
 }
 
 // Run executes one user request to completion.
@@ -741,6 +747,12 @@ How to work:
 	}
 	if a.project.Instructions != "" {
 		fmt.Fprintf(&sb, "\nProject instructions (.kite/project.yaml):\n%s\n", a.project.Instructions)
+	}
+	if list := a.skillList(); len(list) > 0 {
+		sb.WriteString("\nSkills (instructions written for this project or user; call use_skill with the name before a task one of them fits):\n")
+		for _, s := range list {
+			fmt.Fprintf(&sb, "- %s: %s\n", s.Name, s.Description)
+		}
 	}
 	if notes := memory.ProjectNotes(a.ws.Root); notes != "" {
 		fmt.Fprintf(&sb, "\nProject notes:\n%s", notes)

@@ -19,8 +19,20 @@ type Project struct {
 	Verify []string `yaml:"verify"`
 	// Instructions are appended to the system prompt.
 	Instructions string `yaml:"instructions,omitempty"`
+	// Hooks are commands Kite runs for the agent at fixed moments.
+	Hooks Hooks `yaml:"hooks,omitempty"`
 	// Template the project was initialised from.
 	Template string `yaml:"template,omitempty"`
+}
+
+// Hooks are shell commands run at fixed moments of a task. They pass the same
+// policy gate as any command the agent runs.
+type Hooks struct {
+	// AfterWrite runs after the agent changed a file; {path} is that file
+	// (relative to the workspace), e.g. "gofmt -w {path}".
+	AfterWrite []string `yaml:"after_write,omitempty"`
+	// BeforeDone runs with the verification commands before a task may finish.
+	BeforeDone []string `yaml:"before_done,omitempty"`
 }
 
 // ProjectDir is the per-workspace Kite directory.

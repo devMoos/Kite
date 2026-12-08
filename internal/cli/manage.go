@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/devmoos/kite/internal/skills"
 	"net"
 	"net/http"
 	"os"
@@ -42,6 +43,7 @@ func init() {
 	register(command{name: "audit", summary: "permission log (every policy decision)", usage: "audit [--session id] [--limit N]", run: cmdAudit})
 	register(command{name: "auth", summary: "manage model provider API keys (stored encrypted, locally)", usage: "auth set <provider> | auth list | auth remove <provider>", run: cmdAuth})
 	register(command{name: "secrets", summary: "manage plugin secrets in the local vault", usage: "secrets set <name> | list | remove <name> | lock | unlock | passwd | export --out <file> | import <file> [--overwrite]", run: cmdSecrets})
+	register(command{name: "skills", summary: "list or create skills (instructions the agent loads on demand)", usage: "skills list | new <name> [--user] [--description <text>] | show <name>", run: cmdSkills})
 	register(command{name: "models", summary: "list models, prices, tiers and availability", usage: "models [--check]", run: cmdModels})
 	register(command{name: "config", summary: "show or change configuration", usage: "config [path | show | set <key> <value>]", run: cmdConfig})
 	register(command{name: "plugin", summary: "manage MCP plugins", usage: "plugin add <name> | add <name> --command <cmd> [--args a,b] [--permissions network,secrets:x] | list | catalog | remove <name> | permissions <name> | tools <name> | enable <name> | disable <name>", run: cmdPlugin})
@@ -1219,4 +1221,72 @@ func compactJSON(raw json.RawMessage, n int) string { return truncate(string(raw
 func toF(v any) float64 {
 	f, _ := v.(float64)
 	return f
+}
+
+func cmdSkills(ctx context.Context, app *App, args []string) error {
+	ws, err := os.Getwd()
+	if err != nil {
+		return err
+	}
+	if len(args) == 0 {
+		args = []string{"list"}
+	}
+	switch args[0] {
+	case "list":
+		all := skills.Load(ws, app.Dir)
+		if len(all) == 0 {
+			fmt.Println("no skills yet. Create one with `kite skills new <name>`")
+			fmt.Printf("project skills: %s\nyour skills:    %s\n", skills.ProjectDir(ws), skills.UserDir(app.Dir))
+			return nil
+		}
+		for _, sk := range all {
+			fmt.Printf("%-24s %-8s %s\n", sk.Name, sk.Source, sk.Description)
+		}
+		return nil
+	case "new":
+		name, desc, user := "", "", false
+		for i := 1; i < len(args); i++ {
+			switch {
+			case args[i] == "--user":
+				user = true
+			case args[i] == "--description" && i+1 < len(args):
+				i++
+				desc = args[i]
+			case strings.HasPrefix(args[i], "-"):
+				return fmt.Errorf("unknown flag %s", args[i])
+			default:
+				name = args[i]
+			}
+		}
+		if name == "" {
+			return errors.New("usage: kite skills new <name> [--user] [--description <text>]")
+		}
+		dir := skills.ProjectDir(ws)
+		if user {
+			dir = skills.UserDir(app.Dir)
+		}
+		path, err := skills.Create(dir, name, desc)
+		if err != nil {
+			return err
+		}
+		fmt.Println("created", path)
+		fmt.Println("edit it: the description tells the agent when to use the skill, the rest is what it reads then")
+		return nil
+	case "show":
+		if len(args) < 2 {
+			return errors.New("usage: kite skills show <name>")
+		}
+		for _, sk := range skills.Load(ws, app.Dir) {
+			if sk.Name == args[1] {
+				body, err := skills.Body(sk)
+				if err != nil {
+					return err
+				}
+				fmt.Println(body)
+				return nil
+			}
+		}
+		return fmt.Errorf("no skill named %q", args[1])
+	}
+	return fmt.Errorf("unknown subcommand %q (list, new, show)", args[0])
 }

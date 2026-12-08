@@ -38,7 +38,7 @@ func (a *Agent) execToolCalls(ctx context.Context, calls []llm.ToolCall) {
 			continue
 		}
 		kinds[i] = act.Kind
-		if act.Kind != policy.KindRead && act.Kind != policy.KindMeta {
+		if !parallelSafe(act) {
 			parallel = false
 		}
 	}
@@ -83,6 +83,12 @@ func (a *Agent) execToolCalls(ctx context.Context, calls []llm.ToolCall) {
 		a.foresightMode = "all"
 		a.emit("schedule", map[string]any{"workflow": "adjusted", "reason": "repeated failures: predicting outcomes of every side-effecting action", "foresight": "all"})
 	}
+}
+
+// parallelSafe reports whether a call may run next to others of the same
+// turn: reads, meta calls, and app tools the manifest marks read-only.
+func parallelSafe(act policy.Action) bool {
+	return act.Kind == policy.KindRead || act.Kind == policy.KindMeta || (act.Kind == policy.KindPlugin && act.PluginReadOnly)
 }
 
 func (a *Agent) execOne(ctx context.Context, call llm.ToolCall) callOutcome {
@@ -163,6 +169,11 @@ func (a *Agent) execOne(ctx context.Context, call llm.ToolCall) callOutcome {
 		outcome = "error: " + truncateStr(errString(runErr), 200)
 	}
 	_ = a.deps.Store.SetAuditOutcome(context.Background(), auditID, outcome)
+	if act.Kind == policy.KindWrite && ok && a.env.Changes.Version != versionBefore {
+		if note := a.afterWriteHooks(ctx, call.ID, act); note != "" {
+			content += note
+		}
+	}
 	result := map[string]any{"id": call.ID, "tool": name, "ok": ok, "output": truncateStr(content, 4000)}
 	var ee *tools.ExitError
 	if errors.As(runErr, &ee) {

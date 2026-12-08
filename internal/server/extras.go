@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/devmoos/kite/internal/skills"
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -44,6 +46,9 @@ func (s *Server) extraRoutes(api func(string, http.HandlerFunc)) {
 	api("PATCH /plugins/{name}", s.togglePlugin)
 	api("DELETE /plugins/{name}", s.removePlugin)
 	api("POST /plugins/{name}/test", s.testPlugin)
+	api("GET /skills", s.listSkills)
+	api("GET /skills/{name}", s.showSkill)
+	api("POST /skills", s.createSkill)
 	api("GET /secrets", s.listSecrets)
 	api("PUT /secrets/{name}", s.putSecret)
 	api("DELETE /secrets/{name}", s.deleteSecret)
@@ -742,4 +747,83 @@ func (s *Server) stopProcess(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, map[string]any{"ok": true, "processes": nonNil(rn.agent.Processes())})
+}
+
+// ---------- skills ----------
+
+// skillWorkspace returns the workspace query parameter if it is a usable
+// absolute directory, or "" (then only the user's own skills are listed).
+func skillWorkspace(r *http.Request) string {
+	ws := r.URL.Query().Get("workspace")
+	if ws == "" || !filepath.IsAbs(ws) {
+		return ""
+	}
+	if info, err := os.Stat(ws); err != nil || !info.IsDir() {
+		return ""
+	}
+	return ws
+}
+
+func (s *Server) listSkills(w http.ResponseWriter, r *http.Request) {
+	ws := skillWorkspace(r)
+	all := skills.Load(ws, s.deps.KiteDir)
+	if all == nil {
+		all = []skills.Skill{}
+	}
+	out := map[string]any{"skills": all, "user_dir": skills.UserDir(s.deps.KiteDir), "local": localRequest(r)}
+	if ws != "" {
+		out["project_dir"] = skills.ProjectDir(ws)
+	}
+	writeJSON(w, 200, out)
+}
+
+func (s *Server) showSkill(w http.ResponseWriter, r *http.Request) {
+	for _, sk := range skills.Load(skillWorkspace(r), s.deps.KiteDir) {
+		if sk.Name == r.PathValue("name") {
+			body, err := skills.Body(sk)
+			if err != nil {
+				writeErr(w, 500, err.Error())
+				return
+			}
+			writeJSON(w, 200, map[string]any{"skill": sk, "body": body})
+			return
+		}
+	}
+	writeErr(w, 404, "no such skill")
+}
+
+// createSkill writes a starter SKILL.md. Local only: it creates files on
+// this machine.
+func (s *Server) createSkill(w http.ResponseWriter, r *http.Request) {
+	if !localRequest(r) {
+		writeErr(w, 403, "skills can only be created from the machine Kite runs on")
+		return
+	}
+	var req struct {
+		Name        string `json:"name"`
+		Description string `json:"description"`
+		Workspace   string `json:"workspace"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, 400, "invalid JSON body")
+		return
+	}
+	dir := skills.UserDir(s.deps.KiteDir)
+	if req.Workspace != "" {
+		if !filepath.IsAbs(req.Workspace) {
+			writeErr(w, 400, "workspace must be an absolute path")
+			return
+		}
+		if info, err := os.Stat(req.Workspace); err != nil || !info.IsDir() {
+			writeErr(w, 400, "workspace does not exist or is not a directory")
+			return
+		}
+		dir = skills.ProjectDir(req.Workspace)
+	}
+	path, err := skills.Create(dir, req.Name, req.Description)
+	if err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	writeJSON(w, 201, map[string]any{"path": path})
 }

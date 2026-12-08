@@ -178,6 +178,52 @@ type Manager struct {
 	order   []string
 	settled chan struct{} // closed when every plugin is ready or failed
 	cancel  context.CancelFunc
+	// what a restart needs
+	manifests map[string]*Manifest
+	ws        *sandbox.Workspace
+	secrets   SecretLookup
+	timeout   time.Duration
+	restarts  map[string]int
+}
+
+// maxRestarts bounds how often one crashed plugin is started again in a session.
+const maxRestarts = 3
+
+// Alive reports whether the plugin's process is still running.
+func (c *Client) Alive() bool {
+	select {
+	case <-c.closed:
+		return false
+	default:
+		return true
+	}
+}
+
+// client returns the live client of a plugin, starting the plugin again if
+// its process has exited (a crash, an idle timeout on the server's side).
+func (m *Manager) client(ctx context.Context, name string) (*Client, error) {
+	m.mu.Lock()
+	c := m.clients[name]
+	man := m.manifests[name]
+	if c != nil && c.Alive() {
+		m.mu.Unlock()
+		return c, nil
+	}
+	if man == nil || m.restarts[name] >= maxRestarts {
+		m.mu.Unlock()
+		return nil, fmt.Errorf("plugin %s is not running", name)
+	}
+	m.restarts[name]++
+	delete(m.clients, name)
+	m.mu.Unlock()
+	sctx, done := context.WithTimeout(ctx, m.timeout)
+	defer done()
+	if _, err := m.start(sctx, man, m.ws, m.secrets); err != nil {
+		return nil, fmt.Errorf("plugin %s exited and could not be restarted: %w", name, err)
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.clients[name], nil
 }
 
 // DefaultStartTimeout bounds one plugin's start (process, handshake, tool list).
@@ -192,11 +238,13 @@ func StartBackground(manifests []*Manifest, ws *sandbox.Workspace, secrets Secre
 		timeout = DefaultStartTimeout
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	m := &Manager{clients: map[string]*Client{}, status: map[string]*Status{}, settled: make(chan struct{}), cancel: cancel}
+	m := &Manager{clients: map[string]*Client{}, status: map[string]*Status{}, settled: make(chan struct{}), cancel: cancel,
+		manifests: map[string]*Manifest{}, ws: ws, secrets: secrets, timeout: timeout, restarts: map[string]int{}}
 	var enabled []*Manifest
 	for _, man := range manifests {
 		if man.Enabled {
 			enabled = append(enabled, man)
+			m.manifests[man.Name] = man
 			m.status[man.Name] = &Status{Name: man.Name, State: "starting"}
 			m.order = append(m.order, man.Name)
 		}
@@ -330,7 +378,7 @@ func (m *Manager) start(ctx context.Context, man *Manifest, ws *sandbox.Workspac
 		if len(allowed) > 0 && !allowed[t.Name] {
 			continue
 		}
-		out = append(out, &pluginTool{plugin: man.Name, tool: t, client: c, network: man.NeedsNetwork(), readOnly: ro[t.Name]})
+		out = append(out, &pluginTool{plugin: man.Name, tool: t, mgr: m, network: man.NeedsNetwork(), readOnly: ro[t.Name]})
 	}
 	return out, nil
 }
@@ -371,7 +419,7 @@ var toolNameSanitizer = regexp.MustCompile(`[^a-zA-Z0-9_-]`)
 type pluginTool struct {
 	plugin   string
 	tool     Tool
-	client   *Client
+	mgr      *Manager
 	network  bool
 	readOnly bool // from manifest only: server hints are not trusted for policy
 }
@@ -403,7 +451,17 @@ func (p *pluginTool) Action(env *tools.Env, args json.RawMessage) (policy.Action
 }
 
 func (p *pluginTool) Run(ctx context.Context, env *tools.Env, args json.RawMessage) (string, error) {
-	res, err := p.client.CallTool(ctx, p.tool.Name, args)
+	c, err := p.mgr.client(ctx, p.plugin)
+	if err != nil {
+		return "", err
+	}
+	res, err := c.CallTool(ctx, p.tool.Name, args)
+	if err != nil && !c.Alive() && ctx.Err() == nil {
+		// the process died during the call: start it again and try once more
+		if c, err = p.mgr.client(ctx, p.plugin); err == nil {
+			res, err = c.CallTool(ctx, p.tool.Name, args)
+		}
+	}
 	if err != nil {
 		return "", err
 	}

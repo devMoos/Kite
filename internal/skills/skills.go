@@ -1,0 +1,149 @@
+// Package skills loads reusable instructions the agent reads on demand.
+//
+// A skill is a folder with a SKILL.md: a short front matter (name,
+// description) and a body. Only the name and description go into the system
+// prompt; the body is loaded when the agent decides the skill fits the task,
+// so many skills cost almost no context.
+package skills
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+)
+
+// Skill is one skill's header.
+type Skill struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Source      string `json:"source"` // "project" or "user"
+	Path        string `json:"path"`   // the SKILL.md file
+}
+
+var nameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,47}$`)
+
+// ValidName reports whether name can be a skill name.
+func ValidName(name string) bool { return nameRE.MatchString(name) }
+
+// ProjectDir and UserDir are where skills live.
+func ProjectDir(workspace string) string { return filepath.Join(workspace, ".kite", "skills") }
+func UserDir(kiteDir string) string      { return filepath.Join(kiteDir, "skills") }
+
+// Load returns the skills of a project and of the user, project first. A
+// project skill hides a user skill with the same name.
+func Load(workspace, kiteDir string) []Skill {
+	var out []Skill
+	seen := map[string]bool{}
+	add := func(dir, source string) {
+		if dir == "" {
+			return
+		}
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			return
+		}
+		var found []Skill
+		for _, e := range entries {
+			if !e.IsDir() || !ValidName(e.Name()) || seen[e.Name()] {
+				continue
+			}
+			path := filepath.Join(dir, e.Name(), "SKILL.md")
+			data, err := os.ReadFile(path)
+			if err != nil {
+				continue
+			}
+			head, body := split(string(data))
+			s := Skill{Name: e.Name(), Description: head["description"], Source: source, Path: path}
+			if s.Description == "" {
+				s.Description = firstLine(body)
+			}
+			found = append(found, s)
+		}
+		sort.Slice(found, func(i, j int) bool { return found[i].Name < found[j].Name })
+		for _, s := range found {
+			seen[s.Name] = true
+			out = append(out, s)
+		}
+	}
+	if workspace != "" {
+		add(ProjectDir(workspace), "project")
+	}
+	if kiteDir != "" {
+		add(UserDir(kiteDir), "user")
+	}
+	return out
+}
+
+// Body returns a skill's instructions (the file without its front matter).
+func Body(s Skill) (string, error) {
+	data, err := os.ReadFile(s.Path)
+	if err != nil {
+		return "", err
+	}
+	if len(data) > 64<<10 {
+		data = data[:64<<10]
+	}
+	_, body := split(string(data))
+	return strings.TrimSpace(body), nil
+}
+
+// Create writes a starter skill and returns its path.
+func Create(dir, name, description string) (string, error) {
+	if !ValidName(name) {
+		return "", errors.New("skill names use lowercase letters, digits, dash and underscore")
+	}
+	path := filepath.Join(dir, name, "SKILL.md")
+	if _, err := os.Stat(path); err == nil {
+		return "", fmt.Errorf("skill %s already exists", name)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return "", err
+	}
+	if description == "" {
+		description = "When to use this skill, in one sentence."
+	}
+	text := "---\nname: " + name + "\ndescription: " + strings.ReplaceAll(description, "\n", " ") + "\n---\n\n# " + name + "\n\nSteps the agent should follow:\n\n1. \n"
+	return path, os.WriteFile(path, []byte(text), 0o644)
+}
+
+func split(text string) (map[string]string, string) {
+	head := map[string]string{}
+	text = strings.TrimPrefix(text, "\ufeff")
+	if !strings.HasPrefix(text, "---") {
+		return head, text
+	}
+	rest := strings.TrimLeft(text[3:], "-")
+	end := strings.Index(rest, "\n---")
+	if end < 0 {
+		return head, text
+	}
+	for _, line := range strings.Split(rest[:end], "\n") {
+		if k, v, ok := strings.Cut(line, ":"); ok {
+			head[strings.ToLower(strings.TrimSpace(k))] = strings.Trim(strings.TrimSpace(v), `"'`)
+		}
+	}
+	body := rest[end+4:]
+	if i := strings.Index(body, "\n"); i >= 0 {
+		body = body[i+1:]
+	} else {
+		body = ""
+	}
+	return head, body
+}
+
+func firstLine(body string) string {
+	for _, l := range strings.Split(body, "\n") {
+		l = strings.TrimSpace(strings.TrimLeft(l, "# "))
+		if l != "" {
+			if len(l) > 160 {
+				l = l[:160]
+			}
+			return l
+		}
+	}
+	return ""
+}

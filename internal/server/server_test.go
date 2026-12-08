@@ -183,3 +183,47 @@ func TestLimiter(t *testing.T) {
 		t.Fatal("token bucket")
 	}
 }
+
+func TestSkillsAPI(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "kite.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	h := New(agent.Deps{Config: config.Default(), Store: st, KiteDir: t.TempDir()}).Handler()
+	_, token, _ := st.CreateAPIKey(context.Background(), "test")
+	ws := t.TempDir()
+	do := func(method, path string, body any, remote string) (int, string) {
+		var buf bytes.Buffer
+		if body != nil {
+			_ = json.NewEncoder(&buf).Encode(body)
+		}
+		req := httptest.NewRequest(method, path, &buf)
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.RemoteAddr = remote
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec.Code, rec.Body.String()
+	}
+	const local = "127.0.0.1:5000"
+	q := "?workspace=" + url.QueryEscape(ws)
+	if code, body := do("POST", "/skills", map[string]any{"name": "Bad Name", "workspace": ws}, local); code != 400 {
+		t.Fatalf("bad name: %d %s", code, body)
+	}
+	if code, body := do("POST", "/skills", map[string]any{"name": "deploy", "description": "How we deploy", "workspace": ws}, "203.0.113.9:5000"); code != 403 {
+		t.Fatalf("remote create should be refused: %d %s", code, body)
+	}
+	if code, body := do("POST", "/skills", map[string]any{"name": "deploy", "description": "How we deploy", "workspace": ws}, local); code != 201 {
+		t.Fatalf("create: %d %s", code, body)
+	}
+	code, body := do("GET", "/skills"+q, nil, local)
+	if code != 200 || !strings.Contains(body, `"name": "deploy"`) || !strings.Contains(body, `"source": "project"`) || !strings.Contains(body, "How we deploy") {
+		t.Fatalf("list: %d %s", code, body)
+	}
+	if code, body := do("GET", "/skills/deploy"+q, nil, local); code != 200 || !strings.Contains(body, "Steps the agent should follow") {
+		t.Fatalf("show: %d %s", code, body)
+	}
+	if code, _ := do("GET", "/skills/deploy", nil, local); code != 404 {
+		t.Fatalf("without the workspace the project skill should not be found: %d", code)
+	}
+}

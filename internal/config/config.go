@@ -147,6 +147,9 @@ type Plugins struct {
 	// StartTimeoutSec bounds how long one app may take to start (default 20).
 	// Apps start in the background; this only decides when one is given up on.
 	StartTimeoutSec int `yaml:"start_timeout_sec,omitempty"`
+	// DeferAbove is how many app tools are sent to the model outright; with
+	// more, the model looks them up with find_tools (default 25).
+	DeferAbove int `yaml:"defer_above,omitempty"`
 }
 
 // Updates controls the check for a newer Kite release.

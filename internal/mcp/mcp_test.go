@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -62,6 +63,15 @@ func fakeServer() {
 				} `json:"arguments"`
 			}
 			_ = json.Unmarshal(msg.Params, &p)
+			if f := os.Getenv("KITE_FAKE_CRASH_ONCE"); f != "" {
+				if _, err := os.Stat(f); err != nil {
+					_ = os.WriteFile(f, []byte("x"), 0o644)
+					os.Exit(7) // die mid-call, once
+				}
+			}
+			if os.Getenv("KITE_FAKE_CRASH_ALWAYS") == "1" {
+				os.Exit(7)
+			}
 			result = map[string]any{"content": []any{map[string]any{"type": "text", "text": "echo: " + p.Arguments.Text + " token=" + os.Getenv("FAKE_TOKEN")}}}
 		default:
 			_ = out.Encode(map[string]any{"jsonrpc": "2.0", "id": *msg.ID, "error": map[string]any{"code": -32601, "message": "nope"}})
@@ -195,5 +205,39 @@ func TestPluginsStartInBackground(t *testing.T) {
 		if len(s) != 2 || s[0] != "starting" || s[1] != want {
 			t.Errorf("%s notifications: %v", name, s)
 		}
+	}
+}
+
+func TestCrashedPluginIsRestartedOnce(t *testing.T) {
+	exe, _ := os.Executable()
+	ws, _ := sandbox.NewWorkspace(t.TempDir())
+	marker := t.TempDir() + "/crashed"
+	mans := []*Manifest{
+		{Name: "flaky", Version: "1", Command: exe, Args: []string{"-test.run=^$"}, Enabled: true, Env: map[string]string{"KITE_FAKE_MCP": "1", "KITE_FAKE_CRASH_ONCE": marker}},
+		{Name: "dead", Version: "1", Command: exe, Args: []string{"-test.run=^$"}, Enabled: true, Env: map[string]string{"KITE_FAKE_MCP": "1", "KITE_FAKE_CRASH_ALWAYS": "1"}},
+	}
+	mgr := StartBackground(mans, ws, func(string) (string, bool) { return "", false }, 5*time.Second, nil)
+	defer mgr.Close()
+	if !mgr.WaitReady(10*time.Second) || len(mgr.Errors) > 0 {
+		t.Fatalf("start: %v", mgr.Errors)
+	}
+	byName := map[string]tools.Tool{}
+	for _, tl := range mgr.Tools() {
+		byName[tl.Name()] = tl
+	}
+	out, err := byName["mcp__flaky__echo"].Run(context.Background(), nil, json.RawMessage(`{"text":"again"}`))
+	if err != nil || out != "echo: again token=" {
+		t.Fatalf("call across a crash: %q %v", out, err)
+	}
+	if _, err := os.Stat(marker); err != nil {
+		t.Fatal("the fake never crashed, so the restart was not exercised")
+	}
+	for i := 0; i < maxRestarts+2; i++ {
+		if _, err = byName["mcp__dead__echo"].Run(context.Background(), nil, json.RawMessage(`{"text":"x"}`)); err == nil {
+			t.Fatal("a plugin that always crashes returned a result")
+		}
+	}
+	if !strings.Contains(err.Error(), "not running") {
+		t.Fatalf("after the restart budget: %v", err)
 	}
 }
