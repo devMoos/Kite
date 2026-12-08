@@ -122,7 +122,7 @@ func (a *Agent) execOne(ctx context.Context, call llm.ToolCall) callOutcome {
 	}
 	act.Summary = a.redact.Redact(act.Summary)
 	facts := a.actionFacts(act)
-	a.emit("tool_call", map[string]any{"id": call.ID, "tool": name, "kind": act.Kind, "summary": act.Summary, "args": a.redact.Redact(truncateStr(string(args), 2000)),
+	a.emit("tool_call", map[string]any{"id": call.ID, "tool": name, "kind": act.Kind, "summary": act.Summary, "args": truncateStr(a.redact.Redact(string(args)), 2000),
 		"paths": facts.paths, "outside_paths": facts.outside, "protected_paths": facts.protected, "command": a.redact.Redact(act.Command), "url": act.URL})
 
 	names := secretNames(string(args))

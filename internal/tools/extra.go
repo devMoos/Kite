@@ -166,7 +166,7 @@ func (repoMap) Run(ctx context.Context, env *Env, raw json.RawMessage) (string, 
 		sb.WriteString("\n")
 	}
 	head := fmt.Sprintf("%d source files, %d lines\n", len(files), total)
-	return truncate(head+sb.String(), env.MaxOutput), nil
+	return env.cut(head + sb.String()), nil
 }
 
 // ---------- find_symbol ----------
@@ -246,7 +246,7 @@ func (findSymbol) Run(ctx context.Context, env *Env, raw json.RawMessage) (strin
 	if nrefs > len(refs) {
 		fmt.Fprintf(&sb, "  … %d more (raise limit)\n", nrefs-len(refs))
 	}
-	return truncate(sb.String(), env.MaxOutput), nil
+	return env.cut(sb.String()), nil
 }
 
 // ---------- git ----------
@@ -373,7 +373,7 @@ func (g gitRead) Run(ctx context.Context, env *Env, raw json.RawMessage) (string
 	if out == "" && err == nil {
 		out = "(nothing)"
 	}
-	return truncate(out, env.MaxOutput), err
+	return env.cut(out), err
 }
 
 type gitCommit struct{}
@@ -433,7 +433,7 @@ func (gitCommit) Run(ctx context.Context, env *Env, raw json.RawMessage) (string
 		return out, err
 	}
 	out, err := git(ctx, env, append([]string{"commit", "-m", a.Message, "--only", "--"}, rels...)...)
-	return truncate(out, env.MaxOutput), err
+	return env.cut(out), err
 }
 
 type gitBranch struct{}
@@ -628,10 +628,10 @@ func (startProcess) Run(ctx context.Context, env *Env, raw json.RawMessage) (str
 	case <-time.After(time.Duration(a.WaitSec) * time.Second):
 	case <-ctx.Done():
 	}
-	return procReport(id, pr, env.MaxOutput), nil
+	return procReport(env, id, pr), nil
 }
 
-func procReport(id string, pr *sandbox.Process, max int) string {
+func procReport(env *Env, id string, pr *sandbox.Process) string {
 	state := "running"
 	if ended, code := pr.Exited(); ended {
 		state = fmt.Sprintf("exited with code %d", code)
@@ -640,7 +640,8 @@ func procReport(id string, pr *sandbox.Process, max int) string {
 	if out == "" {
 		out = "(no output yet)"
 	}
-	return truncate(fmt.Sprintf("process %s: %s after %ds\n%s", id, state, int(time.Since(pr.Started).Seconds()), out), max)
+	text := fmt.Sprintf("process %s: %s after %ds\n%s", id, state, int(time.Since(pr.Started).Seconds()), out)
+	return env.cut(text)
 }
 
 type procArgs struct {
@@ -681,7 +682,7 @@ func (processOutput) Run(ctx context.Context, env *Env, raw json.RawMessage) (st
 		case <-ctx.Done():
 		}
 	}
-	return procReport(a.ID, pr, env.MaxOutput), nil
+	return procReport(env, a.ID, pr), nil
 }
 
 type stopProcess struct{}
@@ -711,7 +712,7 @@ func (stopProcess) Run(ctx context.Context, env *Env, raw json.RawMessage) (stri
 		return "", fmt.Errorf("no process %s", a.ID)
 	}
 	pr.Stop()
-	return procReport(a.ID, pr, env.MaxOutput), nil
+	return procReport(env, a.ID, pr), nil
 }
 
 // ---------- web_search ----------
@@ -886,7 +887,7 @@ func (webSearch) Run(ctx context.Context, env *Env, raw json.RawMessage) (string
 			sb.WriteString("   " + h.Snippet + "\n")
 		}
 	}
-	return truncate(sb.String(), env.MaxOutput), nil
+	return env.cut(sb.String()), nil
 }
 
 // ---------- render_page ----------
@@ -995,7 +996,7 @@ func (renderPage) Run(ctx context.Context, env *Env, raw json.RawMessage) (strin
 	if strings.TrimSpace(text) == "" {
 		return "(the page rendered no text)", nil
 	}
-	return truncate(text, env.MaxOutput), nil
+	return env.cut(text), nil
 }
 
 // ---------- sqlite_query ----------
@@ -1102,7 +1103,7 @@ func (sqliteQuery) Run(ctx context.Context, env *Env, raw json.RawMessage) (stri
 	if more {
 		fmt.Fprintf(&sb, "… more rows (limit %d)\n", a.Limit)
 	}
-	return truncate(sb.String(), env.MaxOutput), nil
+	return env.cut(sb.String()), nil
 }
 
 // ---------- checkpoints ----------

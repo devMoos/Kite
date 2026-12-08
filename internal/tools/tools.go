@@ -48,6 +48,17 @@ type Env struct {
 	// paths). Tools that walk the tree or print diffs must not return the
 	// content of such a file: the gate only saw the directory they started in.
 	Protected func(abs string) bool
+	// Redact hides known secret values in text (nil: nothing to hide).
+	Redact func(s string) string
+}
+
+// cut shortens tool output to MaxOutput. Secrets are hidden first, on the
+// whole text: once a value is cut in half it cannot be recognised any more.
+func (e *Env) cut(s string) string {
+	if e.Redact != nil {
+		s = e.Redact(s)
+	}
+	return truncate(s, e.MaxOutput)
 }
 
 // isProtected is Protected, safe to call when it is not set.

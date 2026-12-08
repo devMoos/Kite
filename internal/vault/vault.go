@@ -314,7 +314,48 @@ func forms(v string) []string {
 	add(url.QueryEscape(v))
 	add(url.PathEscape(v))
 	add(base64.StdEncoding.EncodeToString([]byte(v)))
+	// A multi-line secret (a PEM key) often comes back a few lines at a
+	// time, or re-wrapped. Each line long enough to be unique is hidden on
+	// its own; the BEGIN/END markers are not secret.
+	if strings.ContainsAny(v, "\r\n") {
+		for _, line := range strings.FieldsFunc(v, func(r rune) bool { return r == '\n' || r == '\r' }) {
+			line = strings.TrimSpace(line)
+			if len(line) >= 16 && !strings.HasPrefix(line, "-----") {
+				out = append(out, line)
+			}
+		}
+	}
 	return out
+}
+
+// TrimPartial is for output that was cut before it could be redacted: head
+// is what was kept before the cut, tail what was kept after it. A secret that
+// straddled the cut is no longer whole, so Redact would miss it. TrimPartial
+// removes from the end of head any text that starts a known secret, and from
+// the start of tail any text that ends one.
+func (r *Redactor) TrimPartial(head, tail string) (string, string) {
+	if r == nil {
+		return head, tail
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	const least = 4 // shorter overlaps are chance, and say nothing
+	cutHead, cutTail := 0, 0
+	for _, v := range r.values {
+		for n := min(len(v)-1, len(head)); n >= least && n > cutHead; n-- {
+			if strings.HasSuffix(head, v[:n]) {
+				cutHead = n
+				break
+			}
+		}
+		for n := min(len(v)-1, len(tail)); n >= least && n > cutTail; n-- {
+			if strings.HasPrefix(tail, v[len(v)-n:]) {
+				cutTail = n
+				break
+			}
+		}
+	}
+	return head[:len(head)-cutHead], tail[cutTail:]
 }
 
 // Redact hides secret values.

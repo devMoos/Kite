@@ -136,3 +136,25 @@ func w2(t *testing.T, dir string) *Vault {
 	}
 	return v
 }
+
+func TestRedactorHandlesMultiLineSecretsAndCuts(t *testing.T) {
+	pem := "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7\nq8Zx0pLr3vN2yT6uW9eKc1aB5dF7gH9jK1mN3oP5qR7sT9uV1wX\n-----END PRIVATE KEY-----\n"
+	r := NewRedactor(pem, "tok-ABCDEFGHIJKLMNOP")
+	// one line of the key, printed alone or re-indented, is still hidden
+	out := r.Redact("    q8Zx0pLr3vN2yT6uW9eKc1aB5dF7gH9jK1mN3oP5qR7sT9uV1wX\n")
+	if strings.Contains(out, "q8Zx0pLr3vN2yT6uW9eK") {
+		t.Fatalf("a single line of a multi-line secret leaked: %q", out)
+	}
+	// output cut in the middle of a secret: neither half survives
+	head, tail := r.TrimPartial("log line\nvalue=tok-ABCDEFG", "LMNOP\nnext line")
+	if strings.Contains(head, "tok-") || strings.Contains(tail, "LMNOP") {
+		t.Fatalf("partial secret left at the cut: %q | %q", head, tail)
+	}
+	if !strings.Contains(head, "log line") || !strings.Contains(tail, "next line") {
+		t.Fatalf("too much removed: %q | %q", head, tail)
+	}
+	// text that only looks a little alike is kept
+	if h, tl := r.TrimPartial("total", "kept"); h != "total" || tl != "kept" {
+		t.Fatalf("unrelated text trimmed: %q %q", h, tl)
+	}
+}

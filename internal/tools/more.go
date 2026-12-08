@@ -269,7 +269,7 @@ func (outlineTool) Run(ctx context.Context, env *Env, raw json.RawMessage) (stri
 	if len(lines) == 0 {
 		return "no declarations found in " + a.Path, nil
 	}
-	return truncate(strings.Join(lines, "\n"), env.MaxOutput), nil
+	return env.cut(strings.Join(lines, "\n")), nil
 }
 
 // declLines lists the declarations of a source file as "line  text".
@@ -409,7 +409,7 @@ func (jsonQuery) Run(ctx context.Context, env *Env, raw json.RawMessage) (string
 		return "keys: " + strings.Join(keys, ", "), nil
 	}
 	out, _ := json.MarshalIndent(v, "", "  ")
-	return truncate(string(out), env.MaxOutput), nil
+	return env.cut(string(out)), nil
 }
 
 // ---------- multi_edit ----------
@@ -960,7 +960,7 @@ func (p projectCmd) Run(ctx context.Context, env *Env, raw json.RawMessage) (str
 		}
 		return fmt.Sprintf("PASS: %s (%.1fs)\n%s", cmd, res.Duration.Seconds(), strings.Join(lines, "\n")), nil
 	}
-	return truncate(fmt.Sprintf("FAIL: %s (exit code %d, %.1fs)\n%s", cmd, res.ExitCode, res.Duration.Seconds(), out), env.MaxOutput), exitErr(res.ExitCode)
+	return env.cut(fmt.Sprintf("FAIL: %s (exit code %d, %.1fs)\n%s", cmd, res.ExitCode, res.Duration.Seconds(), out)), exitErr(res.ExitCode)
 }
 
 // ---------- http_request ----------
@@ -1067,9 +1067,9 @@ func (httpRequest) Run(ctx context.Context, env *Env, raw json.RawMessage) (stri
 	}
 	out := fmt.Sprintf("HTTP %d %s\ncontent-type: %s\n\n%s", resp.StatusCode, http.StatusText(resp.StatusCode), resp.Header.Get("Content-Type"), strings.TrimSpace(text))
 	if resp.StatusCode >= 400 {
-		return truncate(out, env.MaxOutput), fmt.Errorf("the server answered %d", resp.StatusCode)
+		return env.cut(out), fmt.Errorf("the server answered %d", resp.StatusCode)
 	}
-	return truncate(out, env.MaxOutput), nil
+	return env.cut(out), nil
 }
 
 // ---------- ask_user ----------

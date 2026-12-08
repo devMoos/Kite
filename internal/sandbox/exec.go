@@ -30,6 +30,17 @@ type Executor struct {
 	// ExtraEnv is added to the environment of the next commands (KEY=value).
 	// The agent uses it to hand a vault secret to one command.
 	ExtraEnv []string
+	// Redactor hides secret values in captured output. It runs here, on the
+	// whole capture, because output is cut to MaxOutput in this package and
+	// a secret cut in half can no longer be recognised afterwards.
+	Redactor OutputRedactor
+}
+
+// OutputRedactor hides secrets in command output.
+type OutputRedactor interface {
+	Redact(s string) string
+	// TrimPartial removes the remains of a secret on either side of a cut.
+	TrimPartial(head, tail string) (string, string)
 }
 
 // Result of a command.
@@ -124,7 +135,7 @@ func (e *Executor) Run(ctx context.Context, command string, timeout time.Duratio
 			return nil, ctx.Err()
 		}
 	}
-	res := &Result{Output: buf.String(), Duration: time.Since(start), TimedOut: timedOut, Shell: filepath.Base(shell)}
+	res := &Result{Output: buf.output(e.Redactor), Duration: time.Since(start), TimedOut: timedOut, Shell: filepath.Base(shell)}
 	if waitErr != nil {
 		var ee *exec.ExitError
 		if errors.As(waitErr, &ee) {
@@ -247,11 +258,23 @@ func (b *capBuffer) Write(p []byte) (int, error) {
 	return n, nil
 }
 
-func (b *capBuffer) String() string {
+func (b *capBuffer) String() string { return b.output(nil) }
+
+// output is the capture with secrets hidden. When the middle was dropped, the
+// two kept parts are cleaned of half a secret at the cut first.
+func (b *capBuffer) output(r OutputRedactor) string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	head, tail := b.head.String(), string(b.tail)
 	if b.dropped == 0 {
-		return b.head.String() + string(b.tail)
+		if r != nil {
+			return r.Redact(head + tail)
+		}
+		return head + tail
 	}
-	return b.head.String() + fmt.Sprintf("\n[kite] … %d bytes of output omitted …\n", b.dropped) + string(b.tail)
+	if r != nil {
+		head, tail = r.TrimPartial(head, tail)
+		head, tail = r.Redact(head), r.Redact(tail)
+	}
+	return head + fmt.Sprintf("\n[kite] … %d bytes of output omitted …\n", b.dropped) + tail
 }

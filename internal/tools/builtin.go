@@ -118,7 +118,7 @@ func (readFile) Run(ctx context.Context, env *Env, raw json.RawMessage) (string,
 	if a.Offset+shown-1 < line {
 		fmt.Fprintf(&sb, "… file has %d lines; showing %d-%d. Use offset to read more.\n", line, a.Offset, a.Offset+shown-1)
 	}
-	return truncate(sb.String(), env.MaxOutput), nil
+	return env.cut(sb.String()), nil
 }
 
 // ---------- list_files ----------
@@ -212,7 +212,7 @@ func (listFiles) Run(ctx context.Context, env *Env, raw json.RawMessage) (string
 	if len(lines) >= maxEntries {
 		out += "\n… listing truncated; narrow the path or pattern"
 	}
-	return truncate(out, env.MaxOutput), nil
+	return env.cut(out), nil
 }
 
 // ---------- search ----------
@@ -338,7 +338,7 @@ func (search) Run(ctx context.Context, env *Env, raw json.RawMessage) (string, e
 	if len(hits) >= a.MaxResults {
 		out += "\n… more matches omitted"
 	}
-	return truncate(out, env.MaxOutput), nil
+	return env.cut(out), nil
 }
 
 // ---------- write_file ----------
@@ -525,7 +525,7 @@ func (runShell) Run(ctx context.Context, env *Env, raw json.RawMessage) (string,
 	if out == "" {
 		out = "(no output)"
 	}
-	return truncate(fmt.Sprintf("exit code %d (%.1fs)\n%s", res.ExitCode, res.Duration.Seconds(), out), env.MaxOutput), exitErr(res.ExitCode)
+	return env.cut(fmt.Sprintf("exit code %d (%.1fs)\n%s", res.ExitCode, res.Duration.Seconds(), out)), exitErr(res.ExitCode)
 }
 
 // ExitError marks a command that ran but failed; its output is still useful.
@@ -601,7 +601,7 @@ func (g gitTool) Run(ctx context.Context, env *Env, raw json.RawMessage) (string
 	if s == "" {
 		s = "(no changes)"
 	}
-	return truncate(s, env.MaxOutput), nil
+	return env.cut(s), nil
 }
 
 // ---------- fetch ----------
@@ -660,7 +660,7 @@ func (fetchTool) Run(ctx context.Context, env *Env, raw json.RawMessage) (string
 	if strings.Contains(resp.Header.Get("Content-Type"), "html") {
 		text = htmlText(text)
 	}
-	return truncate(fmt.Sprintf("HTTP %d\n%s", resp.StatusCode, strings.TrimSpace(text)), env.MaxOutput), nil
+	return env.cut(fmt.Sprintf("HTTP %d\n%s", resp.StatusCode, strings.TrimSpace(text))), nil
 }
 
 // ---------- update_plan ----------
@@ -822,7 +822,7 @@ func (spawnSubagents) Run(ctx context.Context, env *Env, raw json.RawMessage) (s
 	for i, r := range reports {
 		fmt.Fprintf(&sb, "## Subtask %d: %s\n%s\n\n", i+1, a.Tasks[i], r)
 	}
-	return truncate(sb.String(), env.MaxOutput), nil
+	return env.cut(sb.String()), nil
 }
 
 // ---------- verify ----------

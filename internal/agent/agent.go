@@ -298,7 +298,7 @@ func build(ctx context.Context, deps Deps, sess *store.Session, ws *sandbox.Work
 		WS: ws,
 		Exec: &sandbox.Executor{Workspace: ws, Timeout: time.Duration(cfg.Policy.CommandTimeoutSec) * time.Second,
 			MaxOutput: cfg.Policy.MaxOutputBytes, Isolation: cfg.Sandbox.Isolation, Writable: cfg.Sandbox.Writable,
-			AllowNetwork: engine.NetworkEnabled()},
+			AllowNetwork: engine.NetworkEnabled(), Redactor: a.redact},
 		Changes:   tools.NewChangeTracker(ws),
 		Plan:      &tools.Plan{},
 		Memory:    a.mem,
@@ -307,6 +307,7 @@ func build(ctx context.Context, deps Deps, sess *store.Session, ws *sandbox.Work
 	}
 	a.env.Spawn = a.spawn
 	a.env.Protected = engine.IsProtected
+	a.env.Redact = a.redact.Redact
 	a.env.Procs = tools.NewProcs()
 	a.env.Search = a.searchConfig()
 	a.env.Ask = a.askUser
