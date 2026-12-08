@@ -921,3 +921,29 @@ kbd { font-family: var(--mono); font-size: 11px; min-width: 18px; height: 18px; 
 .ap-foot { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
 .ap-always { background: transparent; box-shadow: none; color: var(--muted); padding: 0 6px; }
 .ap-always:hover { color: var(--text); background: transparent; }
+
+/* ---------- simpler prompter + trajectory and stats panels ---------- */
+.opts-chip.danger { box-shadow: 0 0 0 1px color-mix(in srgb, var(--red) 55%, transparent); color: var(--red); }
+.dock-sec { margin-top: 14px; }
+.spec-box summary { cursor: pointer; font-size: 12px; color: var(--muted); }
+.tr-head { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.tr-inv { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.tr-rule { padding: 2px 8px; border-radius: 6px; background: var(--surface-2); }
+.tr-bad { display: flex; gap: 8px; align-items: center; width: 100%; color: var(--red); font-size: 12px; }
+.tr-bad svg { width: 14px; height: 14px; flex: none; }
+.tr-list { margin-top: 12px; max-height: 260px; overflow: auto; display: grid; gap: 2px; }
+.tr-state { font-family: var(--mono); font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--faint); margin: 8px 0 2px; }
+.tr-state:first-child { margin-top: 0; }
+.tr-row { display: flex; align-items: center; gap: 8px; min-height: 26px; font-size: 12px; color: var(--muted); }
+.tr-row > svg { width: 13px; height: 13px; flex: none; opacity: .7; }
+.tr-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--line-strong); flex: none; }
+.tr-row.ok .tr-dot { background: var(--green); }
+.tr-row.warn .tr-dot { background: var(--amber); }
+.tr-row.bad .tr-dot { background: var(--red); }
+.tr-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: transparent; padding: 0; color: var(--text); }
+.dock-chip.bad .dock-n { color: var(--red); }
+.stat-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px 12px; margin-bottom: 12px; }
+.stat-grid + div:empty { display: none; }
+@media (max-width: 640px) { .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.tr-verdict { display: inline-flex; align-items: center; gap: 8px; }
+.tr-inv[hidden] { display: none; }

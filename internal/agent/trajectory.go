@@ -173,6 +173,14 @@ func (t *Trajectory) Observe(typ string, data map[string]any) {
 	switch typ {
 	case "session":
 		db.Add("mode", str(d["permission"]))
+		// guardrails given with the run, so the stored log alone reproduces them
+		var invs []string
+		for _, v := range list(d["invariants"]) {
+			invs = append(invs, str(v))
+		}
+		if len(invs) > 0 {
+			t.addInvariantsLocked(invs)
+		}
 	case "spec":
 		if sp, ok := d["spec"].(map[string]any); ok {
 			var invs []string

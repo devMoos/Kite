@@ -280,10 +280,8 @@ function guardList(o) {
 const INTENTS = [
   { id: "ask", icon: "search", label: "Ask", tip: "Answers questions about the project. Read-only, no checks to run", ph: "Ask anything about this project", set: { permission: "read-only", verify: false, mode: "fast", offPeak: false } },
   { id: "build", icon: "box", label: "Build", tip: "Plans, edits, runs the checks and verifies the result", ph: "Describe what to build", set: { permission: "workspace-write", verify: true, mode: "auto", offPeak: false } },
-  { id: "fix", icon: "target", label: "Fix", tip: "Edits with the stronger model when it gets hard, verified", ph: "What is broken?", set: { permission: "workspace-write", verify: true, mode: "smart", offPeak: false } },
   { id: "review", icon: "shieldCheck", label: "Review", tip: "Reads and reports. Never edits a file", ph: "What should be reviewed?", set: { permission: "read-only", verify: false, mode: "smart", offPeak: false } },
   { id: "supervise", icon: "eye", label: "Supervise", tip: "Every edit and command waits for your approval", ph: "Describe a task. You approve each step", set: { permission: "ask", verify: true, mode: "auto", offPeak: false } },
-  { id: "later", icon: "clock", label: "Later", tip: "Waits for the off-peak price window, then runs", ph: "Describe a task for the cheap hours", set: { permission: "workspace-write", verify: true, mode: "auto", offPeak: true } },
 ];
 const saveOpts = (o) => localStorage.setItem("kite_opts", JSON.stringify(o));
 function recentWorkspaces(sessions) {
@@ -318,12 +316,6 @@ const SLASH = [
   { cmd: "budget", icon: "coins", label: "Budget", desc: "Per-task spending cap", kind: "tray" },
   { cmd: "verify", icon: "shieldCheck", label: "Verification on/off", desc: "Run checks before finishing", kind: "verify" },
 ];
-const STARTERS = [
-  ["check", "Fix the failing tests"],
-  ["search", "Explain this project"],
-  ["shieldCheck", "Review recent changes"],
-  ["plus", "Add missing tests"],
-];
 const BUDGETS = [["", "Default"], ["0.10", "$0.10"], ["0.50", "$0.50"], ["1", "$1"], ["5", "$5"]];
 
 // segmented control with a sliding indicator
@@ -346,7 +338,8 @@ function segmented(options, value, onPick) {
     } }, label));
   }
   new ResizeObserver(place).observe(el);
-  return { el, place, set: (v) => { const b = [...el.querySelectorAll("button")].find(x => x.textContent === (options.find(o => o[0] === v) || [])[1]); if (b) b.click(); } };
+  const mark = (v) => { const lab = (options.find(o => o[0] === v) || [])[1]; el.querySelectorAll("button").forEach(b => { const on = b.textContent === lab; b.classList.toggle("on", on); b.setAttribute("aria-checked", String(on)); }); place(); };
+  return { el, place, mark, set: (v) => { const b = [...el.querySelectorAll("button")].find(x => x.textContent === (options.find(o => o[0] === v) || [])[1]); if (b) b.click(); } };
 }
 const nudge = (el) => { el.classList.remove("nudge"); void el.offsetWidth; el.classList.add("nudge"); };
 
@@ -512,30 +505,31 @@ function promptBox({ placeholder, onSubmit, recent = [], compact = false, note, 
   const protect = h("input", { class: "guard-in", type: "text", value: o.protect || "", placeholder: "Protected paths: migrations/**, *.lock", "aria-label": "Protected paths", spellcheck: "false" });
   protect.addEventListener("input", () => { o.protect = protect.value; saveOpts(o); paintOpts(); });
   protect.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); ta.focus(); } });
+  const permSeg = segmented(Object.entries(PERMS).map(([p, d]) => [p, d.label]), o.permission, (p) => setPerm(p, true));
   const tray = h("div", { class: "tray-in" },
-    h("span", { class: "tray-k" }, "Mode"), modeSeg.el, h("span", {}), modeDesc,
+    h("span", { class: "tray-k" }, "Access"), permSeg.el,
+    h("span", { class: "tray-k" }, "Mode"), modeSeg.el,
     h("span", { class: "tray-k" }, "Budget"), budgetSeg.el,
     h("span", { class: "tray-k" }, "Verify"), h("label", { class: "tray-sw" }, sw, h("span", { class: "muted" }, "Run checks and verify the result before finishing")),
     h("span", { class: "tray-k" }, "Timing"), h("label", { class: "tray-sw" }, offSw.el, h("span", { class: "muted" }, "Wait for the off-peak price window, then run")),
     h("span", { class: "tray-k" }, "Guards"), h("div", { class: "guards" },
       guard("noNet", "globe", "No network", "The run may not fetch anything from the network"),
       guard("keepTests", "shield", "Keep tests", "The run may not edit files under tests/"),
-      protect),
-    h("span", {}), h("div", { class: "tray-desc" }, "Guards are checked before every action and proved over the whole run."));
+      protect));
   const trayFold = fold(tray, false);
   trayFold.classList.add("tray");
   const optsLabel = h("span", {});
-  const optsChip = h("button", { type: "button", class: "chip opts-chip", "data-tip": "Mode, budget, checks and guards", "aria-expanded": "false", onclick: () => toggleTray() }, icon("sliders"), optsLabel, h("span", { class: "chev" }, icon("chevron")));
+  const optsChip = h("button", { type: "button", class: "chip opts-chip", "data-tip": "Access, mode, budget, checks and guards", "aria-expanded": "false", onclick: () => toggleTray() }, icon("sliders"), optsLabel, h("span", { class: "chev" }, icon("chevron")));
   const toggleTray = (open) => {
     const isOpen = !trayFold.classList.contains("closed");
     open = open == null ? !isOpen : open;
     setFold(trayFold, open);
     optsChip.classList.toggle("open", open);
     optsChip.setAttribute("aria-expanded", String(open));
-    if (open) requestAnimationFrame(() => { modeSeg.place(); budgetSeg.place(); });
+    if (open) requestAnimationFrame(() => { permSeg.place(); modeSeg.place(); budgetSeg.place(); });
   };
   const paintOpts = () => {
-    const bits = [o.mode];
+    const bits = [PERMS[o.permission]?.label || o.permission, o.mode];
     if (o.budget) bits.push("$" + o.budget);
     if (!o.verify) bits.push("no verify");
     if (o.offPeak) bits.push("off-peak");
@@ -555,8 +549,11 @@ function promptBox({ placeholder, onSubmit, recent = [], compact = false, note, 
   const front = h("button", { type: "button", class: "chip face", onclick: (e) => permMenu(e.currentTarget) }, permIco, permLabel);
   const back = h("button", { type: "button", class: "chip face back", onclick: (e) => permMenu(e.currentTarget) }, icon("alert"), "Full access");
   const flip = h("span", { class: "flip", "data-tip": "What Kite may do without asking" }, h("span", { class: "flip-inner" }, front, back));
-  function setPerm(p) {
+  function setPerm(p, fromSeg) {
     o.permission = p;
+    if (!fromSeg) permSeg.mark(p);
+    paintOpts();
+    optsChip.classList.toggle("danger", p === "full");
     saveOpts(o);
     permLabel.textContent = PERMS[p]?.label || p;
     permIco.replaceChildren(icon(PERM_ICON[p] || "shield"));
@@ -598,7 +595,8 @@ function promptBox({ placeholder, onSubmit, recent = [], compact = false, note, 
 
   const hint = h("span", { class: "hint" }, h("kbd", {}, "/"), "commands", h("kbd", {}, "@"), "files", h("kbd", {}, "↵"), "run");
   const launch = h("span", { class: "launch", hidden: true, role: "status" });
-  const row = h("div", { class: "prompt-row" }, modelChip, flip, optsChip, h("span", { class: "spacer" }), hint, launch, send);
+  const row = h("div", { class: "prompt-row" }, modelChip, optsChip, h("span", { class: "spacer" }), launch, send);
+  optsChip.classList.toggle("danger", o.permission === "full");
   form.append(ctx, pickerFold, palFold, taWrap, trayFold, row);
 
   // ---- intents: what kind of run this is
@@ -629,12 +627,6 @@ function promptBox({ placeholder, onSubmit, recent = [], compact = false, note, 
 
   // ---- starter prompts under the composer
   let startersFold = null;
-  if (starters) {
-    startersFold = fold(h("div", { class: "starters" }, ...STARTERS.map(([ic, text], i) => h("button", { type: "button", class: "starter", style: `--i:${i}`, onclick: () => {
-      ta.value = text; sync(); ta.focus(); ta.setSelectionRange(text.length, text.length);
-    } }, icon(ic), text))), true);
-    startersFold.classList.add("starters-fold");
-  }
 
   // ---- history (↑ / ↓ on the first line) and a saved draft
   let histAt = -1;
@@ -1099,6 +1091,85 @@ async function renderSession(id) {
     sheet.hidden = !openPanel;
     kickRail();
   };
+  // ---- trajectory and statistics, both built from the same event stream
+  const specBox = h("details", { class: "dock-sec spec-box", hidden: true }, h("summary", {}, "Spec: what must hold before and after"), specPre);
+  const stat = { t0: 0, t1: 0, steps: 0, calls: 0, asks: 0, denied: 0, repairs: 0, checks: 0, failed: 0 };
+  const trail = [], toolAt = new Map(), gateAt = new Map();
+  let verdict = null, costData = null;
+  const trailHead = h("div", { class: "tr-head" });
+  const trailInv = h("div", { class: "tr-inv" });
+  const trailList = h("div", { class: "tr-list" });
+  const statGrid = h("div", { class: "stat-grid" });
+  const fmtDur = (ms) => { const x = Math.max(0, Math.round(ms / 1000)); return x < 60 ? x + "s" : x < 3600 ? `${Math.floor(x / 60)}m ${x % 60}s` : `${Math.floor(x / 3600)}h ${Math.floor(x % 3600 / 60)}m`; };
+  const track = (type, d, time) => {
+    const t = time ? Date.parse(time) : Date.now();
+    if (!stat.t0) stat.t0 = t;
+    if (st === "running" || type === "done") stat.t1 = Math.max(stat.t1, t);
+    switch (type) {
+      case "state": trail.push({ k: "state", to: d.to }); if (d.to === "repair") stat.repairs++; break;
+      case "tool_call": {
+        stat.steps++;
+        const e = { k: "tool", kind: d.kind, text: d.summary || d.tool, gate: "", by: "", ok: null };
+        if (d.id) { toolAt.set(d.id, e); const g = gateAt.get(d.id); if (g) { e.gate = g.decision; e.by = g.by; } }
+        trail.push(e);
+        break;
+      }
+      case "policy": {
+        if (d.decision === "deny") stat.denied++;
+        gateAt.set(d.id, d);
+        const e = toolAt.get(d.id);
+        if (e) { e.gate = d.decision; e.by = d.by; }
+        break;
+      }
+      case "tool_result": { const e = toolAt.get(d.id); if (e) { e.ok = !!d.ok; if (!d.ok && !d.denied) stat.failed++; } break; }
+      case "approval_request": stat.asks++; break;
+      case "usage": if (!d.merged) stat.calls++; break;
+      case "verify": stat.checks++; trail.push({ k: "verify", ok: !!d.ok, text: d.summary || (d.ok ? "passed" : "failed") }); break;
+      case "trajectory": if (d.phase === "final" || !d.ok) verdict = d; break;
+      default: return;
+    }
+    paintTrail();
+    paintStats();
+  };
+  const paintTrail = debounce(() => {
+    const v = verdict, bad = v ? (v.violations || []) : [];
+    trailHead.replaceChildren(
+      !v ? h("span", { class: "muted" }, st === "running" ? "Checked before every action. The proof over the whole run comes at the end." : "Open to prove the run from its event log.")
+        : h("span", { class: "tr-verdict" }, tag(v.ok ? "invariants hold" : `${bad.length} violation${bad.length === 1 ? "" : "s"}`, v.ok ? "ok" : "bad"), h("span", { class: "muted" }, `${v.rules} rules over ${v.facts} facts`)));
+    const inv = v ? (v.invariants || []) : [];
+    trailInv.hidden = !inv.length && !bad.length;
+    trailInv.replaceChildren(
+      ...bad.map(x => h("div", { class: "tr-bad" }, icon("alert"), h("span", {}, x.rule, " ", h("code", {}, x.subject)))),
+      ...inv.map(x => h("code", { class: "tr-rule" }, x)));
+    const shown = trail.slice(-150);
+    trailList.replaceChildren(...(shown.length ? shown.map(e =>
+      e.k === "state" ? h("div", { class: "tr-state" }, e.to)
+        : e.k === "verify" ? h("div", { class: "tr-row " + (e.ok ? "ok" : "bad") }, h("span", { class: "tr-dot" }), icon(e.ok ? "shieldCheck" : "alert"), h("span", { class: "tr-text" }, "verify: " + e.text))
+          : h("div", { class: "tr-row " + (e.gate === "deny" ? "bad" : e.ok === false ? "warn" : e.ok ? "ok" : "") }, h("span", { class: "tr-dot" }), icon(KIND_ICON[e.kind] || "spark"), h("code", { class: "tr-text" }, e.text),
+            e.gate === "deny" ? tag(e.by === "invariant" ? "blocked by invariant" : "denied", "bad") : e.gate === "ask" ? tag("asked", "warn") : e.ok === false ? tag("failed", "warn") : null))
+      : [h("div", { class: "muted" }, "No steps yet.")]));
+    panels.trajectory.badge.textContent = v ? (v.ok ? "holds" : `${bad.length} broken`) : "";
+    panels.trajectory.btn.classList.toggle("bad", !!v && !v.ok);
+  }, 60);
+  const paintStats = debounce(() => {
+    const c = costData && costData.total;
+    const calls = costData && costData.by_model ? costData.by_model.reduce((n, r) => n + (r.calls || 0), 0) : stat.calls;
+    const nFiles = files.querySelectorAll(".file").length;
+    const cell = (v, k) => h("div", { class: "mini-stat" }, h("div", { class: "v" }, v), h("div", { class: "k" }, k));
+    statGrid.replaceChildren(
+      cell(c ? usd(c.cost_usd) : "$0.00", "cost"),
+      cell(fmtDur((st === "running" ? Date.now() : stat.t1 || stat.t0) - stat.t0), "time"),
+      cell(String(stat.steps), "actions"),
+      cell(String(calls), "model calls"),
+      cell(c ? num(c.prompt_tokens + c.completion_tokens) : "0", "tokens"),
+      cell(pct(costData ? costData.cache_hit_rate : 0), "cache hits"),
+      cell(String(nFiles), "files changed"),
+      cell(String(stat.asks), "approvals"),
+      cell(String(stat.denied), "blocked"),
+      cell(String(stat.repairs), "repairs"));
+    panels.stats.badge.textContent = c ? usd(c.cost_usd) : "";
+  }, 80);
+
   const dockChip = (key, ico, label, ...body) => {
     const badge = h("span", { class: "dock-n" });
     const btn = h("button", { type: "button", class: "dock-chip", "aria-expanded": "false", onclick: () => togglePanel(key) }, icon(ico), h("span", {}, label), badge);
@@ -1110,14 +1181,11 @@ async function renderSession(id) {
   const detailsBtn = h("button", { type: "button", class: "dock-chip", title: "Show routing, state changes and timestamps in the conversation", onclick: () => setVerbose(!feed.classList.contains("verbose")) }, icon("list"), h("span", {}, "Details"));
   const setVerbose = (v) => { feed.classList.toggle("verbose", v); detailsBtn.classList.toggle("on", v); localStorage.setItem("kite_verbose", v ? "1" : ""); };
   const dock = h("div", { class: "dock" },
-    dockChip("progress", "route", "Progress", pipe),
-    dockChip("plan", "target", "Plan", planEmpty, plan, h("div", { class: "progress", style: "margin-top:10px" }, planBar)),
-    dockChip("agents", "users", "Agents", agentsCard),
+    dockChip("plan", "target", "Plan", pipe, h("div", { class: "dock-sec" }, planEmpty, plan, h("div", { class: "progress", style: "margin-top:10px" }, planBar)), specBox),
     dockChip("changes", "pencil", "Changes", files),
-    dockChip("cost", "coins", "Cost",
-      h("div", { style: "display:flex;gap:24px" }, h("div", { class: "mini-stat" }, costV, costK), h("div", { class: "mini-stat" }, cacheV, h("div", { class: "k" }, "cache hits"))), costModels),
-    dockChip("spec", "shieldCheck", "Spec", specPre),
-    dockChip("session", "sliders", "Session",
+    dockChip("agents", "users", "Agents", agentsCard),
+    dockChip("trajectory", "route", "Trajectory", trailHead, trailInv, trailList),
+    dockChip("stats", "activity", "Stats", statGrid, costModels,
       h("div", { class: "s-meta" },
         h("span", { class: "chip", title: s.workspace }, icon("folder"), h("span", { class: "ell" }, base(s.workspace))),
         h("span", { class: "chip" }, icon("sliders"), s.mode),
@@ -1126,17 +1194,17 @@ async function renderSession(id) {
         h("button", { class: "chip", title: "Copy session ID", onclick: () => navigator.clipboard.writeText(s.id).then(() => toast("Copied")) }, icon("copy"), s.id.slice(0, 12)))),
     h("span", { class: "spacer" }), detailsBtn);
   panels.agents.btn.hidden = true;
-  panels.spec.btn.hidden = true;
+  // the checker can always be asked again: it re-proves the run from the stored event log
+  panels.trajectory.btn.addEventListener("click", () => { if (openPanel === "trajectory") api(`/sessions/${s.id}/trajectory`).then(r => { verdict = r; paintTrail(); }).catch(() => {}); });
   setVerbose(!!localStorage.getItem("kite_verbose"));
   const syncDock = () => {
-    panels.progress.badge.textContent = stageAt >= 0 ? STAGES[stageAt][1] : "";
-    panels.plan.btn.firstChild.nextSibling.textContent = planLabel.textContent === "Plan" ? "Plan" : "Checks";
-    panels.plan.badge.textContent = planCount.textContent;
+    panels.plan.badge.textContent = planCount.textContent || (stageAt >= 0 ? STAGES[stageAt][1] : "");
     panels.agents.btn.hidden = agents.size === 0;
     const busy = [...agents.values()].filter(a => !a.done).length;
     panels.agents.badge.textContent = agents.size ? (busy ? `${busy} working` : String(agents.size)) : "";
     panels.agents.btn.classList.toggle("busy", busy > 0);
-    panels.spec.btn.hidden = specCard.hidden;
+    specBox.hidden = specCard.hidden;
+    paintStats();
     const n = files.querySelectorAll(".file").length;
     panels.changes.badge.textContent = n ? String(n) : "";
   };
@@ -1156,7 +1224,8 @@ async function renderSession(id) {
     ticker(costV, c.total.cost_usd, usd);
     ticker(cacheV, c.cache_hit_rate || 0, pct);
     costK.textContent = `${num(c.total.prompt_tokens)} in · ${num(c.total.completion_tokens)} out`;
-    panels.cost.badge.textContent = usd(c.total.cost_usd);
+    costData = c;
+    paintStats();
     costModels.replaceChildren(h("table", {}, ...(c.by_model || []).map(r => h("tr", {}, h("td", {}, h("span", { class: "with-logo" }, modelLogo(r.key, 15), r.key)), h("td", { class: "num muted" }, r.calls + "×"), h("td", { class: "num" }, usd(r.cost_usd))))));
   }, 250);
   const refreshChanges = debounce(async () => {
@@ -1256,6 +1325,7 @@ async function renderSession(id) {
 
   const add = (type, data, time) => {
     data = data || {};
+    track(type, data, time);
     switch (type) {
       case "session": userBubble(data.task || ""); startTurn(time); ensureGroup(); setStatus("running"); break;
       case "delta":

@@ -199,3 +199,43 @@ func TestFailedVerificationIsNeverWavedThrough(t *testing.T) {
 		t.Fatalf("trajectory: %+v", res.Trajectory)
 	}
 }
+
+// Guardrails passed with the run (not stated in the task) are enforced live
+// and reproduced by the offline check from the stored log alone.
+func TestRunInvariantsSurviveInEventLog(t *testing.T) {
+	fake := &fakeProvider{aux: func(string, llm.Request) string { return "{}" }}
+	fake.script = func(n int, req llm.Request) (string, []llm.ToolCall) {
+		if n == 1 {
+			return "", []llm.ToolCall{call("c1", "write_file", map[string]any{"path": "secrets/key.txt", "content": "x\n"})}
+		}
+		return "Left the secrets alone.", nil
+	}
+	srv := httptest.NewServer(fake)
+	defer srv.Close()
+	st, err := store.Open(filepath.Join(t.TempDir(), "kite.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ctx := context.Background()
+	ws := t.TempDir()
+	a, err := New(ctx, Deps{Config: testConfig(srv.URL), Store: st}, ws, "workspace-write",
+		Options{Mode: "auto", NoCompile: true, Invariants: []string{"no_write:secrets/**"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := a.Run(ctx, "tidy up the project")
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(ws, "secrets", "key.txt")); !os.IsNotExist(err) {
+		t.Fatal("the guardrail did not stop the write")
+	}
+	off, err := CheckSession(ctx, st, res.SessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !off.OK || !strings.Contains(strings.Join(off.Invariants, ","), "no_write:secrets/**") {
+		t.Fatalf("offline check lost the run's guardrails: %+v", off.Invariants)
+	}
+}

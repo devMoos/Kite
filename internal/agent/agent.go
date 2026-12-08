@@ -405,7 +405,7 @@ func (a *Agent) Run(ctx context.Context, input string) (*Result, error) {
 	}
 	a.sess.Status = store.StatusRunning
 	_ = a.deps.Store.UpdateSession(ctx, a.sess)
-	a.emit("session", map[string]any{"id": a.sess.ID, "workspace": a.ws.Root, "mode": a.opts.Mode, "permission": a.engine.Mode(), "task": input})
+	a.emit("session", map[string]any{"id": a.sess.ID, "workspace": a.ws.Root, "mode": a.opts.Mode, "permission": a.engine.Mode(), "task": input, "invariants": a.opts.Invariants})
 	// the compile state is the machine's initial state; record it as a transition too
 	a.emit("state", map[string]any{"from": "", "to": StateCompile, "reason": "task received", "step": 0})
 
