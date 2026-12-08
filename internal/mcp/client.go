@@ -103,6 +103,7 @@ func Start(ctx context.Context, name, command string, args []string, env []strin
 		"clientInfo":      map[string]any{"name": "kite", "version": "0.1.0"},
 	}, &initRes)
 	if err != nil {
+		_ = c.cmd.Process.Kill() // no grace for a server that never completed the handshake
 		c.Close()
 		return nil, fmt.Errorf("initialize plugin %s: %w%s", name, err, c.stderrHint())
 	}

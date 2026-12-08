@@ -6,7 +6,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"strconv"
+	"sync"
 	"testing"
+	"time"
+
+	"github.com/devmoos/kite/internal/tools"
 
 	"github.com/devmoos/kite/internal/policy"
 	"github.com/devmoos/kite/internal/sandbox"
@@ -37,6 +42,12 @@ func fakeServer() {
 		var result any
 		switch msg.Method {
 		case "initialize":
+			if ms, _ := strconv.Atoi(os.Getenv("KITE_FAKE_DELAY_MS")); ms > 0 {
+				time.Sleep(time.Duration(ms) * time.Millisecond)
+			}
+			if os.Getenv("KITE_FAKE_HANG") == "1" {
+				select {}
+			}
 			result = map[string]any{"protocolVersion": ProtocolVersion, "serverInfo": map[string]any{"name": "fake", "version": "1"}, "capabilities": map[string]any{"tools": map[string]any{}}}
 		case "tools/list":
 			result = map[string]any{"tools": []any{
@@ -113,6 +124,76 @@ func TestManifestValidation(t *testing.T) {
 		c := cat
 		if err := c.Validate(); err != nil {
 			t.Errorf("catalog %s: %v", name, err)
+		}
+	}
+}
+
+func TestPluginsStartInBackground(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws, _ := sandbox.NewWorkspace(t.TempDir())
+	mk := func(name string, env map[string]string) *Manifest {
+		env["KITE_FAKE_MCP"] = "1"
+		return &Manifest{Name: name, Version: "1", Command: exe, Args: []string{"-test.run=^$"}, Enabled: true, Env: env}
+	}
+	mans := []*Manifest{
+		mk("quick", map[string]string{}),
+		mk("slow", map[string]string{"KITE_FAKE_DELAY_MS": "900"}),
+		mk("stuck", map[string]string{"KITE_FAKE_HANG": "1"}),
+		{Name: "missing", Version: "1", Command: "/no/such/binary", Enabled: true},
+		{Name: "off", Version: "1", Command: exe, Enabled: false},
+	}
+	var mu sync.Mutex
+	seen := map[string][]string{}
+	got := 0
+	began := time.Now()
+	mgr := StartBackground(mans, ws, func(string) (string, bool) { return "", false }, 2*time.Second, func(st Status, ts []tools.Tool) {
+		mu.Lock()
+		seen[st.Name] = append(seen[st.Name], st.State)
+		got += len(ts)
+		mu.Unlock()
+	})
+	defer mgr.Close()
+	if d := time.Since(began); d > 200*time.Millisecond {
+		t.Fatalf("StartBackground blocked for %s", d)
+	}
+	if mgr.WaitReady(400 * time.Millisecond) {
+		t.Fatal("settled while slow and stuck plugins were still starting")
+	}
+	state := func() map[string]Status {
+		out := map[string]Status{}
+		for _, s := range mgr.Statuses() {
+			out[s.Name] = s
+		}
+		return out
+	}
+	if st := state(); st["quick"].State != "ready" || st["quick"].Tools != 2 || st["slow"].State != "starting" || st["missing"].State != "failed" || len(st) != 4 {
+		t.Fatalf("early states: %+v", st)
+	}
+	if n := len(mgr.Tools()); n != 2 {
+		t.Fatalf("tools while starting: %d", n)
+	}
+	if !mgr.WaitReady(5 * time.Second) {
+		t.Fatal("never settled")
+	}
+	if d := time.Since(began); d > 4*time.Second {
+		t.Fatalf("a stuck plugin held things up for %s", d)
+	}
+	st := state()
+	if st["slow"].State != "ready" || st["stuck"].State != "failed" || st["stuck"].Error != "plugin stuck did not start within 2s" {
+		t.Fatalf("final states: %+v", st)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if got != 4 || len(mgr.Tools()) != 4 {
+		t.Fatalf("tools delivered: %d, held: %d", got, len(mgr.Tools()))
+	}
+	for name, want := range map[string]string{"quick": "ready", "slow": "ready", "stuck": "failed", "missing": "failed"} {
+		s := seen[name]
+		if len(s) != 2 || s[0] != "starting" || s[1] != want {
+			t.Errorf("%s notifications: %v", name, s)
 		}
 	}
 }

@@ -305,24 +305,6 @@ func build(ctx context.Context, deps Deps, sess *store.Session, ws *sandbox.Work
 	}
 
 	all := tools.Builtins()
-	if !opts.NoPlugins && parent == nil && deps.KiteDir != "" {
-		manifests, err := mcp.LoadManifests(deps.KiteDir)
-		if err != nil {
-			a.emit("warning", map[string]any{"message": "plugins: " + err.Error()})
-		} else if len(manifests) > 0 {
-			a.plugins = mcp.StartAll(ctx, manifests, ws, func(name string) (string, bool) {
-				if deps.Vault == nil {
-					return "", false
-				}
-				v, ok, err := deps.Vault.Get(name)
-				return v, ok && err == nil
-			})
-			for _, e := range a.plugins.Errors {
-				a.emit("warning", map[string]any{"message": e})
-			}
-			all = append(all, a.plugins.Tools()...)
-		}
-	}
 	a.reg = tools.NewRegistry(all...)
 	if opts.Subagent && opts.Writer {
 		a.reg = a.reg.Filter(func(t tools.Tool) bool {
@@ -342,8 +324,33 @@ func build(ctx context.Context, deps Deps, sess *store.Session, ws *sandbox.Work
 			return false
 		})
 	}
+	// Apps start in the background: a slow or broken one must not hold up the
+	// session. Their tools join the registry when they are ready.
+	if !opts.NoPlugins && parent == nil && deps.KiteDir != "" {
+		manifests, err := mcp.LoadManifests(deps.KiteDir)
+		if err != nil {
+			a.emit("warning", map[string]any{"message": "plugins: " + err.Error()})
+		} else if len(manifests) > 0 {
+			timeout := time.Duration(cfg.Plugins.StartTimeoutSec) * time.Second
+			a.plugins = mcp.StartBackground(manifests, ws, func(name string) (string, bool) {
+				if deps.Vault == nil {
+					return "", false
+				}
+				v, ok, err := deps.Vault.Get(name)
+				return v, ok && err == nil
+			}, timeout, func(st mcp.Status, ts []tools.Tool) {
+				for _, t := range ts {
+					a.reg.Add(t)
+				}
+				a.emit("plugin", map[string]any{"name": st.Name, "status": st.State, "tools": st.Tools, "error": st.Error, "ms": st.Ms})
+			})
+		}
+	}
 	return a, nil
 }
+
+// Plugins reports the state of the session's apps.
+func (a *Agent) Plugins() []mcp.Status { return a.plugins.Statuses() }
 
 // Close releases plugin processes.
 func (a *Agent) Close() { a.plugins.Close() }
@@ -411,6 +418,8 @@ func (a *Agent) Run(ctx context.Context, input string) (*Result, error) {
 		return nil, errors.New("empty task")
 	}
 	a.resetRunState(ctx)
+	// give quick apps a moment so their tools are there for the first step
+	a.plugins.WaitReady(2 * time.Second)
 	if a.sess.Title == "" {
 		a.sess.Title = titleFrom(input)
 	}

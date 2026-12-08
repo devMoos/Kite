@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"gopkg.in/yaml.v3"
 
@@ -158,37 +159,127 @@ func RemoveManifest(kiteDir, name string) error {
 // SecretLookup resolves secret names from the vault.
 type SecretLookup func(name string) (string, bool)
 
+// Status is the state of one plugin in a session.
+type Status struct {
+	Name  string `json:"name"`
+	State string `json:"status"` // starting, ready, failed
+	Tools int    `json:"tools"`
+	Error string `json:"error,omitempty"`
+	Ms    int64  `json:"ms"`
+}
+
 // Manager runs the enabled plugins for one session.
 type Manager struct {
 	mu      sync.Mutex
 	clients map[string]*Client
 	tools   []tools.Tool
 	Errors  []string
+	status  map[string]*Status
+	order   []string
+	settled chan struct{} // closed when every plugin is ready or failed
+	cancel  context.CancelFunc
 }
 
-// StartAll launches enabled plugins and returns their tools. Failures are collected, not fatal.
-func StartAll(ctx context.Context, manifests []*Manifest, ws *sandbox.Workspace, secrets SecretLookup) *Manager {
-	m := &Manager{clients: map[string]*Client{}}
-	var wg sync.WaitGroup
+// DefaultStartTimeout bounds one plugin's start (process, handshake, tool list).
+const DefaultStartTimeout = 20 * time.Second
+
+// StartBackground launches the enabled plugins without waiting for them.
+// onChange is called (from other goroutines) when a plugin starts, becomes
+// ready (with its tools) or fails. A slow or broken plugin never holds up
+// the session: its tools simply arrive later, or not at all.
+func StartBackground(manifests []*Manifest, ws *sandbox.Workspace, secrets SecretLookup, timeout time.Duration, onChange func(Status, []tools.Tool)) *Manager {
+	if timeout <= 0 {
+		timeout = DefaultStartTimeout
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	m := &Manager{clients: map[string]*Client{}, status: map[string]*Status{}, settled: make(chan struct{}), cancel: cancel}
+	var enabled []*Manifest
 	for _, man := range manifests {
-		if !man.Enabled {
-			continue
+		if man.Enabled {
+			enabled = append(enabled, man)
+			m.status[man.Name] = &Status{Name: man.Name, State: "starting"}
+			m.order = append(m.order, man.Name)
 		}
+	}
+	notify := func(st Status, ts []tools.Tool) {
+		if onChange != nil {
+			onChange(st, ts)
+		}
+	}
+	var wg sync.WaitGroup
+	for _, man := range enabled {
 		wg.Add(1)
 		go func(man *Manifest) {
 			defer wg.Done()
-			ts, err := m.start(ctx, man, ws, secrets)
+			notify(Status{Name: man.Name, State: "starting"}, nil)
+			began := time.Now()
+			sctx, done := context.WithTimeout(ctx, timeout)
+			ts, err := m.start(sctx, man, ws, secrets)
+			timedOut := sctx.Err() == context.DeadlineExceeded
+			done()
 			m.mu.Lock()
-			defer m.mu.Unlock()
+			st := m.status[man.Name]
+			st.Ms = time.Since(began).Milliseconds()
 			if err != nil {
-				m.Errors = append(m.Errors, err.Error())
-				return
+				msg := err.Error()
+				if timedOut {
+					msg = fmt.Sprintf("plugin %s did not start within %s", man.Name, timeout)
+				}
+				st.State, st.Error = "failed", msg
+				m.Errors = append(m.Errors, msg)
+				if c := m.clients[man.Name]; c != nil {
+					delete(m.clients, man.Name)
+					go c.Close()
+				}
+			} else {
+				st.State, st.Tools = "ready", len(ts)
+				m.tools = append(m.tools, ts...)
 			}
-			m.tools = append(m.tools, ts...)
+			snap := *st
+			m.mu.Unlock()
+			notify(snap, ts)
 		}(man)
 	}
-	wg.Wait()
+	go func() { wg.Wait(); close(m.settled) }()
 	return m
+}
+
+// StartAll launches enabled plugins and waits until each is ready or failed.
+func StartAll(ctx context.Context, manifests []*Manifest, ws *sandbox.Workspace, secrets SecretLookup) *Manager {
+	m := StartBackground(manifests, ws, secrets, 60*time.Second, nil)
+	select {
+	case <-m.settled:
+	case <-ctx.Done():
+	}
+	return m
+}
+
+// WaitReady waits until every plugin is ready or failed, at most d. It
+// reports whether all have settled.
+func (m *Manager) WaitReady(d time.Duration) bool {
+	if m == nil {
+		return true
+	}
+	select {
+	case <-m.settled:
+		return true
+	case <-time.After(d):
+		return false
+	}
+}
+
+// Statuses returns the plugins' states in manifest order.
+func (m *Manager) Statuses() []Status {
+	if m == nil {
+		return nil
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]Status, 0, len(m.order))
+	for _, n := range m.order {
+		out = append(out, *m.status[n])
+	}
+	return out
 }
 
 func (m *Manager) start(ctx context.Context, man *Manifest, ws *sandbox.Workspace, secrets SecretLookup) ([]tools.Tool, error) {
@@ -258,6 +349,9 @@ func (m *Manager) Tools() []tools.Tool {
 func (m *Manager) Close() {
 	if m == nil {
 		return
+	}
+	if m.cancel != nil {
+		m.cancel() // stops plugins that are still starting
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()

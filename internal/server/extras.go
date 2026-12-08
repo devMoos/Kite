@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/devmoos/kite/internal/agent"
 	"github.com/devmoos/kite/internal/mcp"
+	"github.com/devmoos/kite/internal/sandbox"
 	"github.com/devmoos/kite/internal/store"
 	"github.com/devmoos/kite/internal/update"
 	"github.com/devmoos/kite/internal/vault"
@@ -36,6 +38,10 @@ func (s *Server) extraRoutes(api func(string, http.HandlerFunc)) {
 	api("POST /sessions/{id}/trajectory", s.whatIf)
 	api("POST /sessions/{id}/revert", s.revert)
 	api("GET /sessions/{id}/receipt", s.receipt)
+	api("POST /plugins", s.installPlugin)
+	api("PATCH /plugins/{name}", s.togglePlugin)
+	api("DELETE /plugins/{name}", s.removePlugin)
+	api("POST /plugins/{name}/test", s.testPlugin)
 	api("GET /secrets", s.listSecrets)
 	api("PUT /secrets/{name}", s.putSecret)
 	api("DELETE /secrets/{name}", s.deleteSecret)
@@ -580,4 +586,131 @@ func (s *Server) vaultErr(w http.ResponseWriter, err error) {
 	default:
 		writeErr(w, 400, err.Error())
 	}
+}
+
+// ---------- apps (plugins) ----------
+//
+// Installing or enabling an app means Kite will run its command, so these
+// routes are accepted only from the machine itself, like the secret routes.
+
+func (s *Server) pluginLocal(w http.ResponseWriter, r *http.Request) bool {
+	if !localRequest(r) {
+		writeErr(w, 403, "apps can only be changed from the machine Kite runs on")
+		return false
+	}
+	return true
+}
+
+func (s *Server) findPlugin(name string) (*mcp.Manifest, error) {
+	ms, err := mcp.LoadManifests(s.deps.KiteDir)
+	if err != nil {
+		return nil, err
+	}
+	for _, m := range ms {
+		if m.Name == name {
+			return m, nil
+		}
+	}
+	return nil, nil
+}
+
+func (s *Server) installPlugin(w http.ResponseWriter, r *http.Request) {
+	if !s.pluginLocal(w, r) {
+		return
+	}
+	var req struct {
+		Name string `json:"name"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
+		writeErr(w, 400, "invalid JSON")
+		return
+	}
+	m, ok := mcp.Catalog[req.Name]
+	if !ok {
+		writeErr(w, 404, "not in the catalog; custom apps are added with `kite plugin add <name> --command ...`")
+		return
+	}
+	m.Enabled = true
+	if err := mcp.SaveManifest(s.deps.KiteDir, &m); err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	writeJSON(w, 201, m)
+}
+
+func (s *Server) togglePlugin(w http.ResponseWriter, r *http.Request) {
+	if !s.pluginLocal(w, r) {
+		return
+	}
+	var req struct {
+		Enabled *bool `json:"enabled"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil || req.Enabled == nil {
+		writeErr(w, 400, `body must be {"enabled": true|false}`)
+		return
+	}
+	m, err := s.findPlugin(r.PathValue("name"))
+	if err != nil || m == nil {
+		writeErr(w, 404, "no app with that name")
+		return
+	}
+	m.Enabled = *req.Enabled
+	if err := mcp.SaveManifest(s.deps.KiteDir, m); err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	writeJSON(w, 200, m)
+}
+
+func (s *Server) removePlugin(w http.ResponseWriter, r *http.Request) {
+	if !s.pluginLocal(w, r) {
+		return
+	}
+	if err := mcp.RemoveManifest(s.deps.KiteDir, r.PathValue("name")); err != nil {
+		writeErr(w, 404, err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]any{"ok": true})
+}
+
+// testPlugin starts one app, lists its tools and stops it again.
+func (s *Server) testPlugin(w http.ResponseWriter, r *http.Request) {
+	if !s.pluginLocal(w, r) {
+		return
+	}
+	m, err := s.findPlugin(r.PathValue("name"))
+	if err != nil || m == nil {
+		writeErr(w, 404, "no app with that name")
+		return
+	}
+	dir, err := os.MkdirTemp("", "kite-app-test-")
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	defer os.RemoveAll(dir)
+	ws, err := sandbox.NewWorkspace(dir)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	one := *m
+	one.Enabled = true
+	timeout := time.Duration(s.deps.Config.Plugins.StartTimeoutSec) * time.Second
+	mgr := mcp.StartBackground([]*mcp.Manifest{&one}, ws, func(name string) (string, bool) {
+		if s.deps.Vault == nil {
+			return "", false
+		}
+		v, ok, err := s.deps.Vault.Get(name)
+		return v, ok && err == nil
+	}, timeout, nil)
+	defer mgr.Close()
+	mgr.WaitReady(mcp.DefaultStartTimeout + timeout + time.Second)
+	st := mgr.Statuses()[0]
+	names := []string{}
+	for _, t := range mgr.Tools() {
+		names = append(names, t.Name())
+	}
+	sort.Strings(names)
+	writeJSON(w, 200, map[string]any{"name": st.Name, "ok": st.State == "ready", "status": st.State, "error": st.Error, "ms": st.Ms, "tools": names})
 }

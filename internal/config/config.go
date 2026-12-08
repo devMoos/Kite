@@ -137,8 +137,16 @@ type Config struct {
 	Agent   Agent               `yaml:"agent"`
 	Server  Server              `yaml:"server"`
 	Updates Updates             `yaml:"updates"`
+	Plugins Plugins             `yaml:"plugins"`
 
 	path string
+}
+
+// Plugins configures MCP apps.
+type Plugins struct {
+	// StartTimeoutSec bounds how long one app may take to start (default 20).
+	// Apps start in the background; this only decides when one is given up on.
+	StartTimeoutSec int `yaml:"start_timeout_sec,omitempty"`
 }
 
 // Updates controls the check for a newer Kite release.

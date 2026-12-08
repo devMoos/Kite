@@ -544,7 +544,19 @@ func (s *Server) plugins(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"installed": nonNil(ms), "catalog": mcp.CatalogNames()})
+	type entry struct {
+		Name        string   `json:"name"`
+		Description string   `json:"description"`
+		Setup       string   `json:"setup,omitempty"`
+		Permissions []string `json:"permissions"`
+		Secrets     []string `json:"secrets"`
+	}
+	info := []entry{}
+	for _, n := range mcp.CatalogNames() {
+		c := mcp.Catalog[n]
+		info = append(info, entry{Name: n, Description: c.Description, Setup: c.Setup, Permissions: nonNil(c.Permissions), Secrets: nonNil(c.Secrets())})
+	}
+	writeJSON(w, 200, map[string]any{"installed": nonNil(ms), "catalog": mcp.CatalogNames(), "catalog_info": info, "local": localRequest(r)})
 }
 
 func (s *Server) keys(w http.ResponseWriter, r *http.Request) {
