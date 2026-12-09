@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"github.com/devmoos/kite/internal/config"
 	"github.com/devmoos/kite/internal/router"
 	"github.com/devmoos/kite/internal/sandbox"
@@ -1023,5 +1024,52 @@ func TestIsolationKeepsGuardedPathsReadOnly(t *testing.T) {
 	}
 	if res.Trajectory == nil || !res.Trajectory.OK {
 		t.Fatalf("trajectory: %+v", res.Trajectory)
+	}
+}
+
+// A model that keeps exploring is told, shortly before the step limit, to
+// deliver what it has: a run that ends at the limit keeps nothing.
+func TestModelIsToldWhenStepsRunOut(t *testing.T) {
+	fake := &fakeProvider{aux: func(string, llm.Request) string { return "{}" }}
+	toldAt := 0
+	fake.script = func(n int, req llm.Request) (string, []llm.ToolCall) {
+		last := req.Messages[len(req.Messages)-1]
+		if last.Role == "user" && strings.Contains(last.Content, "steps are left") {
+			if toldAt != 0 {
+				t.Errorf("told twice (calls %d and %d)", toldAt, n)
+			}
+			toldAt = n
+			if !strings.Contains(last.Content, "5 of 15") {
+				t.Errorf("wrong count: %q", last.Content)
+			}
+			return "", []llm.ToolCall{call(fmt.Sprintf("w%d", n), "write_file", map[string]any{"path": "REPORT.md", "content": "# Partial\n"})}
+		}
+		if toldAt != 0 {
+			return "Wrote what I had.", nil
+		}
+		return "", []llm.ToolCall{call(fmt.Sprintf("c%d", n), "list_dir", map[string]any{"path": "."})}
+	}
+	srv := httptest.NewServer(fake)
+	defer srv.Close()
+	st, err := store.Open(filepath.Join(t.TempDir(), "kite.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ws := t.TempDir()
+	a, err := New(context.Background(), Deps{Config: testConfig(srv.URL), Store: st, Approver: &scriptedApprover{}}, ws, "workspace-write",
+		Options{Mode: "auto", NoCompile: true, NoVerify: true, MaxSteps: 15})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := a.Run(context.Background(), "Look around and write REPORT.md")
+	if err != nil {
+		t.Fatalf("the run ended at the limit: %v", err)
+	}
+	if toldAt != 11 {
+		t.Fatalf("told at call %d, want 11 (five calls before the limit of 15)", toldAt)
+	}
+	if b, _ := os.ReadFile(filepath.Join(ws, "REPORT.md")); string(b) != "# Partial\n" {
+		t.Fatalf("the result was not delivered: %q (state %s)", b, res.State)
 	}
 }

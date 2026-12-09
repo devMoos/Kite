@@ -738,6 +738,7 @@ func (a *Agent) run(ctx context.Context, input string) (*Result, error) {
 			return res, fmt.Errorf("stopped after %d steps (agent.max_steps)", a.fsm.Bounds.MaxSteps)
 		}
 		a.maybeCompact(ctx)
+		a.warnStepsLeft(ctx)
 
 		resp, err := a.callModel(ctx, class)
 		if err != nil {
@@ -958,4 +959,23 @@ func (a *Agent) applyGuards(ctx context.Context) {
 			t.SetInvariants(a.opts.Invariants)
 		}
 	}
+}
+
+// stepsLeftWarning is how many model calls before the limit the model is told
+// to finish.
+const stepsLeftWarning = 5
+
+// warnStepsLeft tells the model once, shortly before the step limit, that
+// what it has not delivered by then is lost. A model that keeps exploring
+// until the limit ends the run with nothing.
+func (a *Agent) warnStepsLeft(ctx context.Context) {
+	max := a.fsm.Bounds.MaxSteps
+	left := max - a.fsm.Steps + 1 // the call about to be made included
+	if max < 3*stepsLeftWarning || left != stepsLeftWarning {
+		return
+	}
+	a.appendMessages(ctx, llm.Message{Role: "user", Content: fmt.Sprintf(
+		"[kite] %d of %d steps are left for this task. Stop exploring. Use them to deliver the result: write the files the task asks for now, with what you have, and say what is unfinished. Nothing is kept from a run that ends at the limit without its result.",
+		left, max)})
+	a.emit("warning", map[string]any{"message": fmt.Sprintf("%d of %d steps left; the model was told to deliver the result now", left, max)})
 }

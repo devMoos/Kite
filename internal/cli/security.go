@@ -35,6 +35,10 @@ type securityRun struct {
 	Options                 agent.Options
 }
 
+// securitySteps is how many model steps a review gets, by mode. Reading a
+// codebase takes more of them than the default task does.
+var securitySteps = map[string]int{"TRIAGE": 60, "DIFF": 60, "THREAT-MODEL": 80, "AUDIT": 120}
+
 // planSecurity turns the command's flags into a run: the prompt as standing
 // instructions, a task naming mode and target, and the one file it may write.
 func planSecurity(workspace, mode, diff, out, focus string) (*securityRun, error) {
@@ -79,9 +83,11 @@ func planSecurity(workspace, mode, diff, out, focus string) (*securityRun, error
 	if focus != "" {
 		fmt.Fprintf(&task, " Focus: %s.", strings.TrimRight(focus, "."))
 	}
-	fmt.Fprintf(&task, "\n\nWrite the full report to %s with write_file. That file is the only one you may create or change: proofs run in temporary directories outside the project tree or print to the terminal, and leave nothing behind in it.", report)
+	steps := securitySteps[label]
+	fmt.Fprintf(&task, "\n\nWrite the full report to %s with write_file. That file is the only one you may create or change: proofs run in the system temp directory or print to the terminal, and leave nothing behind in the project.", report)
+	fmt.Fprintf(&task, "\n\nYou have %d model steps. Create the report with its headings within the first third of them and extend it as findings are confirmed: a review that is cut short must still leave a report that says what was covered and what was not.", steps)
 	return &securityRun{Workspace: abs, Report: report, Task: task.String(),
-		Options: agent.Options{Instructions: prompt, NoVerify: true, NoCompile: true, Invariants: []string{"only_write:" + report}}}, nil
+		Options: agent.Options{Instructions: prompt, NoVerify: true, NoCompile: true, MaxSteps: steps, Invariants: []string{"only_write:" + report}}}, nil
 }
 
 func cmdSecurity(ctx context.Context, app *App, args []string) error {
