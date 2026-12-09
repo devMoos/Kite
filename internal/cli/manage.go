@@ -1080,7 +1080,7 @@ func cmdDoctor(ctx context.Context, app *App, args []string) error {
 	if plan, err := sandbox.ResolveIsolation(app.Cfg.Sandbox.Isolation); err != nil {
 		ok(false, "OS isolation: "+err.Error())
 	} else if plan.Degraded {
-		hint := map[string]string{"linux": " Install bubblewrap (apt install bubblewrap) to isolate commands."}[runtime.GOOS]
+		hint := map[string]string{"linux": " Install bubblewrap (apt install bubblewrap) to isolate commands; without it Kite uses Landlock where the kernel has it."}[runtime.GOOS]
 		ok(false, "OS isolation: none. "+plan.Detail+"."+hint+" The policy gate still decides what runs.")
 	} else {
 		ok(true, fmt.Sprintf("OS isolation: %s (%s)", plan.Mode, plan.Detail))

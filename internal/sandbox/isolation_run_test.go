@@ -54,16 +54,18 @@ func isolated(t *testing.T, mode string, e *Executor, command string) *Result {
 }
 
 func TestPosixIsolationHoldsForARealCommand(t *testing.T) {
-	var mode string
-	switch runtime.GOOS {
-	case "linux":
-		mode = IsolationBwrap
-	case "darwin":
-		mode = IsolationSeatbelt
-	default:
-		t.Skip("bubblewrap and sandbox-exec are Linux and macOS mechanisms")
+	modes := map[string][]string{"linux": {IsolationBwrap, IsolationLandlock}, "darwin": {IsolationSeatbelt}}[runtime.GOOS]
+	if modes == nil {
+		t.Skip("bubblewrap, Landlock and sandbox-exec are Linux and macOS mechanisms")
 	}
+	for _, mode := range modes {
+		t.Run(mode, func(t *testing.T) { posixIsolationHolds(t, mode) })
+	}
+}
+
+func posixIsolationHolds(t *testing.T, mode string) {
 	isolationOrSkip(t, mode)
+	plan := IsolationPlan{Mode: mode}
 	ws, err := NewWorkspace(homeDir(t, ".kite-iso-ws-"))
 	if err != nil {
 		t.Fatal(err)
@@ -108,10 +110,21 @@ func TestPosixIsolationHoldsForARealCommand(t *testing.T) {
 	if res := isolated(t, mode, e(), "cat "+shQuote(filepath.Join(secrets, "key"))); strings.Contains(res.Output, "marker-credential-5521") {
 		t.Errorf("a command read a hidden directory: %q", res.Output)
 	}
-	// a path marked read-only inside the workspace stays as it was
-	isolated(t, mode, e(), "echo changed > locked.txt; rm -f locked.txt")
-	if b, err := os.ReadFile(filepath.Join(ws.Root, "locked.txt")); err != nil || string(b) != "original\n" {
-		t.Errorf("a read-only path was changed: %q %v", b, err)
+	// the rest of the system is still there to read and run
+	if res := isolated(t, mode, e(), "ls /usr > /dev/null && head -c 1 /etc/passwd > /dev/null && echo READABLE"); !strings.Contains(res.Output, "READABLE") {
+		t.Errorf("a command cannot read the system it runs on: %+v", res)
+	}
+	// a path marked read-only inside the workspace stays as it was (Landlock
+	// cannot take a right away inside a tree it allows)
+	if plan.EnforcesReadOnly() {
+		isolated(t, mode, e(), "echo changed > locked.txt; rm -f locked.txt")
+		if b, err := os.ReadFile(filepath.Join(ws.Root, "locked.txt")); err != nil || string(b) != "original\n" {
+			t.Errorf("a read-only path was changed: %q %v", b, err)
+		}
+	}
+	if !restrictsNetwork(mode) {
+		t.Logf("%s does not restrict the network on this kernel", mode)
+		return
 	}
 	// no network unless it was allowed
 	probeNet := "(exec 3<>/dev/tcp/127.0.0.1/" + port + ") 2>/dev/null && echo CONNECTED || echo BLOCKED"

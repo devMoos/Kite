@@ -18,6 +18,7 @@ const (
 	IsolationAuto     = "auto"     // the best the platform offers, or none with a warning
 	IsolationNone     = "none"     // no OS isolation
 	IsolationBwrap    = "bwrap"    // Linux: bubblewrap
+	IsolationLandlock = "landlock" // Linux: Landlock, where bubblewrap cannot start
 	IsolationSeatbelt = "seatbelt" // macOS: sandbox-exec
 	IsolationJob      = "job"      // Windows: job object
 	IsolationStrict   = "strict"   // Windows: job object and a low-integrity token
@@ -25,15 +26,34 @@ const (
 
 // Isolations are the values sandbox.isolation accepts. The default in the
 // configuration is auto.
-var Isolations = []string{IsolationAuto, IsolationNone, IsolationBwrap, IsolationSeatbelt, IsolationJob, IsolationStrict}
+var Isolations = []string{IsolationAuto, IsolationNone, IsolationBwrap, IsolationLandlock, IsolationSeatbelt, IsolationJob, IsolationStrict}
 
 // IsolationPlan is what a configured isolation turns into on this machine.
 type IsolationPlan struct {
 	Asked  string `json:"asked"`
-	Mode   string `json:"mode"`   // what is used: none, bwrap, seatbelt, job, strict
+	Mode   string `json:"mode"`   // what is used: none, bwrap, landlock, seatbelt, job, strict
 	Detail string `json:"detail"` // one line for a person
 	// Degraded: isolation was wanted (auto) and is not available here.
 	Degraded bool `json:"degraded"`
+}
+
+// ConfinesWrites reports whether commands under this plan cannot write
+// outside the workspace, temp and build caches.
+func (p IsolationPlan) ConfinesWrites() bool {
+	return p.EnforcesReadOnly() || p.Mode == IsolationLandlock
+}
+
+// EnforcesReadOnly reports whether the paths a run forbids writing are
+// read-only for commands, so that a forbidden write fails in the command.
+func (p IsolationPlan) EnforcesReadOnly() bool {
+	return p.Mode == IsolationBwrap || p.Mode == IsolationSeatbelt || p.Mode == IsolationStrict
+}
+
+// HidesProtected reports whether commands cannot read the workspace's
+// protected files (the credential places outside it are hidden under every
+// mode that confines writes, except strict).
+func (p IsolationPlan) HidesProtected() bool {
+	return p.Mode == IsolationBwrap || p.Mode == IsolationSeatbelt
 }
 
 var (
@@ -62,12 +82,19 @@ func ResolveIsolation(asked string) (IsolationPlan, error) {
 			return plan, nil
 		}
 		if err := probe(native); err != nil {
-			plan.Mode, plan.Degraded, plan.Detail = IsolationNone, true, native+" is not usable here: "+err.Error()
+			why := native + " is not usable here: " + err.Error()
+			if native != IsolationBwrap || probe(IsolationLandlock) != nil {
+				plan.Mode, plan.Degraded, plan.Detail = IsolationNone, true, why
+				return plan, nil
+			}
+			// bubblewrap cannot start (not installed, or user namespaces are
+			// off): Landlock needs neither
+			plan.Mode, plan.Detail = IsolationLandlock, landlockDetail()+". "+why+bwrapHint(err)
 			return plan, nil
 		}
 		plan.Mode = native
 	default:
-		want := map[string]string{IsolationBwrap: "linux", IsolationSeatbelt: "darwin", IsolationJob: "windows", IsolationStrict: "windows"}[asked]
+		want := map[string]string{IsolationBwrap: "linux", IsolationLandlock: "linux", IsolationSeatbelt: "darwin", IsolationJob: "windows", IsolationStrict: "windows"}[asked]
 		if want == "" {
 			return plan, fmt.Errorf("sandbox.isolation %q is not one of %s", asked, strings.Join(Isolations, ", "))
 		}
@@ -81,6 +108,7 @@ func ResolveIsolation(asked string) (IsolationPlan, error) {
 	}
 	plan.Detail = map[string]string{
 		IsolationBwrap:    "bubblewrap: the filesystem is read-only outside the workspace and build caches; ~/.ssh, cloud credentials and Kite's own data are hidden",
+		IsolationLandlock: landlockDetail(),
 		IsolationSeatbelt: "sandbox-exec: writes only inside the workspace, temp and build caches; ~/.ssh, cloud credentials and Kite's own data cannot be read",
 		IsolationJob:      "job object: every process a command starts is contained and ends with it; files are not restricted (use strict for that)",
 		IsolationStrict:   "job object and low-integrity token: commands cannot write outside the workspace and temp",
@@ -105,6 +133,8 @@ func probe(mode string) error {
 			// installed but unusable: user namespaces are switched off, or we are inside a container
 			err = fmt.Errorf("bwrap cannot start a sandbox (%s)", strings.TrimSpace(firstLine(string(out))))
 		}
+	case IsolationLandlock:
+		err = landlockProbe()
 	case IsolationSeatbelt:
 		if _, err = os.Stat("/usr/bin/sandbox-exec"); err != nil {
 			err = errors.New("/usr/bin/sandbox-exec is missing")
@@ -112,6 +142,18 @@ func probe(mode string) error {
 	}
 	probeCache[mode] = err
 	return err
+}
+
+// bwrapHint says how bubblewrap is made usable where the system refuses it.
+func bwrapHint(err error) string {
+	if err == nil || !strings.Contains(err.Error(), "cannot start") {
+		return ""
+	}
+	if b, rerr := os.ReadFile("/proc/sys/kernel/apparmor_restrict_unprivileged_userns"); rerr == nil && strings.TrimSpace(string(b)) == "1" {
+		return ". AppArmor restricts user namespaces on this system; an administrator can allow them for bubblewrap with an AppArmor profile for /usr/bin/bwrap that contains \"userns,\", " +
+			"or for everything with: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0"
+	}
+	return ""
 }
 
 func firstLine(s string) string {
@@ -237,6 +279,10 @@ func (e *Executor) build(argv []string) (cmd *exec.Cmd, started func(*exec.Cmd) 
 		if argv, err = e.bwrapArgs(argv); err != nil {
 			return nil, nil, err
 		}
+	case IsolationLandlock:
+		if argv, err = e.landlockWrap(argv); err != nil {
+			return nil, nil, err
+		}
 	case IsolationSeatbelt:
 		argv = append([]string{"/usr/bin/sandbox-exec", "-p", e.seatbeltProfile()}, argv...)
 	}
@@ -270,14 +316,23 @@ func (e *Executor) bwrapArgs(argv []string) ([]string, error) {
 	// credentials are replaced by empty mounts: the read-only bind of / above
 	// would otherwise leave every key in the home directory readable
 	dirs, files := e.hidden()
-	for _, d := range dirs {
-		out = append(out, "--tmpfs", d)
+	hide := func(inside bool) {
+		for _, d := range dirs {
+			if e.Workspace.Contains(d) == inside {
+				out = append(out, "--tmpfs", d)
+			}
+		}
+		for _, f := range files {
+			if e.Workspace.Contains(f) == inside {
+				out = append(out, "--ro-bind", "/dev/null", f)
+			}
+		}
 	}
-	for _, f := range files {
-		out = append(out, "--ro-bind", "/dev/null", f)
-	}
-	// the workspace is mounted last, so it wins over anything above it
+	hide(false)
+	// the workspace is mounted after them, so it wins over anything above it;
+	// what is hidden inside it comes after
 	out = append(out, "--bind", e.Workspace.Root, e.Workspace.Root)
+	hide(true)
 	for _, p := range e.readOnly() {
 		out = append(out, "--ro-bind", p, p)
 	}

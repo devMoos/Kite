@@ -209,6 +209,8 @@ type ChangeTracker struct {
 	// points are named checkpoints: file content at that moment (see extra.go).
 	points map[string]map[string]*string
 	ws     *sandbox.Workspace
+	// spooled: guarded files copied aside, and the state they were copied in.
+	spooled map[string]string
 	// Version increases on every write (used to know whether verification is stale).
 	Version int
 }

@@ -147,20 +147,27 @@ type Agent struct {
 	// hidden (path → size and time when read).
 	protectedSeen map[string]string
 	protectedMu   sync.Mutex
-	deps          Deps
-	cfg           *config.Config
-	opts          Options
-	sess          *store.Session
-	ws            *sandbox.Workspace
-	project       *config.Project
-	engine        *policy.Engine
-	router        *router.Router
-	creds         *vault.Credentials
-	reg           *tools.Registry
-	env           *tools.Env
-	mem           *memory.Memory
-	plugins       *mcp.Manager
-	redact        *vault.Redactor
+	protectedFull sync.Once
+	// protectedFiles are the workspace's protected files, as last listed.
+	protectedFiles []string
+	// hiddenNow are the protected files the next command cannot read.
+	hiddenNow []string
+	// spoolDir holds copies of guarded files too large for a snapshot.
+	spoolDir string
+	deps     Deps
+	cfg      *config.Config
+	opts     Options
+	sess     *store.Session
+	ws       *sandbox.Workspace
+	project  *config.Project
+	engine   *policy.Engine
+	router   *router.Router
+	creds    *vault.Credentials
+	reg      *tools.Registry
+	env      *tools.Env
+	mem      *memory.Memory
+	plugins  *mcp.Manager
+	redact   *vault.Redactor
 	// activeTools are the app tools the model asked for with find_tools (used
 	// only while there are too many app tools to send every schema).
 	activeTools map[string]bool
@@ -425,6 +432,7 @@ func (a *Agent) Plugins() []mcp.Status { return a.plugins.Statuses() }
 
 // Close releases plugin processes.
 func (a *Agent) Close() {
+	a.dropSpool()
 	a.env.Procs.StopAll()
 	a.plugins.Close()
 }
@@ -531,6 +539,7 @@ func (a *Agent) Run(ctx context.Context, input string) (*Result, error) {
 	a.emit("state", map[string]any{"from": "", "to": StateCompile, "reason": "task received", "step": 0})
 
 	res, runErr := a.run(ctx, input)
+	a.dropSpool()
 
 	res.SessionID = a.sess.ID
 	res.State = a.fsm.State

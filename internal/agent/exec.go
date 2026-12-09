@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -167,10 +168,13 @@ func (a *Agent) execOne(ctx context.Context, call llm.ToolCall) callOutcome {
 	toolErr := ""
 	var tree *tools.TreeSnap
 	if act.Kind == policy.KindExec {
-		a.armExecutor()
-		tree = a.env.Changes.SnapshotTree()
+		a.armExecutor(act.Paths)
+		tree = a.snapshotTree()
 	}
 	out, runErr := t.Run(ctx, a.env, runArgs)
+	if runErr != nil && act.Kind == policy.KindExec {
+		out += a.hiddenNote()
+	}
 	out += a.adoptCommandChanges(call.ID, tree)
 	out = a.redact.Redact(out)
 	content := out
@@ -422,11 +426,80 @@ func (a *Agent) revertForbidden(id string, before *tools.TreeSnap) string {
 	return sb.String()
 }
 
-// armExecutor gives the command executor what the run's invariants say
-// before a command starts: under OS isolation those paths are read-only.
-func (a *Agent) armExecutor() {
+// armExecutor gives the command executor what the run knows before a
+// command starts. Under OS isolation the paths the invariants forbid writing
+// are read-only, and the workspace's protected files cannot be read at all,
+// except the ones the command names (the user was asked about those) or when
+// the session runs with full permission.
+func (a *Agent) armExecutor(named []string) {
 	a.hideProtectedValues()
-	if a.env.Exec != nil {
-		a.env.Exec.ReadOnly = readOnlyPaths(a.traj.Load().Invariants(), a.ws.Root)
+	if a.env.Exec == nil {
+		return
+	}
+	a.env.Exec.ReadOnly = readOnlyPaths(a.traj.Load().Invariants(), a.ws.Root)
+	hidden := []string{}
+	if a.deps.KiteDir != "" {
+		hidden = append(hidden, a.deps.KiteDir)
+	}
+	a.hiddenNow = nil
+	if a.engine.Mode() != policy.Full {
+		asked := map[string]bool{}
+		for _, p := range named {
+			asked[p] = true
+		}
+		a.protectedMu.Lock()
+		for _, p := range a.protectedFiles {
+			if !asked[p] {
+				a.hiddenNow = append(a.hiddenNow, p)
+			}
+		}
+		a.protectedMu.Unlock()
+	}
+	a.env.Exec.Hidden = append(hidden, a.hiddenNow...)
+}
+
+// hiddenNote tells the model why a failed command may have failed: under OS
+// isolation it could not read the protected files.
+func (a *Agent) hiddenNote() string {
+	if len(a.hiddenNow) == 0 || a.env.Exec == nil {
+		return ""
+	}
+	if plan, err := a.env.Exec.Plan(); err != nil || !plan.HidesProtected() {
+		return ""
+	}
+	rels := make([]string, 0, len(a.hiddenNow))
+	for _, p := range a.hiddenNow {
+		rels = append(rels, filepath.ToSlash(a.ws.Rel(p)))
+	}
+	if len(rels) > 5 {
+		rels = append(rels[:5], fmt.Sprintf("and %d more", len(rels)-5))
+	}
+	return "\n[kite] protected files were not readable by this command: " + strings.Join(rels, ", ") + ". A command that names such a file asks the user and may then read it."
+}
+
+// snapshotTree records the workspace before a command. Files an invariant
+// forbids writing are kept whatever their size, so that they can be put back.
+func (a *Agent) snapshotTree() *tools.TreeSnap {
+	invs := a.traj.Load().Invariants()
+	if len(invs) == 0 {
+		return a.env.Changes.SnapshotTree()
+	}
+	if a.spoolDir == "" {
+		if a.deps.KiteDir != "" {
+			a.spoolDir = filepath.Join(a.deps.KiteDir, "revert", a.sess.ID)
+		} else {
+			a.spoolDir = filepath.Join(os.TempDir(), "kite-revert-"+a.sess.ID)
+		}
+	}
+	return a.env.Changes.SnapshotTreeGuarded(func(rel string) bool {
+		_, forbidden := forbiddenWrite(invs, rel)
+		return forbidden
+	}, a.spoolDir)
+}
+
+// dropSpool removes the copies kept for putting guarded files back.
+func (a *Agent) dropSpool() {
+	if a.spoolDir != "" {
+		os.RemoveAll(a.spoolDir)
 	}
 }

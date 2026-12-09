@@ -253,8 +253,8 @@ func (a *Agent) gatedCommand(ctx context.Context, id, tool, cmd, summary string,
 		a.emit("tool_result", map[string]any{"id": id, "tool": tool, "ok": false, "denied": true, "output": msg})
 		return false, 0, msg
 	}
-	a.armExecutor()
-	tree := a.env.Changes.SnapshotTree()
+	a.armExecutor(act.Paths)
+	tree := a.snapshotTree()
 	res, err := a.env.Exec.Run(ctx, cmd, timeout)
 	reverted := a.adoptCommandChanges(id, tree)
 	if res != nil {

@@ -286,8 +286,10 @@ func writeAtomic(path string, data []byte) error {
 
 // Redactor replaces known secret values in text.
 type Redactor struct {
-	mu     sync.RWMutex
-	values []string
+	mu       sync.RWMutex
+	values   []string
+	pairs    []namedValue
+	pairSeen map[string]bool
 }
 
 // NewRedactor builds a redactor from secret values (short values are ignored).
@@ -358,6 +360,40 @@ func (r *Redactor) TrimPartial(head, tail string) (string, string) {
 	return head[:len(head)-cutHead], tail[cutTail:]
 }
 
+// maxPairs bounds how many name/value pairs a redactor keeps.
+const maxPairs = 4000
+
+type namedValue struct {
+	name, value string
+	re          *regexp.Regexp
+}
+
+// AddPair hides value wherever it is shown as the value of name ("NAME=value",
+// "name: value", "\"name\": \"value\""). It is for values too short or too
+// ordinary to hide everywhere: on their own they stay readable. It reports
+// false when the redactor holds as many pairs as it keeps.
+func (r *Redactor) AddPair(name, value string) bool {
+	if r == nil || name == "" || value == "" {
+		return true
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	key := name + "\x00" + value
+	if r.pairSeen[key] {
+		return true
+	}
+	if len(r.pairs) >= maxPairs {
+		return false
+	}
+	if r.pairSeen == nil {
+		r.pairSeen = map[string]bool{}
+	}
+	r.pairSeen[key] = true
+	re := regexp.MustCompile(`(\b` + regexp.QuoteMeta(name) + `["']?\s*[=:]\s*["']?)` + regexp.QuoteMeta(value))
+	r.pairs = append(r.pairs, namedValue{name: name, value: value, re: re})
+	return true
+}
+
 // Redact hides secret values.
 func (r *Redactor) Redact(s string) string {
 	if r == nil {
@@ -368,6 +404,11 @@ func (r *Redactor) Redact(s string) string {
 	for _, v := range r.values {
 		if strings.Contains(s, v) {
 			s = strings.ReplaceAll(s, v, "[REDACTED]")
+		}
+	}
+	for _, p := range r.pairs {
+		if strings.Contains(s, p.name) && strings.Contains(s, p.value) {
+			s = p.re.ReplaceAllString(s, "${1}[REDACTED]")
 		}
 	}
 	return s

@@ -14,6 +14,7 @@ import (
 
 	"github.com/devmoos/kite/internal/config"
 	"github.com/devmoos/kite/internal/llm"
+	"github.com/devmoos/kite/internal/sandbox"
 	"github.com/devmoos/kite/internal/store"
 )
 
@@ -97,11 +98,23 @@ func testConfig(url string) *config.Config {
 	cfg.Providers = map[string]config.Provider{"fake": {BaseURL: url, Local: true}}
 	cfg.Models = map[string]config.Model{"fake": {Provider: "fake", ID: "fake-1", ContextWindow: 100000, Price: config.Price{Input: 1, CachedInput: 0.1, Output: 2}}}
 	cfg.Tiers = map[string][]string{"fast": {"fake"}, "standard": {"fake"}, "strong": {"fake"}, "long": {"fake"}, "local": {"fake"}}
-	// These tests are about the agent's own logic and must give the same
-	// result on every machine. OS isolation has its tests in the sandbox
-	// package, and TestIsolationKeepsGuardedPathsReadOnly here.
-	cfg.Sandbox.Isolation = "none"
 	return cfg
+}
+
+// eachIsolation runs a test without OS isolation and, where this machine can
+// isolate commands, with it. A test whose outcome depends on whether a
+// command is stopped beforehand or put right afterwards asserts both.
+func eachIsolation(t *testing.T, run func(t *testing.T, iso string, plan sandbox.IsolationPlan)) {
+	t.Helper()
+	t.Run("none", func(t *testing.T) { run(t, "none", sandbox.IsolationPlan{Mode: sandbox.IsolationNone}) })
+	plan, err := sandbox.ResolveIsolation("auto")
+	if err != nil || !plan.ConfinesWrites() {
+		if os.Getenv("KITE_REQUIRE_ISOLATION") == "1" {
+			t.Fatalf("OS isolation is required here but is not active: %+v %v", plan, err)
+		}
+		return
+	}
+	t.Run(plan.Mode, func(t *testing.T) { run(t, "auto", plan) })
 }
 
 type recordingSink struct {

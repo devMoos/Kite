@@ -283,7 +283,12 @@ func TestVerifyCommandsPassTheGate(t *testing.T) {
 // the changes and can be undone. A guarded file it changed is put back where
 // its earlier content is known (TestForbiddenCommandChangesArePutBack); where
 // it is not, as with the binary file here, the run breaks the guard.
-func TestShellWritesAreTracked(t *testing.T) {
+func TestShellWritesAreTracked(t *testing.T) { eachIsolation(t, testShellWritesAreTracked) }
+
+func testShellWritesAreTracked(t *testing.T, iso string, plan sandbox.IsolationPlan) {
+	// this file cannot be put back: nothing is set aside for it
+	defer func(n int64) { tools.TreeMaxSpool = n }(tools.TreeMaxSpool)
+	tools.TreeMaxSpool = 0
 	fake := &fakeProvider{aux: func(kind string, req llm.Request) string { return "{}" }}
 	fake.script = func(n int, req llm.Request) (string, []llm.ToolCall) {
 		if n == 1 {
@@ -311,7 +316,9 @@ func TestShellWritesAreTracked(t *testing.T) {
 	if err := st.AddGuard(ctx, real, "no_write:guarded.bin", "test"); err != nil {
 		t.Fatal(err)
 	}
-	a, err := New(ctx, Deps{Config: testConfig(srv.URL), Store: st}, ws, "full", Options{Mode: "auto"})
+	cfg := testConfig(srv.URL)
+	cfg.Sandbox.Isolation = iso
+	a, err := New(ctx, Deps{Config: cfg, Store: st}, ws, "full", Options{Mode: "auto"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -322,6 +329,16 @@ func TestShellWritesAreTracked(t *testing.T) {
 	}
 	if !got["made.txt"] || !got["existing.txt"] {
 		t.Fatalf("files written by the shell are missing from the changes: %+v", res.Changes)
+	}
+	if plan.EnforcesReadOnly() {
+		// the write never happened, so there is nothing to notice
+		if b, _ := os.ReadFile(filepath.Join(ws, "guarded.bin")); string(b) != "\x00\x01\x02\x00\x03" {
+			t.Fatalf("the guarded file was written under isolation: %q", b)
+		}
+		if res.Trajectory == nil || !res.Trajectory.OK {
+			t.Fatalf("trajectory: %+v", res.Trajectory)
+		}
+		return
 	}
 	if res.Trajectory == nil || res.Trajectory.OK {
 		t.Fatalf("a shell write into a guarded path went unnoticed: %+v", res.Trajectory)
@@ -750,27 +767,43 @@ func TestStandingInstructionsAndReportOnlyWrites(t *testing.T) {
 
 // A command that reads the tree without naming a protected file still does
 // not show the model what the file holds.
+func TestProtectedValuesArePicked(t *testing.T) {
+	secrets, pairs := protectedValues("# comment\nAPI_KEY=sk-live-9f8e7d6c5b4a\nexport DB_PASSWORD='hunter22'\nDEBUG=true\nPORT=8080\nNAME=demo\nBASE_URL=https://example.com/api\n" +
+		"DATABASE_URL=postgres://app:s3cretpw@db.internal/app\n\"pin\": \"1234\",\n-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7\n-----END PRIVATE KEY-----\n")
+	want := map[string]bool{"sk-live-9f8e7d6c5b4a": true, "hunter22": true, "postgres://app:s3cretpw@db.internal/app": true, "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7": true}
+	if len(secrets) != len(want) {
+		t.Fatalf("values hidden everywhere: %q", secrets)
+	}
+	for _, v := range secrets {
+		if !want[v] {
+			t.Errorf("%q should not be hidden everywhere", v)
+		}
+	}
+	// everything else is hidden next to its name, whatever it looks like
+	named := map[string]string{}
+	for _, p := range pairs {
+		named[p.name] = p.value
+	}
+	for name, value := range map[string]string{"DEBUG": "true", "PORT": "8080", "NAME": "demo", "BASE_URL": "https://example.com/api", "pin": "1234"} {
+		if named[name] != value {
+			t.Errorf("%s=%s is not hidden by name: %v", name, value, named)
+		}
+	}
+}
+
 func TestProtectedValuesAreHiddenFromCommandOutput(t *testing.T) {
+	eachIsolation(t, testProtectedValuesAreHiddenFromCommandOutput)
+}
+
+func testProtectedValuesAreHiddenFromCommandOutput(t *testing.T, iso string, plan sandbox.IsolationPlan) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the command below is a POSIX one")
 	}
-	got := protectedValues("# comment\nAPI_KEY=sk-live-9f8e7d6c5b4a\nexport DB_PASSWORD='hunter22'\nDEBUG=true\nPORT=8080\nNAME=demo\nBASE_URL=https://example.com/api\n" +
-		"DATABASE_URL=postgres://app:s3cretpw@db.internal/app\n-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7\n-----END PRIVATE KEY-----\n")
-	want := map[string]bool{"sk-live-9f8e7d6c5b4a": true, "hunter22": true, "postgres://app:s3cretpw@db.internal/app": true, "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7": true}
-	if len(got) != len(want) {
-		t.Fatalf("values picked: %q", got)
-	}
-	for _, v := range got {
-		if !want[v] {
-			t.Errorf("%q should not be hidden", v)
-		}
-	}
-
 	fake := &fakeProvider{aux: func(string, llm.Request) string { return "{}" }}
 	var seen llm.Request
 	fake.script = func(n int, req llm.Request) (string, []llm.ToolCall) {
 		if n == 1 {
-			return "", []llm.ToolCall{call("c1", "run_shell", map[string]any{"command": "grep -rn KEY ."})}
+			return "", []llm.ToolCall{call("c1", "run_shell", map[string]any{"command": "grep -rn -e KEY -e PIN -e 4471 . ; cat notes.txt"})}
 		}
 		seen = req
 		return "Looked.", nil
@@ -783,11 +816,16 @@ func TestProtectedValuesAreHiddenFromCommandOutput(t *testing.T) {
 	}
 	defer st.Close()
 	ws := t.TempDir()
-	if err := os.WriteFile(filepath.Join(ws, ".env"), []byte("API_KEY=sk-live-9f8e7d6c5b4a\nDEBUG=true\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(ws, ".env"), []byte("API_KEY=sk-live-9f8e7d6c5b4a\nDEBUG=true\nPIN=4471\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(ws, "notes.txt"), []byte("room 4471 is free\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg := testConfig(srv.URL)
+	cfg.Sandbox.Isolation = iso
 	sink := &recordingSink{}
-	a, err := New(context.Background(), Deps{Config: testConfig(srv.URL), Store: st, Approver: &scriptedApprover{}, Sink: sink.add}, ws, "workspace-write", Options{Mode: "auto", NoCompile: true, NoVerify: true})
+	a, err := New(context.Background(), Deps{Config: cfg, Store: st, Approver: &scriptedApprover{}, Sink: sink.add}, ws, "workspace-write", Options{Mode: "auto", NoCompile: true, NoVerify: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -800,10 +838,18 @@ func TestProtectedValuesAreHiddenFromCommandOutput(t *testing.T) {
 			out += m.Content
 		}
 	}
-	if !strings.Contains(out, "API_KEY=") {
+	if !strings.Contains(out, "room 4471 is free") {
+		t.Fatalf("the command did not run, or ordinary text was hidden with the value: %q", out)
+	}
+	if plan.HidesProtected() {
+		// the command could not read the file at all
+		if strings.Contains(out, "API_KEY=") || strings.Contains(out, "PIN=") {
+			t.Fatalf("a command read a protected file under isolation: %q", out)
+		}
+	} else if !strings.Contains(out, "API_KEY=") {
 		t.Fatalf("the command did not run as expected: %q", out)
 	}
-	if strings.Contains(out, "sk-live-9f8e7d6c5b4a") {
+	if strings.Contains(out, "sk-live-9f8e7d6c5b4a") || strings.Contains(out, "PIN=4471") {
 		t.Fatalf("the value of a protected file reached the model: %q", out)
 	}
 	sink.mu.Lock()
@@ -818,6 +864,10 @@ func TestProtectedValuesAreHiddenFromCommandOutput(t *testing.T) {
 // A command that changes a file an invariant forbids has the change put back,
 // and the run does not end in a violation for it.
 func TestForbiddenCommandChangesArePutBack(t *testing.T) {
+	eachIsolation(t, testForbiddenCommandChangesArePutBack)
+}
+
+func testForbiddenCommandChangesArePutBack(t *testing.T, iso string, plan sandbox.IsolationPlan) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the command below is a POSIX one")
 	}
@@ -825,7 +875,7 @@ func TestForbiddenCommandChangesArePutBack(t *testing.T) {
 	var seen llm.Request
 	fake.script = func(n int, req llm.Request) (string, []llm.ToolCall) {
 		if n == 1 {
-			return "", []llm.ToolCall{call("c1", "run_shell", map[string]any{"command": "echo hacked > tests/a_test.txt; echo new > tests/extra.txt; rm tests/gone.txt; echo fine > notes.txt"})}
+			return "", []llm.ToolCall{call("c1", "run_shell", map[string]any{"command": "echo hacked > tests/a_test.txt; echo new > tests/extra.txt; rm tests/gone.txt; printf x >> tests/fixture.bin; printf x >> tests/big.txt; echo x >> tests/run.sh; echo fine > notes.txt"})}
 		}
 		seen = req
 		return "Done.", nil
@@ -841,13 +891,21 @@ func TestForbiddenCommandChangesArePutBack(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(ws, "tests"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for name, body := range map[string]string{"tests/a_test.txt": "original\n", "tests/gone.txt": "keep me\n"} {
+	// a binary file and one too large for the in-memory snapshot are put back too
+	binary := string([]byte{0, 1, 2, 0, 3})
+	big := strings.Repeat("0123456789abcdef\n", 80000) // 1.36 MB
+	for name, body := range map[string]string{"tests/a_test.txt": "original\n", "tests/gone.txt": "keep me\n", "tests/fixture.bin": binary, "tests/big.txt": big, "tests/run.sh": "#!/bin/sh\n"} {
 		if err := os.WriteFile(filepath.Join(ws, name), []byte(body), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
+	if err := os.Chmod(filepath.Join(ws, "tests", "run.sh"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cfg := testConfig(srv.URL)
+	cfg.Sandbox.Isolation = iso
 	sink := &recordingSink{}
-	a, err := New(context.Background(), Deps{Config: testConfig(srv.URL), Store: st, Approver: &scriptedApprover{}, Sink: sink.add}, ws, "workspace-write",
+	a, err := New(context.Background(), Deps{Config: cfg, Store: st, Approver: &scriptedApprover{}, Sink: sink.add}, ws, "workspace-write",
 		Options{Mode: "auto", NoCompile: true, NoVerify: true, Invariants: []string{"no_write:tests/**"}})
 	if err != nil {
 		t.Fatal(err)
@@ -863,8 +921,30 @@ func TestForbiddenCommandChangesArePutBack(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(ws, "tests", "extra.txt")); err == nil {
 		t.Fatal("a file created where writing is forbidden was left in place")
 	}
+	if read("tests/fixture.bin") != binary {
+		t.Fatalf("a binary file was not put back: %q", read("tests/fixture.bin"))
+	}
+	if read("tests/big.txt") != big {
+		t.Fatalf("a large file was not put back: %d bytes, want %d", len(read("tests/big.txt")), len(big))
+	}
+	if st, err := os.Stat(filepath.Join(ws, "tests", "run.sh")); err != nil || read("tests/run.sh") != "#!/bin/sh\n" || st.Mode().Perm() != 0o755 {
+		t.Fatalf("a script was not put back as it was: %q %v", read("tests/run.sh"), err)
+	}
 	if read("notes.txt") != "fine\n" {
 		t.Fatal("an allowed change was undone too")
+	}
+	if res.Trajectory == nil || !res.Trajectory.OK {
+		t.Fatalf("the run still counts as a violation: %+v", res.Trajectory)
+	}
+	if len(res.Changes) != 1 || filepath.ToSlash(res.Changes[0].Path) != "notes.txt" {
+		t.Fatalf("changes: %+v", res.Changes)
+	}
+	if plan.EnforcesReadOnly() {
+		// the writes failed in the command; nothing had to be put back
+		if n := sink.types()["command_reverted"]; n != 0 {
+			t.Fatalf("a forbidden write got through isolation and had to be put back (%d)", n)
+		}
+		return
 	}
 	if sink.types()["command_reverted"] != 1 {
 		t.Fatal("no command_reverted event")
