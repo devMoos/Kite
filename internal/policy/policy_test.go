@@ -373,3 +373,27 @@ func TestNetworkOnDoesNotCoverLocalTargets(t *testing.T) {
 		t.Errorf("an address that is not on the allow list: %s", d)
 	}
 }
+
+// A command on the allow list must not become a way to start any program:
+// ripgrep's preprocessor and git's program-naming options are asked about in
+// every mode, and a grant for "rg" does not cover them.
+func TestFlagsThatRunProgramsAsk(t *testing.T) {
+	for _, mode := range []string{"ask", "workspace-write"} {
+		e, _ := newEngine(t, mode)
+		for _, cmd := range []string{
+			"rg --pre='sh -c id' .", "rg --pre ./tool.sh hello", "rg --hostname-bin=./x foo",
+			"git -c core.pager=./x log", "git -ccore.fsmonitor=./x status", "git --exec-path=./bin status",
+			"git diff --ext-diff", "git log --output=out.txt", "git --config-env=core.pager=X log",
+		} {
+			if v := e.Evaluate(Action{Kind: KindExec, Command: cmd}); v.Decision != Ask {
+				t.Errorf("%s: %q: got %s (%s), want ask", mode, cmd, v.Decision, v.Reason)
+			}
+		}
+	}
+	e, _ := newEngine(t, "workspace-write")
+	for _, cmd := range []string{"rg hello", "rg -n --glob '*.go' pre", "git status", "git log -c --oneline", "git diff --stat", "git log -5"} {
+		if v := e.Evaluate(Action{Kind: KindExec, Command: cmd}); v.Decision != Allow {
+			t.Errorf("%q: got %s (%s), want allow", cmd, v.Decision, v.Reason)
+		}
+	}
+}

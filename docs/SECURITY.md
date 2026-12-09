@@ -29,7 +29,7 @@ A shell command can also come across a protected file without naming it (`grep -
 - **deny** rules match in any argument order and through flag clusters (`rm -fr /` and `rm -r -f /` are both caught). No level overrides them: `sudo`, `su`, `rm -rf /` and `~`, `mkfs`, `dd if=`, `shutdown`, fork bombs, `git push --force`, `diskpart`, `reg delete`, `bcdedit` and others.
 - **allow** rules are prefixes (`go test`, `npm test`, `pytest`, `git status`, …) that run without asking in `workspace-write`.
 - Commands that run scripts written in the project (`make`, `cmake`, `npm run`, `pnpm run`, `yarn run`, `gradle`, `mvn`) ask, because the model can edit such a script first. Set `policy.allow_build_scripts: true` to let them run. `go run` asks too.
-- A word that holds a shell variable (`$HOME/f`, `${DIR}`, `%APPDATA%`) asks: Kite does not expand variables, so it cannot tell which file is meant. `find` asks when it carries `-exec`, `-execdir`, `-ok`, `-delete` or `-fprint`.
+- A word that holds a shell variable (`$HOME/f`, `${DIR}`, `%APPDATA%`) asks: Kite does not expand variables, so it cannot tell which file is meant. `find` asks when it carries `-exec`, `-execdir`, `-ok`, `-delete` or `-fprint`. So do `rg --pre` and `--hostname-bin`, and git with `-c`, `--config-env`, `--exec-path`, `--ext-diff` or `--output`: flags that make a reading command start a program or write a file.
 - **ask** rules are commands like `rm`, `mv`, `git reset`, `docker` and interpreters (`python`, `node`, `bash`, `powershell`).
 - **network** rules are commands that reach the network (`curl`, `git push`, `npm install`, `pip install`, `Invoke-WebRequest`, …). They need network permission.
 - Commands that are on no list ask first.

@@ -157,7 +157,7 @@ func (e *Engine) grantKeys(a Action) []string {
 			if len(seg.Words) == 0 {
 				continue
 			}
-			if (!noShell && variableWord(seg) != "") || e.outsidePath(seg) != "" || e.protectedArg(seg) != "" || findRuns(seg) != "" {
+			if (!noShell && variableWord(seg) != "") || e.outsidePath(seg) != "" || e.protectedArg(seg) != "" || findRuns(seg) != "" || flagRuns(seg) != "" {
 				return exact
 			}
 			for _, rule := range e.cfg.NetworkCommands {
@@ -238,6 +238,48 @@ func findRuns(seg Segment) string {
 		switch w {
 		case "-exec", "-execdir", "-ok", "-okdir", "-delete", "-fprint", "-fprint0", "-fprintf", "-fls":
 			return w
+		}
+	}
+	return ""
+}
+
+// flagRuns returns why a command that otherwise only reads would run a
+// program or write a file: a flag of ripgrep or git that names a program to
+// start, or a file to write. Such a command is asked about like find -exec.
+func flagRuns(seg Segment) string {
+	if len(seg.Words) == 0 {
+		return ""
+	}
+	name := CommandName(seg.Words[0])
+	has := func(w string, flags ...string) bool {
+		for _, f := range flags {
+			if w == f || strings.HasPrefix(w, f+"=") {
+				return true
+			}
+		}
+		return false
+	}
+	global := name == "git" // git's own options come before the subcommand
+	for _, w := range seg.Words[1:] {
+		switch name {
+		case "rg":
+			if has(w, "--pre", "--hostname-bin") {
+				return "rg " + w + " runs a program"
+			}
+		case "git":
+			if !strings.HasPrefix(w, "-") {
+				global = false
+				continue
+			}
+			if global && (strings.HasPrefix(w, "-c") || has(w, "--config-env", "--exec-path")) {
+				return "git " + w + " can make git run a program"
+			}
+			if !global && has(w, "--ext-diff", "--upload-pack", "--receive-pack") {
+				return "git " + w + " runs a program"
+			}
+			if !global && has(w, "--output") {
+				return "git " + w + " writes a file"
+			}
 		}
 	}
 	return ""
@@ -384,6 +426,9 @@ func (e *Engine) evalParsed(command string, info ShellInfo, noShell bool) Verdic
 		}
 		if f := findRuns(seg); f != "" {
 			return ask("find " + f + " runs programs or changes files")
+		}
+		if why := flagRuns(seg); why != "" {
+			return ask(why)
 		}
 		if p := e.protectedArg(seg); p != "" {
 			return ask("command touches a protected path: " + p)
