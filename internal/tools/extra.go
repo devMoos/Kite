@@ -992,15 +992,16 @@ func (renderPage) Run(ctx context.Context, env *Env, raw json.RawMessage) (strin
 	if a.WaitMs > 15000 {
 		a.WaitMs = 15000
 	}
-	// Chrome now and then hangs instead of printing the page (in start-up or
-	// in its virtual-time pump, on a busy machine). Such an attempt is cut off
-	// at wait_ms + renderGrace and tried once more with a fresh profile.
+	// Chrome's first start on a machine builds the font caches, which takes
+	// from seconds to half a minute on a busy machine. An attempt that runs
+	// past wait_ms + renderGrace is stopped and tried once more with a fresh
+	// profile: what was cached by then stays, so the second start is quick.
 	out, stderr, hung, err := renderAttempt(ctx, chrome, a.URL, a.WaitMs)
 	if hung {
 		out, stderr, hung, err = renderAttempt(ctx, chrome, a.URL, a.WaitMs)
 	}
 	if hung {
-		msg := fmt.Sprintf("the browser did not finish rendering %s within %ds, twice (Chrome hung; this happens on busy machines and on some systems without a desktop session). Try again, or use fetch for pages that do not need JavaScript", a.URL, int((time.Duration(a.WaitMs)*time.Millisecond+renderGrace)/time.Second))
+		msg := fmt.Sprintf("the browser did not finish rendering %s within %ds, twice (Chrome hung, or its first start on this machine is slow). Try again, or use fetch for pages that do not need JavaScript", a.URL, int((time.Duration(a.WaitMs)*time.Millisecond+renderGrace)/time.Second))
 		if last := lastLines(stderr, 1); last != "" {
 			msg += "; the browser's last message: " + last
 		}
@@ -1025,7 +1026,7 @@ func (renderPage) Run(ctx context.Context, env *Env, raw json.RawMessage) (strin
 
 // renderGrace is how long Chrome may take beyond wait_ms before an attempt
 // counts as hung.
-var renderGrace = 15 * time.Second
+var renderGrace = 30 * time.Second
 
 // renderAttempt runs Chrome once with a fresh profile and returns what it
 // printed. hung reports that it was stopped for running past its time (and not
@@ -1037,11 +1038,6 @@ func renderAttempt(ctx context.Context, chrome, pageURL string, waitMs int) (out
 	}
 	defer os.RemoveAll(profile)
 	args := []string{"--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--disable-extensions",
-		// no keyring, sync, update or other background services: on Linux they
-		// make blocking D-Bus calls, which can stall Chrome for half a minute
-		"--password-store=basic", "--use-mock-keychain", "--disable-background-networking", "--disable-component-update",
-		"--disable-sync", "--disable-default-apps", "--disable-breakpad", "--metrics-recording-only", "--mute-audio",
-		"--disable-features=MediaRouter,DialMediaRouteProvider,OptimizationHints,Translate",
 		// the page's timers run on a virtual clock: wait_ms of them pass
 		// without waiting, and the DOM is printed after them
 		"--user-data-dir=" + profile, "--virtual-time-budget=" + strconv.Itoa(waitMs), "--dump-dom"}
@@ -1052,10 +1048,6 @@ func renderAttempt(ctx context.Context, chrome, pageURL string, waitMs int) (out
 	defer cancel()
 	cmd := exec.CommandContext(actx, chrome, append(args, pageURL)...)
 	cmd.Env = sandbox.ScrubEnv(os.Environ())
-	if runtime.GOOS == "linux" {
-		// fail D-Bus connections at once instead of waiting on a bus
-		cmd.Env = append(withoutEnv(cmd.Env, "DBUS_SESSION_BUS_ADDRESS"), "DBUS_SESSION_BUS_ADDRESS=disabled:")
-	}
 	browserProcessTree(cmd)
 	cmd.WaitDelay = 2 * time.Second // children still holding the pipes do not keep Wait waiting
 	var outBuf, errBuf bytes.Buffer
@@ -1065,16 +1057,6 @@ func renderAttempt(ctx context.Context, chrome, pageURL string, waitMs int) (out
 	reapBrowserTree(cmd)
 	hung = err != nil && outBuf.Len() == 0 && errors.Is(actx.Err(), context.DeadlineExceeded) && ctx.Err() == nil
 	return outBuf.String(), errBuf.String(), hung, err
-}
-
-func withoutEnv(env []string, name string) []string {
-	out := env[:0:0]
-	for _, kv := range env {
-		if !strings.HasPrefix(kv, name+"=") {
-			out = append(out, kv)
-		}
-	}
-	return out
 }
 
 // browserNoise marks stderr lines Chrome prints on any headless Linux machine
