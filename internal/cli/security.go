@@ -172,8 +172,9 @@ func cmdSecurity(ctx context.Context, app *App, args []string) error {
 		return runErr
 	}
 	fmt.Fprintf(app.Err, "\nno report was written to %s\n", path)
-	if runErr == nil {
-		return exitError(1)
+	var code exitError
+	if runErr == nil || errors.As(runErr, &code) {
+		return exitError(1) // whatever state the run ended in, the review produced nothing
 	}
 	return runErr
 }
