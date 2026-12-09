@@ -992,31 +992,28 @@ func (renderPage) Run(ctx context.Context, env *Env, raw json.RawMessage) (strin
 	if a.WaitMs > 15000 {
 		a.WaitMs = 15000
 	}
-	profile, err := os.MkdirTemp("", "kite-chrome-")
-	if err != nil {
-		return "", err
+	// Chrome now and then hangs instead of printing the page (in start-up or
+	// in its virtual-time pump, on a busy machine). Such an attempt is cut off
+	// at wait_ms + renderGrace and tried once more with a fresh profile.
+	out, stderr, hung, err := renderAttempt(ctx, chrome, a.URL, a.WaitMs)
+	if hung {
+		out, stderr, hung, err = renderAttempt(ctx, chrome, a.URL, a.WaitMs)
 	}
-	defer os.RemoveAll(profile)
-	args := []string{"--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--disable-extensions",
-		"--user-data-dir=" + profile, "--virtual-time-budget=" + strconv.Itoa(a.WaitMs), "--dump-dom"}
-	if runtime.GOOS == "linux" && os.Geteuid() == 0 {
-		args = append(args, "--no-sandbox") // Chrome refuses to start its sandbox as root
+	if hung {
+		msg := fmt.Sprintf("the browser did not finish rendering %s within %ds, twice (Chrome hung; this happens on busy machines and on some systems without a desktop session). Try again, or use fetch for pages that do not need JavaScript", a.URL, int((time.Duration(a.WaitMs)*time.Millisecond+renderGrace)/time.Second))
+		if last := lastLines(stderr, 1); last != "" {
+			msg += "; the browser's last message: " + last
+		}
+		return "", errors.New(msg)
 	}
-	ctx, cancel := context.WithTimeout(ctx, time.Duration(a.WaitMs)*time.Millisecond+30*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, chrome, append(args, a.URL)...)
-	cmd.Env = sandbox.ScrubEnv(os.Environ())
-	var out, errBuf bytes.Buffer
-	cmd.Stdout = &out
-	cmd.Stderr = &errBuf
-	if err := cmd.Run(); err != nil && out.Len() == 0 {
-		if strings.Contains(errBuf.String(), "No usable sandbox") {
+	if err != nil && out == "" {
+		if strings.Contains(stderr, "No usable sandbox") {
 			// Kite does not switch Chrome's sandbox off to get past this.
 			return "", errors.New(ErrBrowserSandbox)
 		}
-		return "", fmt.Errorf("the browser failed: %v: %s", err, truncate(strings.TrimSpace(errBuf.String()), 300))
+		return "", fmt.Errorf("the browser failed: %v: %s", err, truncate(lastLines(stderr, 6), 600))
 	}
-	text := out.String()
+	text := out
 	if !a.HTML {
 		text = strings.TrimSpace(htmlText(text))
 	}
@@ -1024,6 +1021,89 @@ func (renderPage) Run(ctx context.Context, env *Env, raw json.RawMessage) (strin
 		return "(the page rendered no text)", nil
 	}
 	return env.cut(text), nil
+}
+
+// renderGrace is how long Chrome may take beyond wait_ms before an attempt
+// counts as hung.
+var renderGrace = 15 * time.Second
+
+// renderAttempt runs Chrome once with a fresh profile and returns what it
+// printed. hung reports that it was stopped for running past its time (and not
+// because ctx ended).
+func renderAttempt(ctx context.Context, chrome, pageURL string, waitMs int) (out, stderr string, hung bool, err error) {
+	profile, err := os.MkdirTemp("", "kite-chrome-")
+	if err != nil {
+		return "", "", false, err
+	}
+	defer os.RemoveAll(profile)
+	args := []string{"--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--disable-extensions",
+		// no keyring, sync, update or other background services: on Linux they
+		// make blocking D-Bus calls, which can stall Chrome for half a minute
+		"--password-store=basic", "--use-mock-keychain", "--disable-background-networking", "--disable-component-update",
+		"--disable-sync", "--disable-default-apps", "--disable-breakpad", "--metrics-recording-only", "--mute-audio",
+		"--disable-features=MediaRouter,DialMediaRouteProvider,OptimizationHints,Translate",
+		// the page's timers run on a virtual clock: wait_ms of them pass
+		// without waiting, and the DOM is printed after them
+		"--user-data-dir=" + profile, "--virtual-time-budget=" + strconv.Itoa(waitMs), "--dump-dom"}
+	if runtime.GOOS == "linux" && os.Geteuid() == 0 {
+		args = append(args, "--no-sandbox") // Chrome refuses to start its sandbox as root
+	}
+	actx, cancel := context.WithTimeout(ctx, time.Duration(waitMs)*time.Millisecond+renderGrace)
+	defer cancel()
+	cmd := exec.CommandContext(actx, chrome, append(args, pageURL)...)
+	cmd.Env = sandbox.ScrubEnv(os.Environ())
+	if runtime.GOOS == "linux" {
+		// fail D-Bus connections at once instead of waiting on a bus
+		cmd.Env = append(withoutEnv(cmd.Env, "DBUS_SESSION_BUS_ADDRESS"), "DBUS_SESSION_BUS_ADDRESS=disabled:")
+	}
+	browserProcessTree(cmd)
+	cmd.WaitDelay = 2 * time.Second // children still holding the pipes do not keep Wait waiting
+	var outBuf, errBuf bytes.Buffer
+	cmd.Stdout = &outBuf
+	cmd.Stderr = &errBuf
+	err = cmd.Run()
+	reapBrowserTree(cmd)
+	hung = err != nil && outBuf.Len() == 0 && errors.Is(actx.Err(), context.DeadlineExceeded) && ctx.Err() == nil
+	return outBuf.String(), errBuf.String(), hung, err
+}
+
+func withoutEnv(env []string, name string) []string {
+	out := env[:0:0]
+	for _, kv := range env {
+		if !strings.HasPrefix(kv, name+"=") {
+			out = append(out, kv)
+		}
+	}
+	return out
+}
+
+// browserNoise marks stderr lines Chrome prints on any headless Linux machine
+// (no D-Bus, no fonts config); they hide the line that says what went wrong.
+var browserNoise = []string{"dbus/", "bus.cc", "object_proxy.cc", "Fontconfig", "DevTools listening", "WARNING:"}
+
+// lastLines returns the last n lines of Chrome's stderr that are not noise.
+func lastLines(stderr string, n int) string {
+	var keep []string
+	for _, l := range strings.Split(stderr, "\n") {
+		l = strings.TrimSpace(l)
+		if l == "" {
+			continue
+		}
+		noise := false
+		for _, m := range browserNoise {
+			if strings.Contains(l, m) {
+				noise = true
+				break
+			}
+		}
+		if !noise {
+			keep = append(keep, l)
+		}
+	}
+	if len(keep) > n {
+		keep = keep[len(keep)-n:]
+	}
+	return strings.Join(keep, "\n")
 }
 
 // ---------- sqlite_query ----------
