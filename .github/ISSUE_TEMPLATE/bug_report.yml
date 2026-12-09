@@ -1,0 +1,56 @@
+name: Bug report
+description: Something does not work as documented.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Security problems go to a [private report](https://github.com/devmoos/kite/security/advisories/new) instead.
+        Mask any token, key or password to at most four characters.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. kite run "…"
+        2. …
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Kite version
+      description: Output of `kite version`.
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options: [Linux, macOS, Windows, Other]
+    validations:
+      required: true
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Where
+      multiple: true
+      options: [CLI, Dashboard, HTTP API, Go client, TypeScript SDK, Connections, Webhooks, Install scripts]
+  - type: textarea
+    id: doctor
+    attributes:
+      label: kite doctor output
+      description: Output of `kite doctor`, if it is relevant.
+      render: text
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      render: text

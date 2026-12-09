@@ -1,0 +1,27 @@
+# Changelog
+
+All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org).
+
+## [Unreleased]
+
+## [0.2.0] - 2026-12-09
+
+The first published release.
+
+### Added
+
+- **Runtime.** Tasks are compiled into a spec with pre- and postconditions, planned, executed with real tools, verified against the spec and the project's checks, repaired within a bound, and turned into lessons. A run with nothing to check ends *not verified* instead of *done*.
+- **Router.** DeepSeek V4 Flash by default; escalation to stronger models on complexity or repeated failure; budget-aware step-down; prompt-cache-aware model choice; merging of identical in-flight requests; off-peak deferral; token and cost forecast.
+- **Policy gate and isolation.** Host-side workspace jail, protected paths, command allow/ask/deny rules (including `rg` and `git` flags that start programs), network rules, and OS isolation by default: bubblewrap or Landlock on Linux, `sandbox-exec` on macOS, a low-integrity job object on Windows.
+- **Secrets.** An encrypted local vault; tasks use a secret without the model seeing it; redaction before output is cut; secrets only go to approved hosts.
+- **Connections.** 70 service APIs (GitHub, Slack, Google, Microsoft, Stripe, OpenAI, Anthropic and more) as agent tools, with tokens or OAuth, read/change separation, pagination and logos in the dashboard.
+- **Webhooks.** GitHub, Slack, Stripe or any service that signs its requests can start a task (`kite hook`, `POST /hooks/{name}`): signature check, replay window, deduplication, rate limit, read-only by default.
+- **Subagents.** Parallel writers in isolated workspace copies with a gated merge.
+- **SecurityBot.** `kite security`, a built-in security-review agent with a step budget and a written report.
+- **Evals, receipts and undo.** `kite eval`, signed run receipts that verify anywhere, resume from checkpoints, undo and what-if guards.
+- **HTTP API and dashboard.** `kite serve` with API keys, per-key rate limits, server-sent events, remote approvals, notifications, stats, apps, skills, secrets and connections. Keys created over the API are limited to themselves.
+- **SDKs.** Go client in `pkg/client`; TypeScript SDK `@devmoos/kite-sdk`.
+- **Distribution.** Binaries for Linux, macOS and Windows (amd64, arm64); `kite.exe` with icon, version information and manifest; install scripts for shell and PowerShell; container image `ghcr.io/devmoos/kite`.
+
+[Unreleased]: https://github.com/devmoos/kite/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/devmoos/kite/releases/tag/v0.2.0

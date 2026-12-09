@@ -1,8 +1,19 @@
-# @kite/sdk
+# @devmoos/kite-sdk
 
 TypeScript client for the Kite HTTP API (`kite serve`). No runtime dependencies. It uses the global `fetch`, so it runs on Node 18+ and in browsers. ESM only.
 
 See [docs/API.md](../../docs/API.md) for the endpoints.
+
+## Install
+
+The package is published to [GitHub Packages](https://github.com/devmoos/kite/pkgs/npm/kite-sdk) with every release. Point the `@devmoos` scope at that registry once, then install:
+
+```bash
+echo "@devmoos:registry=https://npm.pkg.github.com" >> .npmrc
+npm install @devmoos/kite-sdk
+```
+
+GitHub Packages asks for a login even for public packages: add a token with the `read:packages` scope as `//npm.pkg.github.com/:_authToken=…` in your user `~/.npmrc`.
 
 ## Build
 
@@ -15,7 +26,7 @@ npm test        # node:test against a fake server
 ## Usage
 
 ```ts
-import { KiteClient, KiteError } from "@kite/sdk";
+import { KiteClient, KiteError } from "@devmoos/kite-sdk";
 
 const kite = new KiteClient({ baseUrl: "http://127.0.0.1:7878", apiKey: process.env.KITE_API_KEY });
 

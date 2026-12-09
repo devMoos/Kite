@@ -26,6 +26,9 @@ jobs:
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq bubblewrap
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: gofmt
+        if: runner.os == 'Linux'
+        run: test -z "$(gofmt -l internal pkg cmd)" || { gofmt -l internal pkg cmd; exit 1; }
       - run: go vet ./...
       # The race detector needs cgo and a C toolchain, which the Windows
       # runner does not provide for this build (CGO is off: the SQLite driver
@@ -51,6 +54,27 @@ jobs:
           go test -count=1 -v -run 'PutBack|HiddenFromCommandOutput|ShellWritesAreTracked' ./internal/agent | grep -E '^(--- |\s+--- |ok|FAIL)|_test\.go:'
           go test -count=1 -run 'TestPosixIsolationHoldsForARealCommand/landlock' ./internal/sandbox
       - run: go build -o kite-bin ./cmd/kite
+  sdk:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: sdk/typescript
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: docker build --build-arg VERSION=ci --build-arg COMMIT=${{ github.sha }} -t kite:ci .
+      # the image starts the server and answers the health check
+      - run: |
+          docker run --rm kite:ci version
+          docker run -d --name kite -p 7878:7878 kite:ci
+          for i in $(seq 1 20); do curl -fsS http://127.0.0.1:7878/api/health && break; sleep 1; done
+          curl -fsS http://127.0.0.1:7878/api/health || { docker logs kite 2>&1 | tail -20; exit 1; }
   cross:
     runs-on: ubuntu-latest
     steps:

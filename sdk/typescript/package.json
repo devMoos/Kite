@@ -1,6 +1,6 @@
 {
-  "name": "@kite/sdk",
-  "version": "0.1.0",
+  "name": "@devmoos/kite-sdk",
+  "version": "0.2.0",
   "description": "TypeScript client for the Kite HTTP API (kite serve)",
   "license": "Apache-2.0",
   "type": "module",
@@ -27,5 +27,17 @@
   },
   "devDependencies": {
     "typescript": "^7.0.2"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devmoos/kite.git",
+    "directory": "sdk/typescript"
+  },
+  "homepage": "https://github.com/devmoos/kite/tree/HEAD/sdk/typescript",
+  "bugs": {
+    "url": "https://github.com/devmoos/kite/issues"
+  },
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com"
   }
 }

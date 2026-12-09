@@ -1,0 +1,13 @@
+# Reviews are requested from these owners automatically.
+# The last matching line wins.
+
+*                       @devMoos
+
+# Security-sensitive code
+/internal/policy/       @devMoos
+/internal/sandbox/      @devMoos
+/internal/vault/        @devMoos
+/internal/hooks/        @devMoos
+/internal/server/       @devMoos
+/.github/workflows/     @devMoos
+/scripts/               @devMoos

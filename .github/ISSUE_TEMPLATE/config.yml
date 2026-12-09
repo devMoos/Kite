@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/devmoos/kite/security/advisories/new
+    about: Report security problems privately, not in a public issue.
+  - name: Documentation
+    url: https://github.com/devmoos/kite/tree/HEAD/docs
+    about: Architecture, security model, HTTP API, tools and connections.

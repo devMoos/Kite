@@ -1,0 +1,32 @@
+name: New connection
+description: Ask for a service to be added to the connections catalog.
+labels: [connections]
+body:
+  - type: input
+    id: service
+    attributes:
+      label: Service
+      placeholder: e.g. Basecamp
+    validations:
+      required: true
+  - type: input
+    id: docs
+    attributes:
+      label: API reference
+      description: Link to the public API documentation.
+    validations:
+      required: true
+  - type: dropdown
+    id: auth
+    attributes:
+      label: Authentication
+      options: [API token, OAuth 2, Basic, Other or unknown]
+    validations:
+      required: true
+  - type: textarea
+    id: operations
+    attributes:
+      label: Operations you need
+      description: What the agent should be able to read or change.
+    validations:
+      required: true

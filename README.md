@@ -1,5 +1,10 @@
 # Kite
 
+[![CI](https://github.com/devmoos/kite/actions/workflows/ci.yml/badge.svg)](https://github.com/devmoos/kite/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/devmoos/kite?sort=semver)](https://github.com/devmoos/kite/releases/latest)
+[![Go Reference](https://pkg.go.dev/badge/github.com/devmoos/kite.svg)](https://pkg.go.dev/github.com/devmoos/kite/pkg/client)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+
 **A lightweight, secure, cost-aware agent runtime for coding and automation.**
 Single Go binary, runs on Linux, Windows and macOS. Model-agnostic, DeepSeek by default.
 
@@ -56,6 +61,14 @@ The scripts install the latest release; set `KITE_VERSION=v0.2.0` (PowerShell: `
 make build          # ./kite
 make dist           # cross-compile linux/windows/darwin × amd64/arm64 into dist/
 ```
+
+**Container (Linux amd64/arm64):**
+
+```bash
+docker run -p 7878:7878 -v kite-data:/home/kite/.kite -v "$PWD:/home/kite/work" ghcr.io/devmoos/kite
+```
+
+The container runs `kite serve` on port 7878 and prints its first API key once. Workspaces must be under `/home/kite`; mount your project at `/home/kite/work`. The dashboard's local-only actions (adding secrets, connections and webhooks) are refused from outside the container: run `docker exec -it <container> kite …` for those.
 
 On Windows without make, run `.\scripts\build.ps1`, which produces `kite.exe`. The build is pure Go (no cgo), so cross-compiling needs no extra toolchains. Release builds also carry the icon, version information and manifest of `kite.exe` (`scripts/windows/resources.sh`, needs `llvm-windres`).
 
@@ -195,6 +208,17 @@ c.Stream(ctx, s.ID, 0, func(e client.Event) bool { fmt.Println(e.Type); return e
 
 A TypeScript SDK (no dependencies, Node 18+ and browsers) is in [`sdk/typescript`](sdk/typescript).
 
+## Packages
+
+| Package | Where | Install |
+|---|---|---|
+| `kite` binaries | [GitHub Releases](https://github.com/devmoos/kite/releases) | see [Download](#download) |
+| Container image | [ghcr.io/devmoos/kite](https://github.com/devmoos/kite/pkgs/container/kite) | `docker pull ghcr.io/devmoos/kite` |
+| TypeScript SDK | [@devmoos/kite-sdk](https://github.com/devmoos/kite/pkgs/npm/kite-sdk) on GitHub Packages | see [sdk/typescript](sdk/typescript#install) |
+| Go client | [`github.com/devmoos/kite/pkg/client`](https://pkg.go.dev/github.com/devmoos/kite/pkg/client) | `go get github.com/devmoos/kite@latest` |
+
+Every tag `v*` publishes all of them; see [CHANGELOG.md](CHANGELOG.md) for what changed.
+
 ## Documentation
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): components and the life of a task
@@ -208,7 +232,7 @@ A TypeScript SDK (no dependencies, Node 18+ and browsers) is in [`sdk/typescript
 
 ## Status
 
-Kite is an early MVP (`0.1.0-dev`). Known limits:
+Kite is an early release (`0.2.0`). Known limits:
 - OS-level isolation is on by default where the platform offers it: bubblewrap on Linux (Landlock where bubblewrap cannot start), `sandbox-exec` on macOS, a job object with a low-integrity token on Windows. `kite doctor` shows what is active. CI runs real commands under each of them.
 - There is no team/Postgres mode yet: one user, SQLite.
 - Model prices in the default config must be verified against the providers.
@@ -220,6 +244,10 @@ go test ./...          # unit + end-to-end tests (fake model provider, fake MCP 
 go test -race ./...
 GOOS=windows go vet ./...
 ```
+
+## Contributing
+
+Work happens on short-lived branches merged into `main` through reviewed pull requests with green CI. [CONTRIBUTING.md](CONTRIBUTING.md) describes the branches, the review rules and how releases are made. Report security problems privately as described in [SECURITY.md](SECURITY.md). Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md).
 
 ## License
 

@@ -1,0 +1,12 @@
+.git
+.github
+dist
+docs
+evals
+sdk
+kite
+kite.exe
+*.db
+*.db-wal
+*.db-shm
+cmd/kite/rsrc_windows_*.syso
