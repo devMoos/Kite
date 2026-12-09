@@ -21,6 +21,7 @@ kite security --mode threat-model --focus "the upload path" --out docs/threat-mo
 | `--diff <range>` | the git range under review; required with `--mode diff` |
 | `--out <file>` | where the report goes, inside the project (default `SECURITY-REVIEW.md`) |
 | `--focus "<text>"` | what to look at first |
+| `--deep` | audit mode: four lens passes at once, then a refutation pass, then the report (see below) |
 | `--route <mode>` | the router mode (`--mode` in `kite run`): `auto`, `fast`, `smart`, `max`, `cheap`, `local` |
 | `--model`, `--budget`, `--yes`, `--json`, `-v` | as in `kite run` |
 
@@ -39,7 +40,9 @@ The command exits 0 when the report was written, and 1 when the run failed or no
 
 **Replacing it.** A skill named `securitybot` in `.kite/skills/` or in your user skills folder is used in place of the built-in one, by `use_skill` and the dashboard. `kite security` always uses the built-in prompt.
 
-**Limits.** The prompt's "fan out by lens, then a refutation pass" runs inside one session, through Kite's ordinary read-only subagents when the model chooses to use them; there is no dedicated orchestration for it. How good a review is depends on the model you run it with. Kite's tests cover that the bot starts with the right prompt and cannot write outside its report, not the quality of its findings.
+**`--deep`.** The prompt's "fan out by lens, then refute" as separate sessions. Four read-only passes run at the same time, one per lens (authentication, authorization and API; secrets and cryptography; injection, filesystem and sandbox; supply chain and CI). They can read and search but not run or write, so they ask for nothing. A fifth read-only pass gets all their findings with one job: refute each. Only then does the session described above start, with the lens reports and the verdicts attached, to prove what survived and write the report. A lens that fails is named in the report's ledger; if all four fail the command stops. It costs about six runs.
+
+**Limits.** Without `--deep` the fan-out happens only if the model chooses to use Kite's ordinary read-only subagents. How good a review is depends on the model you run it with. Kite's tests cover that the bot starts with the right prompt and cannot write outside its report, not the quality of its findings.
 
 ## Outside Kite
 

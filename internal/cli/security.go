@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/devmoos/kite/internal/agent"
 	"github.com/devmoos/kite/internal/config"
@@ -18,7 +19,7 @@ import (
 
 func init() {
 	register(command{name: "security", summary: "security review of a project by the built-in SecurityBot (it writes a report, nothing else)",
-		usage: `security [path] [--mode triage|audit|diff|threat-model] [--diff <range>] [--out <file>] [--focus "<text>"]
+		usage: `security [path] [--mode triage|audit|diff|threat-model] [--diff <range>] [--out <file>] [--focus "<text>"] [--deep]
           [--route auto|fast|smart|max|cheap|local] [--model <alias>] [--budget <usd>] [--yes] [--json] [-v]`, run: cmdSecurity})
 }
 
@@ -93,6 +94,7 @@ func cmdSecurity(ctx context.Context, app *App, args []string) error {
 	model := fs.String("model", "", "pin a model alias (see `kite models`)")
 	budget := fs.Float64("budget", 0, "budget in USD (default from config)")
 	yes := fs.Bool("yes", false, "approve every 'ask' decision automatically (denies still apply)")
+	deep := fs.Bool("deep", false, "audit mode only: four lens passes in parallel, then a refutation pass, before the report is written")
 	jsonOut := fs.Bool("json", false, "print events as JSON lines")
 	verbose := fs.Bool("v", false, "verbose output")
 	pos, err := parseFlags(fs, args)
@@ -115,6 +117,37 @@ func cmdSecurity(ctx context.Context, app *App, args []string) error {
 		return err
 	}
 	plan.Options.Mode, plan.Options.Pin, plan.Options.BudgetUSD = *route, *model, *budget
+	if *deep {
+		if strings.ToLower(*mode) != "audit" {
+			return errors.New("--deep goes with --mode audit")
+		}
+		// the lens and refutation passes only read: no commands, no writes, nothing to approve
+		pass := func(ctx context.Context, label, task string) (string, error) {
+			fmt.Fprintf(app.Out, "· %s: started\n", label)
+			opts := plan.Options
+			opts.Invariants = nil
+			a, err := agent.New(ctx, app.deps(nil, nil), plan.Workspace, "read-only", opts)
+			if err != nil {
+				return "", err
+			}
+			defer a.Close()
+			res, err := a.Run(ctx, task)
+			if res == nil || strings.TrimSpace(res.Final) == "" {
+				if err == nil {
+					err = errors.New("the pass returned nothing")
+				}
+				fmt.Fprintf(app.Out, "· %s: failed: %v\n", label, err)
+				return "", err
+			}
+			fmt.Fprintf(app.Out, "· %s: done (%d steps, $%.4f)\n", label, res.Steps, res.CostUSD)
+			return res.Final, nil
+		}
+		task, err := deepSecurity(ctx, plan, pass)
+		if err != nil {
+			return err
+		}
+		plan.Task = task
+	}
 	r := ui.NewRenderer(*verbose, *jsonOut)
 	var ap agent.Approver = &ui.TerminalApprover{In: bufio.NewReader(os.Stdin), Renderer: r, AutoApprove: *yes}
 	if !isTerminal(os.Stdin) && !*yes {
@@ -143,4 +176,66 @@ func cmdSecurity(ctx context.Context, app *App, args []string) error {
 		return exitError(1)
 	}
 	return runErr
+}
+
+// securityLenses are the four passes the prompt asks for on a large target.
+var securityLenses = []struct{ ID, Scope string }{
+	{"A", "authentication, authorization and the API surface"},
+	{"B", "secrets and cryptography"},
+	{"C", "injection, filesystem and sandbox"},
+	{"D", "supply chain and CI"},
+}
+
+const maxLensReport = 24000
+
+// deepSecurity runs the prompt's fan-out: one read-only pass per lens, at the
+// same time, then a fresh reader whose only job is to refute what they found.
+// It returns the task for the final pass, which proves what survived and
+// writes the report. A lens that fails is named in that task, not hidden.
+func deepSecurity(ctx context.Context, plan *securityRun, pass func(ctx context.Context, label, task string) (string, error)) (string, error) {
+	reports := make([]string, len(securityLenses))
+	errs := make([]error, len(securityLenses))
+	var wg sync.WaitGroup
+	for i, l := range securityLenses {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			task := fmt.Sprintf("Mode: AUDIT, lens %s: %s. Target: %s (this workspace).\n\n"+
+				"This is one of four parallel lens passes. Stay inside your lens. You can read and search but not run commands or write files in this pass: "+
+				"give your findings in your answer, each with the nine evidence items, and for item 7 say exactly what should be run to prove it. "+
+				"Keep smells apart from findings. End with the coverage ledger for your lens.", l.ID, l.Scope, plan.Workspace)
+			reports[i], errs[i] = pass(ctx, "lens "+l.ID+" ("+l.Scope+")", task)
+		}()
+	}
+	wg.Wait()
+	if ctx.Err() != nil {
+		return "", ctx.Err()
+	}
+	var found strings.Builder
+	ok := 0
+	for i, l := range securityLenses {
+		fmt.Fprintf(&found, "## Lens %s: %s\n\n", l.ID, l.Scope)
+		if errs[i] != nil {
+			fmt.Fprintf(&found, "(this pass failed and reported nothing: %v)\n\n", errs[i])
+			continue
+		}
+		ok++
+		r := reports[i]
+		if len(r) > maxLensReport {
+			r = r[:maxLensReport] + "\n… (cut)"
+		}
+		found.WriteString(r + "\n\n")
+	}
+	if ok == 0 {
+		return "", fmt.Errorf("every lens pass failed; the first error: %w", errs[0])
+	}
+	refuted, err := pass(ctx, "refutation", fmt.Sprintf("You are SecurityBot in refutation mode. Someone reported the attached findings against %s (this workspace). "+
+		"For each, find the strongest argument that it is NOT exploitable: the guard up the stack, the input that cannot reach the sink, the deployment that makes it moot. "+
+		"Read the code yourself; do not take the report's quotes on trust. Keep, downgrade or drop. Say which, and why, finding by finding.\n\n%s", plan.Workspace, found.String()))
+	if err != nil {
+		refuted = "(the refutation pass failed: " + err.Error() + ". Refute each finding yourself before reporting it.)"
+	}
+	return plan.Task + "\n\nFour lens passes and a refutation pass have already run; their output follows. Report only what survived the refutation, at the severity it was left with. " +
+		"Verify by execution what can be verified, fill the gaps the lenses left in the coverage matrix, and say in the ledger which passes ran and which failed.\n\n" +
+		"# Lens reports\n\n" + found.String() + "# Refutation\n\n" + refuted, nil
 }

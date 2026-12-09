@@ -155,8 +155,8 @@ kite models [--check]     models, prices, tiers, availability
 kite plugin add github    MCP plugins: add | list | catalog | remove | permissions | tools | enable | disable
 kite secrets              local vault: set | list | remove | lock | unlock | passwd | export | import
 kite skills               instructions loaded on demand: list | new <name> | show <name>
-kite receipt <session>    signed summary of a run (--verify <file>)
-kite security [path]      security review by the built-in SecurityBot (--mode triage|audit|diff|threat-model)
+kite receipt <session>    signed summary of a run (--verify <file> [--pubkey <hex>], checkable on any machine)
+kite security [path]      security review by the built-in SecurityBot (--mode triage|audit|diff|threat-model, --deep)
 kite update               check for a newer release
 kite serve                HTTP API + dashboard
 kite keys create <name>   API keys for the HTTP API
@@ -195,7 +195,7 @@ A TypeScript SDK (no dependencies, Node 18+ and browsers) is in [`sdk/typescript
 ## Status
 
 Kite is an early MVP (`0.1.0-dev`). Known limits:
-- OS-level isolation is on by default where the platform offers it: bubblewrap on Linux, `sandbox-exec` on macOS, a job object on Windows (file restriction there is opt-in, `sandbox.isolation: strict`). `kite doctor` shows what is active. The macOS and Windows paths have not been run on real machines yet.
+- OS-level isolation is on by default where the platform offers it: bubblewrap on Linux, `sandbox-exec` on macOS, a job object on Windows (file restriction there is opt-in, `sandbox.isolation: strict`). `kite doctor` shows what is active. CI runs real commands under each of them.
 - There is no team/Postgres mode yet: one user, SQLite.
 - Model prices in the default config must be verified against the providers.
 

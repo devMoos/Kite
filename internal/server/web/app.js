@@ -80,6 +80,25 @@ async function api(path, opts = {}) {
   if (!res.ok) throw new Error(body.error || res.statusText);
   return body;
 }
+// EventSource cannot send an Authorization header. The stream is opened with
+// a short-lived token made for streams, so the API key never appears in a
+// URL (and so not in server logs or browser history). The token expires, so
+// a dropped stream asks for a new one and resumes after the last event seen.
+function openStream(path, attach) {
+  let es = null, closed = false, last = 0, timer = null;
+  const again = (ms) => { if (!closed) timer = setTimeout(connect, ms); };
+  const connect = async () => {
+    if (closed) return;
+    let tok;
+    try { tok = (await api("/auth/stream-token", { method: "POST" })).stream_token; } catch (ex) { if (ex.message !== "unauthorized") again(4000); return; }
+    if (closed) return;
+    es = new EventSource(`${path}?stream_token=${encodeURIComponent(tok)}` + (last ? `&after=${last}` : ""));
+    attach(es, (e) => { const id = Number(e.lastEventId); if (id > last) last = id; });
+    es.onerror = () => { es.close(); again(3000); };
+  };
+  connect();
+  return { close() { closed = true; clearTimeout(timer); if (es) es.close(); } };
+}
 const usd = (v) => {
   v = Number(v || 0);
   if (v === 0) return "$0.00";
@@ -244,8 +263,7 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeNotif
 function startNotifs() {
   if (notif.es || !state.key) return;
   api("/notifications?limit=30").then(r => { notif.items = r.items || []; notif.unread = r.unread || 0; paintBell(); }).catch(() => {});
-  notif.es = new EventSource(`/notifications/events?token=${encodeURIComponent(state.key)}`);
-  notif.es.addEventListener("notification", (e) => {
+  notif.es = openStream("/notifications/events", (es) => es.addEventListener("notification", (e) => {
     let n; try { n = JSON.parse(e.data); } catch { return; }
     if (notif.items.some(x => x.id === n.id)) return;
     notif.items.unshift(n);
@@ -260,7 +278,7 @@ function startNotifs() {
       const d = new Notification(n.title, { body: n.body || "", tag: n.id });
       d.onclick = () => { window.focus(); if (n.session_id) location.hash = "#/session/" + n.session_id; d.close(); };
     }
-  });
+  }));
   api("/update").catch(() => {}); // a new release, if any, arrives as a notification
 }
 function stopNotifs() { if (notif.es) { notif.es.close(); notif.es = null; } notif.items = []; notif.unread = 0; paintBell(); closeNotifs(); }
@@ -1720,6 +1738,13 @@ async function renderSession(id) {
         if (!(data.files || []).length) { files.replaceChildren(emptyScene(sceneDoc(), "No file changes.")); feed.querySelectorAll(".undo-btn").forEach(b => b.remove()); }
         refreshChanges();
         break;
+      case "command_reverted": {
+        const back = data.paths || [], stuck = data.not_reverted || [];
+        if (back.length) row("undo", "warn", h("b", {}, "Changes put back"), " ", h("span", { class: "muted" }, `a command changed ${back.join(", ")}, which a guard forbids`));
+        if (stuck.length) row("alert", "bad", h("b", {}, "Guard broken"), " ", h("span", { class: "muted" }, `could not put back ${stuck.join(", ")}`));
+        break;
+      }
+      case "resumed": row("alert", "warn", h("b", {}, "Picked up after an interruption"), " ", h("span", { class: "muted" }, `the previous run stopped in state ${data.from_state || "?"} and never finished`)); break;
       case "reverted": row("undo", "ok", h("b", {}, "Changes undone"), " ", h("span", { class: "muted" }, `${data.files} file${data.files === 1 ? "" : "s"} restored`)); break;
       case "subagent": {
         agentsCard.hidden = false;
@@ -1811,12 +1836,13 @@ async function renderSession(id) {
   refreshChanges();
   refreshRunning();
   api(`/sessions/${s.id}/approvals`).then(list => list.forEach(r => showApproval(r))).catch(() => {});
-  const es = new EventSource(`/sessions/${encodeURIComponent(s.id)}/events?token=${encodeURIComponent(state.key)}`);
-  state.es = es;
-  const types = ["delta", "assistant", "tool_call", "tool_result", "policy", "approval_request", "approval", "state", "route", "fallback", "usage", "spec", "schedule", "plan", "foresight", "verify", "verify_vacuous", "precheck", "trajectory", "merge", "deferred", "file_changed", "changes", "subagent", "memory", "compact", "warning", "model_error", "done", "session", "reverted", "secret_use", "plugin", "skill", "hook", "tools_found"];
-  for (const t of types) es.addEventListener(t, (e) => {
-    const ev = JSON.parse(e.data);
-    add(ev.type, ev.data, ev.time);
+  const types = ["delta", "assistant", "tool_call", "tool_result", "policy", "approval_request", "approval", "state", "route", "fallback", "usage", "spec", "schedule", "plan", "foresight", "verify", "verify_vacuous", "precheck", "trajectory", "merge", "deferred", "file_changed", "changes", "subagent", "memory", "compact", "warning", "model_error", "done", "session", "reverted", "secret_use", "plugin", "skill", "hook", "tools_found", "command_reverted", "resumed"];
+  state.es = openStream(`/sessions/${encodeURIComponent(s.id)}/events`, (es, seen) => {
+    for (const t of types) es.addEventListener(t, (e) => {
+      seen(e);
+      const ev = JSON.parse(e.data);
+      add(ev.type, ev.data, ev.time);
+    });
   });
 }
 

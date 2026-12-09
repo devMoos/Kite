@@ -97,6 +97,10 @@ func testConfig(url string) *config.Config {
 	cfg.Providers = map[string]config.Provider{"fake": {BaseURL: url, Local: true}}
 	cfg.Models = map[string]config.Model{"fake": {Provider: "fake", ID: "fake-1", ContextWindow: 100000, Price: config.Price{Input: 1, CachedInput: 0.1, Output: 2}}}
 	cfg.Tiers = map[string][]string{"fast": {"fake"}, "standard": {"fake"}, "strong": {"fake"}, "long": {"fake"}, "local": {"fake"}}
+	// These tests are about the agent's own logic and must give the same
+	// result on every machine. OS isolation has its tests in the sandbox
+	// package, and TestIsolationKeepsGuardedPathsReadOnly here.
+	cfg.Sandbox.Isolation = "none"
 	return cfg
 }
 

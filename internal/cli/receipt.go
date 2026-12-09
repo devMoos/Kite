@@ -7,15 +7,17 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/devmoos/kite/internal/agent"
+	"github.com/devmoos/kite/internal/store"
 	"github.com/devmoos/kite/internal/update"
 	"github.com/devmoos/kite/internal/version"
 )
 
 func init() {
-	register(command{name: "receipt", summary: "a checkable record of a run: hash chain over its events plus the invariant verdict", usage: "receipt <session-id> [--out file] | receipt --verify <file>", run: cmdReceipt})
+	register(command{name: "receipt", summary: "a signed, checkable record of a run: hash chain over its events plus the invariant verdict", usage: "receipt <session-id> [--out file] | receipt --verify <file> [--pubkey <hex>] | receipt --public-key", run: cmdReceipt})
 	register(command{name: "update", summary: "check whether a newer Kite release exists", usage: "update", run: cmdUpdate})
 }
 
@@ -23,9 +25,19 @@ func cmdReceipt(ctx context.Context, app *App, args []string) error {
 	fs := flag.NewFlagSet("receipt", flag.ContinueOnError)
 	verify := fs.String("verify", "", "check a receipt file against the stored log")
 	out := fs.String("out", "", "write the receipt to this file instead of printing it")
+	pubkey := fs.String("pubkey", "", "with --verify: the public key the receipt must be signed with (hex, from --public-key on the issuing machine)")
+	showKey := fs.Bool("public-key", false, "print this installation's public receipt key")
 	id, rest := splitID(args)
 	if err := fs.Parse(rest); err != nil {
 		return err
+	}
+	if *showKey {
+		key, err := agent.ReceiptKey(app.Dir)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintln(app.Out, agent.PublicKeyHex(key))
+		return nil
 	}
 	if *verify != "" {
 		b, err := os.ReadFile(*verify)
@@ -36,14 +48,33 @@ func cmdReceipt(ctx context.Context, app *App, args []string) error {
 		if err := json.Unmarshal(b, &r); err != nil {
 			return fmt.Errorf("%s: %w", *verify, err)
 		}
-		signed := "not signed, so its own fields are unprotected"
-		if key, err := agent.ReceiptKey(app.Dir); err != nil {
-			signed = "signature not checked: " + err.Error()
-		} else if err := r.CheckSignature(key); err == nil {
-			signed = "signed by this installation"
-		} else if !errors.Is(err, agent.ErrUnsigned) {
+		// 1. the receipt itself: needs no access to the run
+		signed, intact := "", false
+		local := ""
+		if key, err := agent.ReceiptKey(app.Dir); err == nil {
+			local = agent.PublicKeyHex(key)
+		}
+		switch err := r.CheckSignature(*pubkey); {
+		case errors.Is(err, agent.ErrUnsigned):
+			signed = "not signed, so its own fields are unprotected"
+		case err != nil:
 			fmt.Fprintf(app.Out, "MISMATCH: %v\n", err)
 			return exitError(1)
+		case *pubkey != "":
+			signed, intact = "signature valid, by the key you named", true
+		case local != "" && strings.EqualFold(local, r.PublicKey):
+			signed, intact = "signature valid, by this installation", true
+		default:
+			signed, intact = "signature valid, by key "+r.KeyID+" (not this installation's; name the key you expect with --pubkey)", true
+		}
+		// 2. the log it was made from, where that log is
+		if _, err := app.Store.GetSession(ctx, r.SessionID); errors.Is(err, store.ErrNotFound) {
+			if !intact {
+				fmt.Fprintf(app.Out, "MISMATCH: the run %s is not on this machine and the receipt is %s: nothing vouches for it\n", r.SessionID, signed)
+				return exitError(1)
+			}
+			fmt.Fprintf(app.Out, "OK: %s. The run %s is not stored on this machine, so its log was not compared (%d events, invariants hold: %v)\n", signed, r.SessionID, r.Events, r.OK)
+			return nil
 		}
 		if err := agent.VerifyReceipt(ctx, app.Store, &r); err != nil {
 			fmt.Fprintf(app.Out, "MISMATCH: %v\n", err)

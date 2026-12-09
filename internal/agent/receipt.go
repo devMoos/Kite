@@ -2,7 +2,7 @@ package agent
 
 import (
 	"context"
-	"crypto/hmac"
+	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -47,32 +47,38 @@ type Receipt struct {
 	Violations []Violation `json:"violations"`
 	IssuedAt   time.Time   `json:"issued_at"`
 	Kite       string      `json:"kite"`
-	// KeyID and Signature bind the receipt to the installation that issued
-	// it: an HMAC-SHA256 over every other field, made with a key that never
-	// leaves that machine. Without them a receipt only proves that the log
-	// matches it, not who wrote it or that its fields were left alone.
+	// Alg, PublicKey, KeyID and Signature make the receipt checkable by
+	// anyone: an Ed25519 signature over every other field. The private key
+	// never leaves the machine that issued the receipt; the public key
+	// travels with it, and a reader who knows which key to expect pins it.
+	Alg       string `json:"alg,omitempty"`
+	PublicKey string `json:"public_key,omitempty"`
 	KeyID     string `json:"key_id,omitempty"`
 	Signature string `json:"signature,omitempty"`
 }
 
+// ReceiptAlg is the signature scheme of receipts.
+const ReceiptAlg = "ed25519"
+
 // ReceiptKey returns this installation's signing key, creating it on first
-// use. It lives beside the database, readable by the owner only.
-func ReceiptKey(dir string) ([]byte, error) {
+// use. The file holds the 32-byte seed in hex, beside the database, readable
+// by the owner only.
+func ReceiptKey(dir string) (ed25519.PrivateKey, error) {
 	if dir == "" {
 		return nil, errors.New("no Kite directory to keep the receipt key in")
 	}
 	path := filepath.Join(dir, "receipt.key")
 	if b, err := os.ReadFile(path); err == nil {
-		key, err := hex.DecodeString(strings.TrimSpace(string(b)))
-		if err != nil || len(key) < 32 {
+		seed, err := hex.DecodeString(strings.TrimSpace(string(b)))
+		if err != nil || len(seed) != ed25519.SeedSize {
 			return nil, fmt.Errorf("%s is not a receipt key", path)
 		}
-		return key, nil
+		return ed25519.NewKeyFromSeed(seed), nil
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
-	key := make([]byte, 32)
-	if _, err := rand.Read(key); err != nil {
+	seed := make([]byte, ed25519.SeedSize)
+	if _, err := rand.Read(seed); err != nil {
 		return nil, err
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -85,52 +91,65 @@ func ReceiptKey(dir string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	_, werr := f.WriteString(hex.EncodeToString(key) + "\n")
+	_, werr := f.WriteString(hex.EncodeToString(seed) + "\n")
 	if cerr := f.Close(); werr == nil {
 		werr = cerr
 	}
 	if werr != nil {
 		return nil, werr
 	}
-	return key, nil
+	return ed25519.NewKeyFromSeed(seed), nil
 }
 
-func keyID(key []byte) string {
-	sum := sha256.Sum256(append([]byte("kite receipt key\x00"), key...))
+// PublicKeyHex is the public half of a receipt key, as it appears in receipts.
+func PublicKeyHex(key ed25519.PrivateKey) string {
+	return hex.EncodeToString(key.Public().(ed25519.PublicKey))
+}
+
+func keyID(pub []byte) string {
+	sum := sha256.Sum256(pub)
 	return hex.EncodeToString(sum[:6])
 }
 
-func (r *Receipt) mac(key []byte) string {
+// signedBytes is what the signature covers: the receipt without it.
+func (r *Receipt) signedBytes() []byte {
 	c := *r
 	c.Signature = ""
 	body, _ := json.Marshal(&c)
-	m := hmac.New(sha256.New, key)
-	m.Write(body)
-	return hex.EncodeToString(m.Sum(nil))
+	return body
 }
 
-// Sign binds the receipt to the key.
-func (r *Receipt) Sign(key []byte) {
-	r.KeyID = keyID(key)
-	r.Signature = r.mac(key)
+// Sign signs the receipt.
+func (r *Receipt) Sign(key ed25519.PrivateKey) {
+	pub := key.Public().(ed25519.PublicKey)
+	r.Alg, r.PublicKey, r.KeyID = ReceiptAlg, hex.EncodeToString(pub), keyID(pub)
+	r.Signature = hex.EncodeToString(ed25519.Sign(key, r.signedBytes()))
 }
 
 // ErrUnsigned is returned for a receipt that carries no signature.
 var ErrUnsigned = errors.New("the receipt is not signed")
 
-// CheckSignature reports whether the receipt was issued with this key and
-// has not been edited since.
-func (r *Receipt) CheckSignature(key []byte) error {
+// CheckSignature reports whether the receipt is intact: signed by the key it
+// names and not edited since. It needs nothing but the receipt, so it works
+// on any machine. That alone does not say whose key it is; pass the public
+// key you expect (hex) as trusted to pin it, or "" to skip that.
+func (r *Receipt) CheckSignature(trusted string) error {
 	switch {
 	case r.Signature == "":
 		return ErrUnsigned
-	case r.KeyID != keyID(key):
-		return fmt.Errorf("the receipt was signed with another key (%s), not this installation's (%s)", r.KeyID, keyID(key))
+	case r.Alg != ReceiptAlg:
+		return fmt.Errorf("the receipt uses an older signature format (%q) that only the issuing machine could check; make a new receipt", r.Alg)
 	}
-	got, err := hex.DecodeString(r.Signature)
-	want, _ := hex.DecodeString(r.mac(key))
-	if err != nil || !hmac.Equal(got, want) {
+	pub, err := hex.DecodeString(r.PublicKey)
+	if err != nil || len(pub) != ed25519.PublicKeySize {
+		return errors.New("the receipt's public key is malformed")
+	}
+	sig, err := hex.DecodeString(r.Signature)
+	if err != nil || !ed25519.Verify(ed25519.PublicKey(pub), r.signedBytes(), sig) {
 		return errors.New("the signature does not match: the receipt was edited after it was issued")
+	}
+	if trusted = strings.ToLower(strings.TrimSpace(trusted)); trusted != "" && trusted != strings.ToLower(r.PublicKey) {
+		return fmt.Errorf("the receipt is intact, but it was signed with another key (%s) than the one expected", r.KeyID)
 	}
 	return nil
 }

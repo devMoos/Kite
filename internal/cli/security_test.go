@@ -1,9 +1,13 @@
 package cli
 
 import (
+	"context"
+	"errors"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 )
 
 func TestPlanSecurity(t *testing.T) {
@@ -38,5 +42,57 @@ func TestPlanSecurity(t *testing.T) {
 		if _, err := planSecurity(ws, bad[0], bad[1], bad[2], bad[3]); err == nil {
 			t.Errorf("%s was accepted", name)
 		}
+	}
+}
+
+func TestDeepSecurityFansOutAndRefutes(t *testing.T) {
+	plan, err := planSecurity(t.TempDir(), "audit", "", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var labels []string
+	running, peak := 0, 0
+	var refuteTask string
+	pass := func(ctx context.Context, label, task string) (string, error) {
+		mu.Lock()
+		labels = append(labels, label)
+		running++
+		if running > peak {
+			peak = running
+		}
+		mu.Unlock()
+		defer func() { mu.Lock(); running--; mu.Unlock() }()
+		switch {
+		case label == "refutation":
+			refuteTask = task
+			return "F1: keep, high. F2: drop, the guard is in auth().", nil
+		case strings.HasPrefix(label, "lens C"):
+			return "", errors.New("model unavailable")
+		}
+		time.Sleep(30 * time.Millisecond) // long enough for the lenses to overlap
+		return "finding from " + label, nil
+	}
+	task, err := deepSecurity(context.Background(), plan, pass)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(labels) != 5 || labels[4] != "refutation" {
+		t.Fatalf("passes: %v", labels)
+	}
+	if peak < 2 {
+		t.Errorf("the lenses ran one after another (peak %d at once)", peak)
+	}
+	for _, want := range []string{"finding from lens A", "finding from lens B", "finding from lens D", "Lens C", "model unavailable"} {
+		if !strings.Contains(refuteTask, want) {
+			t.Errorf("the refutation pass was not given %q", want)
+		}
+	}
+	if !strings.HasPrefix(task, plan.Task) || !strings.Contains(task, "F2: drop, the guard is in auth().") || !strings.Contains(task, "finding from lens A") {
+		t.Fatalf("the final task lacks the passes' output: %q", task)
+	}
+	// nothing to work from is an error, not an empty report
+	if _, err := deepSecurity(context.Background(), plan, func(context.Context, string, string) (string, error) { return "", errors.New("down") }); err == nil {
+		t.Fatal("a review with no lens output went ahead")
 	}
 }

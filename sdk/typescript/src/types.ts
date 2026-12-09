@@ -409,9 +409,13 @@ export interface Receipt {
   violations: Array<Record<string, unknown>>;
   issued_at: string;
   kite: string;
-  /** Identifies the installation's local receipt key. */
+  /** Signature scheme: "ed25519". */
+  alg?: string;
+  /** The signer's public key, hex. Compare it with the key you expect. */
+  public_key?: string;
+  /** Short fingerprint of the public key. */
   key_id?: string;
-  /** HMAC-SHA256 over the other fields; checked by `kite receipt --verify` on the issuing machine. */
+  /** Ed25519 signature over the other fields, hex; `kite receipt --verify` checks it on any machine. */
   signature?: string;
 }
 

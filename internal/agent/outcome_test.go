@@ -2,10 +2,12 @@ package agent
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"github.com/devmoos/kite/internal/config"
 	"github.com/devmoos/kite/internal/router"
+	"github.com/devmoos/kite/internal/sandbox"
 	"github.com/devmoos/kite/internal/tools"
 	"net/http/httptest"
 	"os"
@@ -564,8 +566,8 @@ func TestOffPeakFollowsThePlannedModel(t *testing.T) {
 	}
 }
 
-// A receipt is bound to the installation that issued it: an edited field or
-// another machine's key is refused.
+// A receipt is signed with the installation's key and checkable anywhere:
+// an edited field is refused, and a pinned key refuses another signer.
 func TestReceiptSignature(t *testing.T) {
 	dir := t.TempDir()
 	key, err := ReceiptKey(dir)
@@ -573,7 +575,7 @@ func TestReceiptSignature(t *testing.T) {
 		t.Fatal(err)
 	}
 	again, err := ReceiptKey(dir)
-	if err != nil || string(again) != string(key) {
+	if err != nil || !again.Equal(key) {
 		t.Fatalf("the key is not stable across calls: %v", err)
 	}
 	if runtime.GOOS != "windows" {
@@ -582,25 +584,45 @@ func TestReceiptSignature(t *testing.T) {
 		}
 	}
 	r := &Receipt{SessionID: "ses_1", Status: "done", Events: 7, Head: "abc", OK: true, IssuedAt: time.Now().UTC(), Invariants: []string{}, Violations: []Violation{}}
-	if err := r.CheckSignature(key); !errors.Is(err, ErrUnsigned) {
+	if err := r.CheckSignature(""); !errors.Is(err, ErrUnsigned) {
 		t.Fatalf("an unsigned receipt was not reported as such: %v", err)
 	}
 	r.Sign(key)
 	raw, _ := json.Marshal(r)
+	if strings.Contains(string(raw), hex.EncodeToString(key.Seed())) {
+		t.Fatal("the private key is in the receipt")
+	}
 	var back Receipt
 	if err := json.Unmarshal(raw, &back); err != nil {
 		t.Fatal(err)
 	}
-	if err := back.CheckSignature(key); err != nil {
+	// no key is needed to see that the receipt is intact
+	if err := back.CheckSignature(""); err != nil {
 		t.Fatalf("a receipt read back from its file does not verify: %v", err)
 	}
-	back.OK, back.Status = false, "failed"
-	if err := back.CheckSignature(key); err == nil {
-		t.Fatal("an edited receipt still verifies")
+	if err := back.CheckSignature(PublicKeyHex(key)); err != nil {
+		t.Fatalf("the issuer's own public key was refused: %v", err)
 	}
 	other, _ := ReceiptKey(t.TempDir())
-	if err := r.CheckSignature(other); err == nil || !strings.Contains(err.Error(), "another key") {
-		t.Fatalf("a receipt verified under another installation's key: %v", err)
+	if err := back.CheckSignature(PublicKeyHex(other)); err == nil || !strings.Contains(err.Error(), "another key") {
+		t.Fatalf("a receipt passed for another installation's: %v", err)
+	}
+	edited := back
+	edited.OK, edited.Status = false, "failed"
+	if err := edited.CheckSignature(""); err == nil {
+		t.Fatal("an edited receipt still verifies")
+	}
+	// swapping in one's own key and signature is caught by pinning
+	forged := back
+	forged.Status = "done-ish"
+	forged.Sign(other)
+	if err := forged.CheckSignature(PublicKeyHex(key)); err == nil {
+		t.Fatal("a re-signed receipt passed for the original issuer's")
+	}
+	old := back
+	old.Alg = ""
+	if err := old.CheckSignature(""); err == nil || !strings.Contains(err.Error(), "older signature format") {
+		t.Fatalf("a receipt in the old format: %v", err)
 	}
 }
 
@@ -861,5 +883,65 @@ func TestForbiddenCommandChangesArePutBack(t *testing.T) {
 	}
 	if len(res.Changes) != 1 || filepath.ToSlash(res.Changes[0].Path) != "notes.txt" {
 		t.Fatalf("changes: %+v", res.Changes)
+	}
+}
+
+// Under OS isolation a command cannot write a path a no_write invariant
+// names at all: there is nothing to put back afterwards.
+func TestIsolationKeepsGuardedPathsReadOnly(t *testing.T) {
+	plan, err := sandbox.ResolveIsolation("auto")
+	if err != nil || (plan.Mode != sandbox.IsolationBwrap && plan.Mode != sandbox.IsolationSeatbelt) {
+		if os.Getenv("KITE_REQUIRE_ISOLATION") == "1" && runtime.GOOS != "windows" {
+			t.Fatalf("OS isolation is required here but is not active: %+v %v", plan, err)
+		}
+		t.Skip("no bubblewrap or sandbox-exec on this machine")
+	}
+	fake := &fakeProvider{aux: func(string, llm.Request) string { return "{}" }}
+	fake.script = func(n int, req llm.Request) (string, []llm.ToolCall) {
+		if n == 1 {
+			return "", []llm.ToolCall{call("c1", "run_shell", map[string]any{"command": "echo hacked > tests/a_test.txt; echo new > tests/extra.txt; echo fine > notes.txt"})}
+		}
+		return "Done.", nil
+	}
+	srv := httptest.NewServer(fake)
+	defer srv.Close()
+	st, err := store.Open(filepath.Join(t.TempDir(), "kite.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ws := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(ws, "tests"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ws, "tests", "a_test.txt"), []byte("original\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg := testConfig(srv.URL)
+	cfg.Sandbox.Isolation = "auto"
+	sink := &recordingSink{}
+	a, err := New(context.Background(), Deps{Config: cfg, Store: st, Approver: &scriptedApprover{}, Sink: sink.add}, ws, "workspace-write",
+		Options{Mode: "auto", NoCompile: true, NoVerify: true, Invariants: []string{"no_write:tests/**"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := a.Run(context.Background(), "Tidy up")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(ws, "tests", "a_test.txt")); string(b) != "original\n" {
+		t.Fatalf("the guarded file was changed: %q", b)
+	}
+	if _, err := os.Stat(filepath.Join(ws, "tests", "extra.txt")); err == nil {
+		t.Fatal("a file was created in the guarded directory")
+	}
+	if b, _ := os.ReadFile(filepath.Join(ws, "notes.txt")); string(b) != "fine\n" {
+		t.Fatalf("the rest of the workspace is not writable under isolation: %q", b)
+	}
+	if n := sink.types()["command_reverted"]; n != 0 {
+		t.Fatalf("the write got through and had to be put back (%d): isolation did not stop it", n)
+	}
+	if res.Trajectory == nil || !res.Trajectory.OK {
+		t.Fatalf("trajectory: %+v", res.Trajectory)
 	}
 }
