@@ -3,6 +3,7 @@
 package sandbox
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -93,14 +95,51 @@ func ensureLabel(path, sddl, mark string) error {
 // ensureLow makes a directory tree writable for low-integrity commands.
 func ensureLow(dir string) error { return ensureLabel(dir, labelLowTree, ";;;LW)") }
 
-// strictProbe checks that this process can start commands at low integrity.
+// strictProbe checks that this process can start commands at low integrity,
+// and that the tools commands lean on still start there. The Unix tools that
+// come with Git for Windows (MSYS) share a kernel object between all their
+// processes; when one of them already runs at a higher level (Kite was
+// started from Git Bash, or a Git Bash window is open), a low-integrity one
+// is refused that object and dies at start.
 func strictProbe() error {
 	tok, err := lowIntegrityToken()
 	if err != nil {
 		return err
 	}
 	tok.Close()
+	if out, err := lowRun("cmd.exe", "/C", "exit 0"); err != nil {
+		return fmt.Errorf("a low-integrity process cannot start here: %v %s", err, firstLine(out))
+	}
+	for _, tool := range []string{"sh.exe", "bash.exe", "printf.exe"} {
+		p, err := exec.LookPath(tool)
+		if err != nil {
+			continue
+		}
+		if out, err := lowRun(p, "--version"); err != nil && strings.Contains(out, "msys") {
+			return fmt.Errorf("the Unix tools of Git for Windows (%s) cannot start at low integrity while another of them runs at a higher level", p)
+		}
+		break
+	}
 	return nil
+}
+
+// lowRun runs a program at low integrity and returns what it printed.
+func lowRun(name string, args ...string) (string, error) {
+	tok, err := lowIntegrityToken()
+	if err != nil {
+		return "", err
+	}
+	defer tok.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Token: syscall.Token(tok), CreationFlags: syscall.CREATE_NEW_PROCESS_GROUP}
+	if tmp, err := lowTemp(); err == nil {
+		cmd.Dir = tmp
+		cmd.Env = append(os.Environ(), "TEMP="+tmp, "TMP="+tmp)
+	}
+	out, err := cmd.CombinedOutput()
+	return string(out), err
 }
 
 // lowTemp is the temp directory of low-integrity commands.

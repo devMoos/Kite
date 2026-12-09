@@ -148,6 +148,8 @@ type Agent struct {
 	protectedSeen map[string]string
 	protectedMu   sync.Mutex
 	protectedFull sync.Once
+	// toolLimit narrows the tools of the last calls of a run ("write", "none").
+	toolLimit string
 	// protectedFiles are the workspace's protected files, as last listed.
 	protectedFiles []string
 	// hiddenNow are the protected files the next command cannot read.
@@ -926,7 +928,11 @@ func (a *Agent) warnIsolation() {
 		return
 	}
 	isolationWarned.Do(func() {
-		a.emit("warning", map[string]any{"message": "commands run without OS isolation (" + plan.Detail + "). Run `kite doctor` for how to turn it on."})
+		what := "commands run without OS isolation"
+		if plan.Mode != sandbox.IsolationNone {
+			what = "commands run with less OS isolation than this system offers (" + plan.Mode + ")"
+		}
+		a.emit("warning", map[string]any{"message": what + ": " + plan.Detail + ". Run `kite doctor` for details."})
 	})
 }
 
@@ -965,17 +971,52 @@ func (a *Agent) applyGuards(ctx context.Context) {
 // to finish.
 const stepsLeftWarning = 5
 
-// warnStepsLeft tells the model once, shortly before the step limit, that
-// what it has not delivered by then is lost. A model that keeps exploring
-// until the limit ends the run with nothing.
+// warnStepsLeft keeps a run from ending at the step limit with nothing. A
+// model that is exploring keeps exploring: told once, it agrees and reads one
+// more file. So the end of a run is enforced, not only announced:
+//
+//   - five calls before the limit it is told to deliver what it has;
+//   - on the call before the last it gets only the tools that write files;
+//   - on the last call it gets no tools, so the call is its answer.
 func (a *Agent) warnStepsLeft(ctx context.Context) {
 	max := a.fsm.Bounds.MaxSteps
 	left := max - a.fsm.Steps + 1 // the call about to be made included
-	if max < 3*stepsLeftWarning || left != stepsLeftWarning {
+	a.toolLimit = ""
+	if max < 3*stepsLeftWarning {
 		return
 	}
-	a.appendMessages(ctx, llm.Message{Role: "user", Content: fmt.Sprintf(
-		"[kite] %d of %d steps are left for this task. Stop exploring. Use them to deliver the result: write the files the task asks for now, with what you have, and say what is unfinished. Nothing is kept from a run that ends at the limit without its result.",
-		left, max)})
-	a.emit("warning", map[string]any{"message": fmt.Sprintf("%d of %d steps left; the model was told to deliver the result now", left, max)})
+	say := func(text string) {
+		a.appendMessages(ctx, llm.Message{Role: "user", Content: "[kite] " + text})
+	}
+	switch left {
+	case stepsLeftWarning:
+		say(fmt.Sprintf("%d of %d steps are left for this task. Stop exploring. Use them to deliver the result: write the files the task asks for now, with what you have, and say what is unfinished. Nothing is kept from a run that ends at the limit without its result. The last two steps are reserved: one for writing files only, one for your final answer.", left, max))
+		a.emit("warning", map[string]any{"message": fmt.Sprintf("%d of %d steps left; the model was told to deliver the result now", left, max)})
+	case 2:
+		a.toolLimit = "write"
+		say("Two steps are left. In this one only the tools that write files are available: write or complete the result now. The next step is your final answer.")
+	case 1:
+		a.toolLimit = "none"
+		say("This is the last step and no tools are available. Give your final answer: what was done, what the result is and what is unfinished.")
+	}
+}
+
+// writeTools are the tools that create or change files and do nothing else.
+var writeTools = map[string]bool{"write_file": true, "edit_file": true, "multi_edit": true, "apply_patch": true}
+
+// limitTools applies the end-of-run restriction to the tools offered.
+func (a *Agent) limitTools(defs []llm.ToolDef) []llm.ToolDef {
+	switch a.toolLimit {
+	case "none":
+		return nil
+	case "write":
+		var out []llm.ToolDef
+		for _, d := range defs {
+			if writeTools[d.Function.Name] {
+				out = append(out, d)
+			}
+		}
+		return out
+	}
+	return defs
 }

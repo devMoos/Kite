@@ -1051,7 +1051,7 @@ func TestModelIsToldWhenStepsRunOut(t *testing.T) {
 		if toldAt != 0 {
 			return "Wrote what I had.", nil
 		}
-		return "", []llm.ToolCall{call(fmt.Sprintf("c%d", n), "list_dir", map[string]any{"path": "."})}
+		return "", []llm.ToolCall{call(fmt.Sprintf("c%d", n), "list_files", map[string]any{"path": "."})}
 	}
 	srv := httptest.NewServer(fake)
 	defer srv.Close()
@@ -1075,5 +1075,65 @@ func TestModelIsToldWhenStepsRunOut(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(filepath.Join(ws, "REPORT.md")); string(b) != "# Partial\n" {
 		t.Fatalf("the result was not delivered: %q (state %s)", b, res.State)
+	}
+}
+
+// A model that hears the warning and explores on anyway cannot run into the
+// limit empty-handed: the call before the last offers only the tools that
+// write files, and the last call offers none, so it has to answer.
+func TestLastStepsAreForTheResult(t *testing.T) {
+	fake := &fakeProvider{aux: func(string, llm.Request) string { return "{}" }}
+	offered := map[int][]string{}
+	fake.script = func(n int, req llm.Request) (string, []llm.ToolCall) {
+		for _, d := range req.Tools {
+			offered[n] = append(offered[n], d.Function.Name)
+		}
+		switch {
+		case len(req.Tools) == 0:
+			return "Report written; the sandbox was not covered.", nil
+		case n == 14:
+			return "", []llm.ToolCall{call("w", "write_file", map[string]any{"path": "REPORT.md", "content": "# Partial\n"})}
+		}
+		return "", []llm.ToolCall{call(fmt.Sprintf("c%d", n), "list_files", map[string]any{"path": "."})}
+	}
+	srv := httptest.NewServer(fake)
+	defer srv.Close()
+	st, err := store.Open(filepath.Join(t.TempDir(), "kite.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ws := t.TempDir()
+	a, err := New(context.Background(), Deps{Config: testConfig(srv.URL), Store: st, Approver: &scriptedApprover{}}, ws, "workspace-write",
+		Options{Mode: "auto", NoCompile: true, NoVerify: true, MaxSteps: 15})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := a.Run(context.Background(), "Look around and write REPORT.md")
+	if err != nil {
+		t.Fatalf("the run ended at the limit: %v", err)
+	}
+	has := func(n int, name string) bool {
+		for _, o := range offered[n] {
+			if o == name {
+				return true
+			}
+		}
+		return false
+	}
+	if !has(13, "list_files") || !has(13, "run_shell") {
+		t.Fatalf("tools were taken away too early: call 13 had %v", offered[13])
+	}
+	if !has(14, "write_file") || has(14, "list_files") || has(14, "run_shell") || has(14, "read_file") {
+		t.Fatalf("call 14 should offer only the tools that write files: %v", offered[14])
+	}
+	if len(offered[15]) != 0 {
+		t.Fatalf("the last call still had tools: %v", offered[15])
+	}
+	if b, _ := os.ReadFile(filepath.Join(ws, "REPORT.md")); string(b) != "# Partial\n" {
+		t.Fatalf("the result was not delivered: %q (state %s)", b, res.State)
+	}
+	if res.State == StateFailed {
+		t.Fatalf("the run failed at the limit although it delivered: %s", res.Error)
 	}
 }

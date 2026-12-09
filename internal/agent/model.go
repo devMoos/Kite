@@ -59,7 +59,7 @@ func (a *Agent) callModel(ctx context.Context, class router.Class) (*llm.Respons
 		return nil, err
 	}
 	a.emit("route", map[string]any{"tier": dec.Tier, "model": dec.Primary(), "candidates": dec.Candidates, "reason": dec.Reason, "step": a.fsm.Steps})
-	defs := a.toolDefs()
+	defs := a.limitTools(a.toolDefs())
 	var lastErr error
 	down := map[string]bool{} // providers that refused the connection in this call
 	for i, name := range dec.Candidates {

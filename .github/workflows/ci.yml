@@ -36,8 +36,7 @@ jobs:
         if: runner.os == 'Windows'
       # the isolation tests once more by name, so the log shows that each ran
       - name: isolation tests
-        shell: bash
-        run: go test -count=1 -v -run 'Isolation|WindowsJob|PutBack|HiddenFromCommandOutput|ShellWritesAreTracked|HiddenInside' ./internal/sandbox ./internal/agent | grep -E '^(--- |\s+--- |ok|FAIL|PASS)|_test\.go:' ; exit ${PIPESTATUS[0]}
+        run: go test -count=1 -v -run "Isolation|WindowsJob|PutBack|HiddenFromCommandOutput|ShellWritesAreTracked|HiddenInside" ./internal/sandbox ./internal/agent
       # a Linux machine where bubblewrap is not there: auto has to fall back to
       # Landlock, and the agent's tests have to hold under it
       - name: Landlock fallback
