@@ -220,7 +220,7 @@ operations:
 	if out, err := call(t, c, "list", `{"page":"empty"}`); err != nil || strings.Contains(out, "more") {
 		t.Fatalf("a next link marked as having no results: %s %v", out, err)
 	}
-		if evil.Load() != 0 {
+	if evil.Load() != 0 {
 		t.Fatal("a next link to another host was followed")
 	}
 }
