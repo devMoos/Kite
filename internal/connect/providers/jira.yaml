@@ -1,0 +1,163 @@
+name: jira
+title: Jira Cloud
+docs: https://developer.atlassian.com/cloud/jira/platform/rest/v3/intro/
+base_url: https://{site}.atlassian.net/rest/api/3
+vars:
+  - {name: site, description: "The part before .atlassian.net in the address of your Jira site."}
+auth:
+  type: basic
+  help: Your Atlassian account's email address as the user and an API token (id.atlassian.com, Security, API tokens) as the password.
+test: /myself
+pagination:
+  type: offset
+  offset_param: startAt
+  limit_param: maxResults
+operations:
+  - name: get_myself
+    description: The account the connection belongs to.
+    path: /myself
+    pick: [accountId, displayName, emailAddress, timeZone, active]
+  - name: search_issues
+    description: Find issues with a JQL query. The answer carries nextPageToken while there is more.
+    path: /search/jql
+    pick: [issues.key, issues.id, issues.fields, nextPageToken, isLast]
+    params:
+      - {name: jql, required: true, description: "A bounded JQL query, e.g. project = ENG AND status != Done ORDER BY updated DESC."}
+      - {name: fields, type: array, default: [summary, status, assignee, priority, issuetype, updated], description: "Fields to return for every issue; only IDs come back without it."}
+      - {name: maxResults, type: integer, default: 25}
+      - {name: nextPageToken, description: "Where to continue: nextPageToken of the previous answer."}
+  - name: get_issue
+    description: One issue. Text fields such as the description come in Atlassian Document Format.
+    path: /issue/{issueIdOrKey}
+    pick: [key, id, fields.summary, fields.status.name, fields.issuetype.name, fields.priority.name, fields.assignee.displayName, fields.assignee.accountId, fields.reporter.displayName, fields.labels, fields.components.name, fields.fixVersions.name, fields.parent.key, fields.subtasks.key, fields.issuelinks, fields.created, fields.updated, fields.duedate, fields.resolution.name, fields.description]
+    params:
+      - {name: issueIdOrKey, required: true, description: "Issue key, e.g. ENG-123, or numeric ID."}
+      - {name: fields, type: array, description: "Fields to return, e.g. summary, status, comment; the navigable ones when left out. Use all_fields to see custom fields."}
+      - {name: expand, description: "Extra parts, comma-separated, e.g. renderedFields,changelog."}
+  - name: create_issue
+    description: Create an issue or a subtask.
+    method: POST
+    path: /issue
+    pick: [id, key, self]
+    params:
+      - {name: project, as: fields.project.key, required: true, description: "Project key, e.g. ENG."}
+      - {name: summary, as: fields.summary, required: true}
+      - {name: issuetype, as: fields.issuetype.name, required: true, description: "Issue type name, e.g. Task, Bug, Story (see list_issue_types)."}
+      - {name: description, as: fields.description, type: object, description: "Atlassian Document Format, e.g. {\"type\": \"doc\", \"version\": 1, \"content\": [{\"type\": \"paragraph\", \"content\": [{\"type\": \"text\", \"text\": \"Hello\"}]}]}."}
+      - {name: assignee, as: fields.assignee.accountId, description: "Account ID of the assignee (see search_users)."}
+      - {name: priority, as: fields.priority.name, description: "Priority name, e.g. High."}
+      - {name: labels, as: fields.labels, type: array}
+      - {name: parent, as: fields.parent.key, description: "Key of the parent issue, for a subtask or an issue under an epic."}
+      - {name: duedate, as: fields.duedate, description: "A date, YYYY-MM-DD."}
+  - name: update_issue
+    description: Change fields of an issue. Changing its status is done with transition_issue.
+    method: PUT
+    path: /issue/{issueIdOrKey}
+    params:
+      - {name: issueIdOrKey, required: true}
+      - {name: summary, as: fields.summary}
+      - {name: description, as: fields.description, type: object, description: "Atlassian Document Format: {\"type\": \"doc\", \"version\": 1, \"content\": [...]}."}
+      - {name: assignee, as: fields.assignee.accountId, description: Account ID of the assignee.}
+      - {name: priority, as: fields.priority.name}
+      - {name: labels, as: fields.labels, type: array, description: Replaces the current labels.}
+      - {name: duedate, as: fields.duedate, description: "A date, YYYY-MM-DD."}
+      - {name: update, type: object, description: "Field operations for anything else, e.g. {\"labels\": [{\"add\": \"urgent\"}]}."}
+  - name: assign_issue
+    description: Assign an issue to a person.
+    method: PUT
+    path: /issue/{issueIdOrKey}/assignee
+    params:
+      - {name: issueIdOrKey, required: true}
+      - {name: accountId, required: true, description: "Account ID of the new assignee; \"-1\" picks the project's default assignee."}
+  - name: delete_issue
+    description: Delete an issue for good.
+    method: DELETE
+    path: /issue/{issueIdOrKey}
+    destructive: true
+    params:
+      - {name: issueIdOrKey, required: true}
+      - {name: deleteSubtasks, enum: ["true", "false"], description: Must be true when the issue has subtasks.}
+  - name: list_transitions
+    description: The status changes an issue can make now, with the IDs transition_issue needs.
+    path: /issue/{issueIdOrKey}/transitions
+    items: transitions
+    pick: [id, name, to.name, to.statusCategory.key]
+    params:
+      - {name: issueIdOrKey, required: true}
+  - name: transition_issue
+    description: Move an issue to another status.
+    method: POST
+    path: /issue/{issueIdOrKey}/transitions
+    params:
+      - {name: issueIdOrKey, required: true}
+      - {name: transition, as: transition.id, required: true, description: Transition ID from list_transitions.}
+      - {name: fields, type: object, description: "Fields the transition's screen asks for, e.g. {\"resolution\": {\"name\": \"Done\"}}."}
+  - name: list_comments
+    description: Comments on an issue. Their text is in Atlassian Document Format.
+    path: /issue/{issueIdOrKey}/comment
+    paginate: true
+    items: comments
+    pick: [id, author.displayName, body, created, updated]
+    params:
+      - {name: issueIdOrKey, required: true}
+      - {name: orderBy, enum: [created, "-created"]}
+      - {name: maxResults, type: integer, default: 50}
+  - name: add_comment
+    description: Comment on an issue.
+    method: POST
+    path: /issue/{issueIdOrKey}/comment
+    pick: [id, self, created]
+    params:
+      - {name: issueIdOrKey, required: true}
+      - {name: body, type: object, required: true, description: "Atlassian Document Format, e.g. {\"type\": \"doc\", \"version\": 1, \"content\": [{\"type\": \"paragraph\", \"content\": [{\"type\": \"text\", \"text\": \"Hello\"}]}]}."}
+  - name: link_issues
+    description: Link two issues, for example as blocking or relating to each other.
+    method: POST
+    path: /issueLink
+    params:
+      - {name: type, as: type.name, required: true, description: "Link type name, e.g. Blocks, Relates, Duplicate."}
+      - {name: inwardIssue, as: inwardIssue.key, required: true, description: "Key of the issue on the inward side (for Blocks: the one that is blocked)."}
+      - {name: outwardIssue, as: outwardIssue.key, required: true, description: "Key of the issue on the outward side (for Blocks: the one that blocks)."}
+  - name: list_projects
+    description: Projects the account can see.
+    path: /project/search
+    paginate: true
+    items: values
+    pick: [id, key, name, projectTypeKey, style, lead.displayName]
+    params:
+      - {name: query, description: Text in the project name or key.}
+      - {name: expand, description: "Extra parts, comma-separated, e.g. lead,description."}
+      - {name: maxResults, type: integer, default: 50}
+  - name: get_project
+    description: One project with its issue types and components.
+    path: /project/{projectIdOrKey}
+    pick: [id, key, name, description, projectTypeKey, style, lead.displayName, lead.accountId, issueTypes.id, issueTypes.name, issueTypes.subtask, components.name, versions.name]
+    params:
+      - {name: projectIdOrKey, required: true}
+  - name: list_issue_types
+    description: Issue types that can be created in a project.
+    path: /issue/createmeta/{projectIdOrKey}/issuetypes
+    paginate: true
+    items: issueTypes
+    pick: [id, name, description, subtask]
+    params:
+      - {name: projectIdOrKey, required: true}
+      - {name: maxResults, type: integer, default: 50}
+  - name: list_project_statuses
+    description: The statuses each issue type of a project can have.
+    path: /project/{projectIdOrKey}/statuses
+    pick: [name, statuses.id, statuses.name]
+    params:
+      - {name: projectIdOrKey, required: true}
+  - name: search_users
+    description: Find people by name or email address, to get their account IDs.
+    path: /user/search
+    paginate: true
+    pick: [accountId, displayName, emailAddress, active, accountType]
+    params:
+      - {name: query, required: true, description: Text in the display name or email address.}
+      - {name: maxResults, type: integer, default: 20}
+  - name: list_fields
+    description: All issue fields, including custom ones, with the IDs used in JQL and in updates.
+    path: /field
+    pick: [id, name, custom, schema.type]

@@ -182,6 +182,9 @@ func TestLinkPaginationStaysOnTheHost(t *testing.T) {
 		case "2":
 			w.Header().Set("Link", fmt.Sprintf(`<%s/items?page=3>; rel="next"`, srv.URL))
 			fmt.Fprint(w, `[{"id":3}]`)
+		case "empty":
+			w.Header().Set("Link", fmt.Sprintf(`<%s/items?page=1>; rel="previous"; results="false", <%s/items?page=2>; rel="next"; results="false"; cursor="0:100:0"`, srv.URL, srv.URL))
+			fmt.Fprint(w, `[{"id":9}]`)
 		case "3":
 			// a response that tries to carry the token away
 			w.Header().Set("Link", fmt.Sprintf(`<%s/steal>; rel="next"`, other.URL))
@@ -197,7 +200,7 @@ operations:
     description: List.
     path: /items
     paginate: true
-    params: [{name: page, type: integer}]
+    params: [{name: page}]
 `)
 	c := client(p, "k")
 	out, err := call(t, c, "list", `{}`)
@@ -214,7 +217,10 @@ operations:
 	if !strings.Contains(out, `"count":4`) || strings.Contains(out, `"more"`) {
 		t.Fatalf("all pages: %s", out)
 	}
-	if evil.Load() != 0 {
+	if out, err := call(t, c, "list", `{"page":"empty"}`); err != nil || strings.Contains(out, "more") {
+		t.Fatalf("a next link marked as having no results: %s %v", out, err)
+	}
+		if evil.Load() != 0 {
 		t.Fatal("a next link to another host was followed")
 	}
 }

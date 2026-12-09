@@ -760,7 +760,7 @@ type following struct {
 	hint map[string]any
 }
 
-var linkNext = regexp.MustCompile(`<([^>]+)>\s*;[^,]*\brel="?next"?`)
+var linkNext = regexp.MustCompile(`<([^>]+)>\s*;[^,]*\brel="?next"?[^,]*`)
 
 // next works out the request for the page after the one just read; nil when
 // the list is finished.
@@ -817,6 +817,10 @@ func (c *Client) next(r *request, res *Result, data any, page []any) *following 
 	case "link":
 		for _, h := range res.Header.Values("Link") {
 			if m := linkNext.FindStringSubmatch(h); m != nil {
+				// Sentry names a next page that it says is empty
+				if strings.Contains(m[0], `results="false"`) {
+					return nil
+				}
 				return follow(m[1])
 			}
 		}

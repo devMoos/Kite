@@ -1,0 +1,269 @@
+name: bitbucket
+title: Bitbucket Cloud
+docs: https://developer.atlassian.com/cloud/bitbucket/rest/intro/
+base_url: https://api.bitbucket.org/2.0
+auth:
+  type: bearer
+  help: A repository, project or workspace access token (Settings, Security, Access tokens) with repository, pull request, issue and pipeline permissions, or an OAuth consumer's key and secret.
+oauth:
+  authorize_url: https://bitbucket.org/site/oauth2/authorize
+  token_url: https://bitbucket.org/site/oauth2/access_token
+  client_auth: basic
+test: /repositories
+pagination:
+  type: cursor
+  cursor_path: next
+operations:
+  - name: get_me
+    description: The account the connection belongs to. Works with OAuth tokens that have the account scope; access tokens of a repository or workspace have no user.
+    path: /user
+    pick: [uuid, account_id, username, nickname, display_name, links.html.href]
+  - name: list_workspaces
+    description: Workspaces the account belongs to.
+    path: /workspaces
+    paginate: true
+    items: values
+    pick: [slug, name, uuid, links.html.href]
+    params:
+      - {name: pagelen, type: integer, default: 25, description: "Results per page, at most 100."}
+  - name: list_repositories
+    description: Repositories of a workspace.
+    path: /repositories/{workspace}
+    paginate: true
+    items: values
+    pick: [slug, full_name, description, is_private, language, mainbranch.name, project.key, updated_on, links.html.href]
+    params:
+      - {name: workspace, required: true, description: Workspace slug.}
+      - {name: q, description: "Filter in Bitbucket's query language, e.g. name ~ \"api\" or project.key = \"CORE\"."}
+      - {name: sort, description: "Field to sort by; a leading - reverses, e.g. -updated_on."}
+      - {name: role, enum: [member, contributor, admin, owner]}
+      - {name: pagelen, type: integer, default: 25, description: "Results per page, at most 100."}
+  - name: get_repository
+    description: One repository.
+    path: /repositories/{workspace}/{repo_slug}
+    pick: [slug, full_name, description, is_private, language, mainbranch.name, project.key, size, has_issues, created_on, updated_on, links.html.href]
+    params:
+      - {name: workspace, required: true}
+      - {name: repo_slug, required: true}
+  - name: list_branches
+    description: Branches of a repository.
+    path: /repositories/{workspace}/{repo_slug}/refs/branches
+    paginate: true
+    items: values
+    pick: [name, target.hash, target.date, target.message, target.author.raw]
+    params:
+      - {name: workspace, required: true}
+      - {name: repo_slug, required: true}
+      - {name: q, description: "Filter, e.g. name ~ \"release\"."}
+      - {name: sort, description: "Field to sort by, e.g. -target.date."}
+      - {name: pagelen, type: integer, default: 25}
+  - name: create_branch
+    description: Create a branch at a commit.
+    method: POST
+    path: /repositories/{workspace}/{repo_slug}/refs/branches
+    pick: [name, target.hash, links.html.href]
+    params:
+      - {name: workspace, required: true}
+      - {name: repo_slug, required: true}
+      - {name: name, required: true, description: Name of the new branch.}
+      - {name: hash, as: target.hash, required: true, description: "Commit hash the branch starts at; a branch name is accepted too."}
+  - name: list_commits
+    description: Commits of a repository, newest first.
+    path: /repositories/{workspace}/{repo_slug}/commits
+    paginate: true
+    items: values
+    pick: [hash, message, author.raw, date, links.html.href]
+    params:
+      - {name: workspace, required: true}
+      - {name: repo_slug, required: true}
+      - {name: include, description: "Branch, tag or commit to start from; all branches when left out."}
+      - {name: exclude, description: "Branch, tag or commit whose history is left out."}
+      - {name: path, description: Only commits touching this file path.}
+      - {name: pagelen, type: integer, default: 30}
+  - name: get_commit
+    description: One commit.
+    path: /repositories/{workspace}/{repo_slug}/commit/{commit}
+    pick: [hash, message, author.raw, date, parents.hash, links.html.href]
+    params:
+      - {name: workspace, required: true}
+      - {name: repo_slug, required: true}
+      - {name: commit, required: true, description: Commit hash.}
+  - name: list_commit_statuses
+    description: Build statuses (CI results) reported for a commit.
+    path: /repositories/{workspace}/{repo_slug}/commit/{commit}/statuses
+    paginate: true
+    items: values
+    pick: [key, name, state, description, url, updated_on]
+    params:
+      - {name: workspace, required: true}
+      - {name: repo_slug, required: true}
+      - {name: commit, required: true, description: Commit hash.}
+      - {name: pagelen, type: integer, default: 25}
+  - name: get_file
+    description: The raw content of a file, or the listing of a directory, at a commit or branch.
+    path: /repositories/{workspace}/{repo_slug}/src/{commit}/{path}
+    params:
+      - {name: workspace, required: true}
+      - {name: repo_slug, required: true}
+      - {name: commit, required: true, description: "Commit hash, or a branch or tag name without slashes."}
+      - {name: path, required: true, slashes: true, description: "Path inside the repository; a directory gives its entries."}
+  - name: list_pull_requests
+    description: Pull requests of a repository; open ones unless state says otherwise.
+    path: /repositories/{workspace}/{repo_slug}/pullrequests
+    paginate: true
+    items: values
+    pick: [id, title, state, draft, author.display_name, source.branch.name, destination.branch.name, comment_count, created_on, updated_on, links.html.href]
+    params:
+      - {name: workspace, required: true}
+      - {name: repo_slug, required: true}
+      - {name: state, enum: [OPEN, MERGED, DECLINED, SUPERSEDED]}
+      - {name: q, description: "Filter, e.g. source.branch.name = \"feature\" or title ~ \"fix\"."}
+      - {name: sort, description: "Field to sort by, e.g. -updated_on."}
+      - {name: pagelen, type: integer, default: 25, description: "Results per page, at most 50."}
+  - name: get_pull_request
+    description: One pull request with its text, reviewers and state.
+    path: /repositories/{workspace}/{repo_slug}/pullrequests/{pull_request_id}
+    pick: [id, title, state, draft, description, author.display_name, source.branch.name, source.commit.hash, destination.branch.name, reviewers.display_name, participants.user.display_name, participants.approved, participants.state, merge_commit.hash, close_source_branch, comment_count, task_count, created_on, updated_on, links.html.href]
+    params:
+      - {name: workspace, required: true}
+      - {name: repo_slug, required: true}
+      - {name: pull_request_id, type: integer, required: true}
+  - name: get_pull_request_diff
+    description: The changes of a pull request as a unified diff (plain text).
+    path: /repositories/{workspace}/{repo_slug}/pullrequests/{pull_request_id}/diff
+    params:
+      - {name: workspace, required: true}
+      - {name: repo_slug, required: true}
+      - {name: pull_request_id, type: integer, required: true}
+  - name: create_pull_request
+    description: Open a pull request.
+    method: POST
+    path: /repositories/{workspace}/{repo_slug}/pullrequests
+    pick: [id, title, links.html.href]
+    params:
+      - {name: workspace, required: true}
+      - {name: repo_slug, required: true}
+      - {name: title, required: true}
+      - {name: source_branch, as: source.branch.name, required: true, description: Branch with the changes.}
+      - {name: destination_branch, as: destination.branch.name, description: "Branch to merge into; the repository's main branch when left out."}
+      - {name: description, description: Markdown text.}
+      - {name: close_source_branch, type: boolean}
+      - {name: draft, type: boolean}
+  - name: update_pull_request
+    description: Change a pull request's title, text or destination branch.
+    method: PUT
+    path: /repositories/{workspace}/{repo_slug}/pullrequests/{pull_request_id}
+    pick: [id, title, state, links.html.href]
+    params:
+      - {name: workspace, required: true}
+      - {name: repo_slug, required: true}
+      - {name: pull_request_id, type: integer, required: true}
+      - {name: title}
+      - {name: description}
+      - {name: destination_branch, as: destination.branch.name}
+  - name: list_pull_request_comments
+    description: Comments on a pull request, including inline ones.
+    path: /repositories/{workspace}/{repo_slug}/pullrequests/{pull_request_id}/comments
+    paginate: true
+    items: values
+    pick: [id, user.display_name, content.raw, inline.path, inline.to, parent.id, deleted, created_on, links.html.href]
+    params:
+      - {name: workspace, required: true}
+      - {name: repo_slug, required: true}
+      - {name: pull_request_id, type: integer, required: true}
+      - {name: pagelen, type: integer, default: 50}
+  - name: add_pull_request_comment
+    description: Comment on a pull request.
+    method: POST
+    path: /repositories/{workspace}/{repo_slug}/pullrequests/{pull_request_id}/comments
+    pick: [id, links.html.href]
+    params:
+      - {name: workspace, required: true}
+      - {name: repo_slug, required: true}
+      - {name: pull_request_id, type: integer, required: true}
+      - {name: text, as: content.raw, required: true, description: Markdown text.}
+      - {name: parent_id, as: parent.id, type: integer, description: ID of the comment this one answers.}
+  - name: approve_pull_request
+    description: Approve a pull request as the connected account.
+    method: POST
+    path: /repositories/{workspace}/{repo_slug}/pullrequests/{pull_request_id}/approve
+    params:
+      - {name: workspace, required: true}
+      - {name: repo_slug, required: true}
+      - {name: pull_request_id, type: integer, required: true}
+  - name: merge_pull_request
+    description: Merge a pull request.
+    method: POST
+    path: /repositories/{workspace}/{repo_slug}/pullrequests/{pull_request_id}/merge
+    destructive: true
+    pick: [id, state, merge_commit.hash, links.html.href]
+    params:
+      - {name: workspace, required: true}
+      - {name: repo_slug, required: true}
+      - {name: pull_request_id, type: integer, required: true}
+      - {name: merge_strategy, enum: [merge_commit, squash, fast_forward]}
+      - {name: message, description: Commit message of the merge.}
+      - {name: close_source_branch, type: boolean}
+  - name: decline_pull_request
+    description: Decline (close without merging) a pull request.
+    method: POST
+    path: /repositories/{workspace}/{repo_slug}/pullrequests/{pull_request_id}/decline
+    destructive: true
+    pick: [id, state, links.html.href]
+    params:
+      - {name: workspace, required: true}
+      - {name: repo_slug, required: true}
+      - {name: pull_request_id, type: integer, required: true}
+  - name: list_issues
+    description: Issues of a repository that uses Bitbucket's own issue tracker.
+    path: /repositories/{workspace}/{repo_slug}/issues
+    paginate: true
+    items: values
+    pick: [id, title, state, kind, priority, reporter.display_name, assignee.display_name, created_on, updated_on, links.html.href]
+    params:
+      - {name: workspace, required: true}
+      - {name: repo_slug, required: true}
+      - {name: q, description: "Filter, e.g. state = \"open\" AND kind = \"bug\"."}
+      - {name: sort, description: "Field to sort by, e.g. -updated_on."}
+      - {name: pagelen, type: integer, default: 25}
+  - name: get_issue
+    description: One issue with its text.
+    path: /repositories/{workspace}/{repo_slug}/issues/{issue_id}
+    pick: [id, title, state, kind, priority, content.raw, reporter.display_name, assignee.display_name, votes, created_on, updated_on, links.html.href]
+    params:
+      - {name: workspace, required: true}
+      - {name: repo_slug, required: true}
+      - {name: issue_id, type: integer, required: true}
+  - name: create_issue
+    description: Open an issue in the repository's issue tracker.
+    method: POST
+    path: /repositories/{workspace}/{repo_slug}/issues
+    pick: [id, title, links.html.href]
+    params:
+      - {name: workspace, required: true}
+      - {name: repo_slug, required: true}
+      - {name: title, required: true}
+      - {name: text, as: content.raw, description: Markdown text.}
+      - {name: kind, enum: [bug, enhancement, proposal, task]}
+      - {name: priority, enum: [trivial, minor, major, critical, blocker]}
+  - name: add_issue_comment
+    description: Comment on an issue.
+    method: POST
+    path: /repositories/{workspace}/{repo_slug}/issues/{issue_id}/comments
+    pick: [id, links.html.href]
+    params:
+      - {name: workspace, required: true}
+      - {name: repo_slug, required: true}
+      - {name: issue_id, type: integer, required: true}
+      - {name: text, as: content.raw, required: true, description: Markdown text.}
+  - name: list_pipelines
+    description: Pipeline runs of a repository.
+    path: /repositories/{workspace}/{repo_slug}/pipelines
+    paginate: true
+    items: values
+    pick: [uuid, build_number, state.name, state.result.name, target.ref_name, target.commit.hash, trigger.name, created_on, completed_on, duration_in_seconds]
+    params:
+      - {name: workspace, required: true}
+      - {name: repo_slug, required: true}
+      - {name: sort, default: "-created_on", description: "Field to sort by; -created_on gives the newest first."}
+      - {name: pagelen, type: integer, default: 20}

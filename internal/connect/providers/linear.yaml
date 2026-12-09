@@ -1,0 +1,323 @@
+name: linear
+title: Linear
+docs: https://linear.app/developers/graphql
+base_url: https://api.linear.app
+auth:
+  type: header
+  name: Authorization
+  help: A personal API key (Settings, Security & access, Personal API keys), entered as it is; an OAuth access token must be entered as "Bearer <token>".
+operations:
+  - name: get_viewer
+    description: The account the connection belongs to, and its workspace.
+    path: /graphql
+    graphql: |
+      query {
+        viewer { id name displayName email }
+        organization { id name urlKey }
+      }
+  - name: list_teams
+    description: Teams of the workspace, with the key that prefixes their issue identifiers.
+    path: /graphql
+    graphql: |
+      query($first: Int, $after: String) {
+        teams(first: $first, after: $after) {
+          nodes { id key name description }
+          pageInfo { hasNextPage endCursor }
+        }
+      }
+    params:
+      - {name: first, type: integer, default: 50, description: How many to return.}
+      - {name: after, description: "Where to continue: endCursor of the previous answer."}
+  - name: get_team
+    description: One team with its workflow states, labels and members; the IDs are what creating and updating issues need.
+    path: /graphql
+    graphql: |
+      query($id: String!) {
+        team(id: $id) {
+          id key name description
+          states { nodes { id name type position } }
+          labels { nodes { id name } }
+          members { nodes { id name displayName email active } }
+        }
+      }
+    params:
+      - {name: id, required: true, description: "Team ID or key, e.g. ENG."}
+  - name: list_users
+    description: People in the workspace.
+    path: /graphql
+    graphql: |
+      query($first: Int, $after: String) {
+        users(first: $first, after: $after) {
+          nodes { id name displayName email active admin }
+          pageInfo { hasNextPage endCursor }
+        }
+      }
+    params:
+      - {name: first, type: integer, default: 50}
+      - {name: after, description: "Where to continue: endCursor of the previous answer."}
+  - name: list_issues
+    description: Issues, most recently updated first, narrowed down with a filter object.
+    path: /graphql
+    graphql: |
+      query($filter: IssueFilter, $first: Int, $after: String, $includeArchived: Boolean) {
+        issues(filter: $filter, first: $first, after: $after, includeArchived: $includeArchived, orderBy: updatedAt) {
+          nodes {
+            id identifier title priority estimate dueDate createdAt updatedAt url
+            state { name type }
+            assignee { id name }
+            team { key }
+            project { id name }
+            labels { nodes { name } }
+          }
+          pageInfo { hasNextPage endCursor }
+        }
+      }
+    params:
+      - {name: filter, type: object, description: "Linear issue filter, e.g. {\"team\": {\"key\": {\"eq\": \"ENG\"}}, \"state\": {\"type\": {\"in\": [\"unstarted\", \"started\"]}}, \"assignee\": {\"isMe\": {\"eq\": true}}}."}
+      - {name: first, type: integer, default: 25, description: How many to return.}
+      - {name: after, description: "Where to continue: endCursor of the previous answer."}
+      - {name: includeArchived, type: boolean}
+  - name: list_my_issues
+    description: Issues assigned to the connected account, most recently updated first.
+    path: /graphql
+    graphql: |
+      query($filter: IssueFilter, $first: Int, $after: String) {
+        viewer {
+          assignedIssues(filter: $filter, first: $first, after: $after, orderBy: updatedAt) {
+            nodes {
+              id identifier title priority dueDate updatedAt url
+              state { name type }
+              team { key }
+              project { id name }
+            }
+            pageInfo { hasNextPage endCursor }
+          }
+        }
+      }
+    params:
+      - {name: filter, type: object, description: "Linear issue filter, e.g. {\"state\": {\"type\": {\"nin\": [\"completed\", \"canceled\"]}}}."}
+      - {name: first, type: integer, default: 25}
+      - {name: after, description: "Where to continue: endCursor of the previous answer."}
+  - name: search_issues
+    description: Full-text search over issue titles and descriptions.
+    path: /graphql
+    graphql: |
+      query($term: String!, $first: Int, $after: String, $includeArchived: Boolean) {
+        searchIssues(term: $term, first: $first, after: $after, includeArchived: $includeArchived) {
+          nodes {
+            id identifier title priority updatedAt url
+            state { name type }
+            assignee { id name }
+            team { key }
+          }
+          pageInfo { hasNextPage endCursor }
+        }
+      }
+    params:
+      - {name: term, required: true, description: Text to look for.}
+      - {name: first, type: integer, default: 25}
+      - {name: after, description: "Where to continue: endCursor of the previous answer."}
+      - {name: includeArchived, type: boolean}
+  - name: get_issue
+    description: One issue with its text, relations and sub-issues.
+    path: /graphql
+    graphql: |
+      query($id: String!) {
+        issue(id: $id) {
+          id identifier title description priority priorityLabel estimate dueDate
+          createdAt updatedAt completedAt canceledAt archivedAt url branchName
+          state { id name type }
+          assignee { id name }
+          creator { id name }
+          team { id key name }
+          project { id name }
+          cycle { id number name }
+          parent { id identifier title }
+          children { nodes { id identifier title state { name } } }
+          labels { nodes { id name } }
+          attachments { nodes { id title url } }
+        }
+      }
+    params:
+      - {name: id, required: true, description: "Issue ID or identifier, e.g. ENG-123."}
+  - name: create_issue
+    description: Create an issue in a team.
+    path: /graphql
+    graphql: |
+      mutation($teamId: String!, $title: String!, $description: String, $assigneeId: String, $stateId: String, $priority: Int, $labelIds: [String!], $projectId: String, $cycleId: String, $parentId: String, $dueDate: TimelessDate, $estimate: Int) {
+        issueCreate(input: {teamId: $teamId, title: $title, description: $description, assigneeId: $assigneeId, stateId: $stateId, priority: $priority, labelIds: $labelIds, projectId: $projectId, cycleId: $cycleId, parentId: $parentId, dueDate: $dueDate, estimate: $estimate}) {
+          success
+          issue { id identifier title url }
+        }
+      }
+    params:
+      - {name: teamId, required: true, description: "Team ID (a UUID, from list_teams)."}
+      - {name: title, required: true}
+      - {name: description, description: Markdown text.}
+      - {name: assigneeId, description: User ID.}
+      - {name: stateId, description: "Workflow state ID (from get_team); the team's default state when left out."}
+      - {name: priority, type: integer, description: "0 none, 1 urgent, 2 high, 3 normal, 4 low."}
+      - {name: labelIds, type: array, description: Label IDs.}
+      - {name: projectId}
+      - {name: cycleId}
+      - {name: parentId, description: "ID of the parent issue, to make a sub-issue."}
+      - {name: dueDate, description: "A date, YYYY-MM-DD."}
+      - {name: estimate, type: integer}
+  - name: update_issue
+    description: Change an issue; only the fields given are changed. Moving it to another state is done with stateId.
+    path: /graphql
+    graphql: |
+      mutation($id: String!, $title: String, $description: String, $assigneeId: String, $stateId: String, $priority: Int, $labelIds: [String!], $projectId: String, $cycleId: String, $parentId: String, $dueDate: TimelessDate, $estimate: Int) {
+        issueUpdate(id: $id, input: {title: $title, description: $description, assigneeId: $assigneeId, stateId: $stateId, priority: $priority, labelIds: $labelIds, projectId: $projectId, cycleId: $cycleId, parentId: $parentId, dueDate: $dueDate, estimate: $estimate}) {
+          success
+          issue { id identifier title url state { name } assignee { name } }
+        }
+      }
+    params:
+      - {name: id, required: true, description: "Issue ID or identifier, e.g. ENG-123."}
+      - {name: title}
+      - {name: description, description: Markdown text.}
+      - {name: assigneeId, description: User ID.}
+      - {name: stateId, description: Workflow state ID (from get_team).}
+      - {name: priority, type: integer, description: "0 none, 1 urgent, 2 high, 3 normal, 4 low."}
+      - {name: labelIds, type: array, description: "Label IDs; replaces the current labels."}
+      - {name: projectId}
+      - {name: cycleId}
+      - {name: parentId}
+      - {name: dueDate, description: "A date, YYYY-MM-DD."}
+      - {name: estimate, type: integer}
+  - name: archive_issue
+    description: Archive an issue.
+    path: /graphql
+    graphql: |
+      mutation($id: String!) {
+        issueArchive(id: $id) { success }
+      }
+    params:
+      - {name: id, required: true, description: "Issue ID or identifier, e.g. ENG-123."}
+  - name: delete_issue
+    description: Move an issue to the trash.
+    path: /graphql
+    destructive: true
+    graphql: |
+      mutation($id: String!) {
+        issueDelete(id: $id) { success }
+      }
+    params:
+      - {name: id, required: true, description: "Issue ID or identifier, e.g. ENG-123."}
+  - name: list_issue_comments
+    description: Comments on an issue.
+    path: /graphql
+    graphql: |
+      query($id: String!, $first: Int, $after: String) {
+        issue(id: $id) {
+          identifier
+          comments(first: $first, after: $after) {
+            nodes { id body createdAt url user { id name } parent { id } }
+            pageInfo { hasNextPage endCursor }
+          }
+        }
+      }
+    params:
+      - {name: id, required: true, description: "Issue ID or identifier, e.g. ENG-123."}
+      - {name: first, type: integer, default: 50}
+      - {name: after, description: "Where to continue: endCursor of the previous answer."}
+  - name: add_comment
+    description: Comment on an issue.
+    path: /graphql
+    graphql: |
+      mutation($issueId: String!, $body: String!, $parentId: String) {
+        commentCreate(input: {issueId: $issueId, body: $body, parentId: $parentId}) {
+          success
+          comment { id url }
+        }
+      }
+    params:
+      - {name: issueId, required: true, description: "Issue ID (the id get_issue reports)."}
+      - {name: body, required: true, description: Markdown text.}
+      - {name: parentId, description: ID of the comment this one answers.}
+  - name: list_projects
+    description: Projects of the workspace.
+    path: /graphql
+    graphql: |
+      query($first: Int, $after: String, $includeArchived: Boolean) {
+        projects(first: $first, after: $after, includeArchived: $includeArchived) {
+          nodes {
+            id name description progress startDate targetDate url
+            lead { id name }
+            teams { nodes { key } }
+          }
+          pageInfo { hasNextPage endCursor }
+        }
+      }
+    params:
+      - {name: first, type: integer, default: 25}
+      - {name: after, description: "Where to continue: endCursor of the previous answer."}
+      - {name: includeArchived, type: boolean}
+  - name: get_project
+    description: One project with its text and its issues.
+    path: /graphql
+    graphql: |
+      query($id: String!, $first: Int, $after: String) {
+        project(id: $id) {
+          id name description content progress startDate targetDate url
+          lead { id name }
+          teams { nodes { id key } }
+          issues(first: $first, after: $after) {
+            nodes { id identifier title state { name type } assignee { name } }
+            pageInfo { hasNextPage endCursor }
+          }
+        }
+      }
+    params:
+      - {name: id, required: true, description: Project ID.}
+      - {name: first, type: integer, default: 50, description: How many of its issues to return.}
+      - {name: after, description: "Where to continue the issues: endCursor of the previous answer."}
+  - name: create_project
+    description: Create a project for one or more teams.
+    path: /graphql
+    graphql: |
+      mutation($name: String!, $teamIds: [String!]!, $description: String, $leadId: String, $startDate: TimelessDate, $targetDate: TimelessDate) {
+        projectCreate(input: {name: $name, teamIds: $teamIds, description: $description, leadId: $leadId, startDate: $startDate, targetDate: $targetDate}) {
+          success
+          project { id name url }
+        }
+      }
+    params:
+      - {name: name, required: true}
+      - {name: teamIds, type: array, required: true, description: IDs of the teams the project belongs to.}
+      - {name: description, description: Short summary.}
+      - {name: leadId, description: User ID.}
+      - {name: startDate, description: "A date, YYYY-MM-DD."}
+      - {name: targetDate, description: "A date, YYYY-MM-DD."}
+  - name: list_cycles
+    description: Cycles (sprints) of a team.
+    path: /graphql
+    graphql: |
+      query($teamId: String!, $first: Int, $after: String) {
+        team(id: $teamId) {
+          key
+          activeCycle { id number name }
+          cycles(first: $first, after: $after) {
+            nodes { id number name startsAt endsAt completedAt progress }
+            pageInfo { hasNextPage endCursor }
+          }
+        }
+      }
+    params:
+      - {name: teamId, required: true, description: "Team ID or key, e.g. ENG."}
+      - {name: first, type: integer, default: 25}
+      - {name: after, description: "Where to continue: endCursor of the previous answer."}
+  - name: list_labels
+    description: Issue labels of the workspace and its teams.
+    path: /graphql
+    graphql: |
+      query($first: Int, $after: String) {
+        issueLabels(first: $first, after: $after) {
+          nodes { id name color team { key } }
+          pageInfo { hasNextPage endCursor }
+        }
+      }
+    params:
+      - {name: first, type: integer, default: 100}
+      - {name: after, description: "Where to continue: endCursor of the previous answer."}

@@ -1,0 +1,179 @@
+name: confluence
+title: Confluence Cloud
+docs: https://developer.atlassian.com/cloud/confluence/rest/v2/intro/
+base_url: https://{site}.atlassian.net/wiki
+vars:
+  - {name: site, description: "The part before .atlassian.net in the address of your Confluence site."}
+auth:
+  type: basic
+  help: Your Atlassian account's email address as the user and an API token (id.atlassian.com, Security, API tokens) as the password.
+test: /rest/api/user/current
+pagination:
+  type: link
+operations:
+  - name: get_current_user
+    description: The account the connection belongs to.
+    path: /rest/api/user/current
+    pick: [accountId, displayName, email, publicName]
+  - name: search
+    description: Find pages, blog posts and other content with a CQL query. The answer carries _links.next while there is more.
+    path: /rest/api/search
+    pick: [results.content.id, results.content.type, results.content.status, results.title, results.excerpt, results.url, results.lastModified, results.resultGlobalContainer.title, totalSize, _links.next]
+    params:
+      - {name: cql, required: true, description: "CQL query, e.g. type = page AND space = ENG AND text ~ \"deploy\"."}
+      - {name: limit, type: integer, default: 25}
+      - {name: cursor, description: "Where to continue: the cursor value inside _links.next of the previous answer."}
+  - name: list_spaces
+    description: Spaces the account can see.
+    path: /api/v2/spaces
+    paginate: true
+    items: results
+    pick: [id, key, name, type, status, homepageId]
+    params:
+      - {name: keys, type: array, description: Only spaces with these keys.}
+      - {name: type, enum: [global, personal]}
+      - {name: status, enum: [current, archived]}
+      - {name: limit, type: integer, default: 25, description: "Results per page, at most 250."}
+  - name: get_space
+    description: One space.
+    path: /api/v2/spaces/{id}
+    pick: [id, key, name, type, status, homepageId, description, _links.webui]
+    params:
+      - {name: id, required: true, description: "Numeric space ID (not the key; see list_spaces)."}
+  - name: list_pages
+    description: Pages, optionally of one space or with an exact title.
+    path: /api/v2/pages
+    paginate: true
+    items: results
+    pick: [id, title, status, spaceId, parentId, authorId, createdAt, version.number, version.createdAt, _links.webui]
+    params:
+      - {name: space_id, as: space-id, type: array, description: Only pages of these space IDs.}
+      - {name: title, description: Exact page title.}
+      - {name: status, type: array, description: "Any of current, archived, deleted, trashed; current and archived when left out."}
+      - {name: sort, enum: [id, "-id", created-date, "-created-date", modified-date, "-modified-date", title, "-title"]}
+      - {name: limit, type: integer, default: 25, description: "Results per page, at most 250."}
+  - name: get_page
+    description: One page with its text.
+    path: /api/v2/pages/{id}
+    pick: [id, title, status, spaceId, parentId, authorId, createdAt, version.number, version.createdAt, version.message, body, _links.webui]
+    params:
+      - {name: id, required: true, description: Page ID.}
+      - {name: body_format, as: body-format, enum: [storage, atlas_doc_format, view], default: storage, description: "Form of the text: storage is Confluence's XHTML."}
+      - {name: version, type: integer, description: "An older version number; the current one when left out."}
+  - name: list_page_children
+    description: Pages directly below a page.
+    path: /api/v2/pages/{id}/children
+    paginate: true
+    items: results
+    pick: [id, title, status, spaceId, childPosition]
+    params:
+      - {name: id, required: true, description: Page ID.}
+      - {name: limit, type: integer, default: 50}
+  - name: create_page
+    description: Create a page in a space.
+    method: POST
+    path: /api/v2/pages
+    pick: [id, title, status, version.number, _links.webui]
+    params:
+      - {name: spaceId, required: true, description: Numeric space ID.}
+      - {name: title, required: true}
+      - {name: content, as: body.value, required: true, description: The text of the page in the chosen representation.}
+      - {name: representation, as: body.representation, enum: [storage, atlas_doc_format, wiki], default: storage, description: "storage is Confluence's XHTML, e.g. <p>Hello</p>."}
+      - {name: parentId, description: "Page to put it under; the space's home page when left out."}
+      - {name: status, enum: [current, draft], default: current}
+  - name: update_page
+    description: Replace a page's title and text with a new version. Read the page first to learn its version number.
+    method: PUT
+    path: /api/v2/pages/{id}
+    pick: [id, title, status, version.number, _links.webui]
+    params:
+      - {name: id, required: true, description: Page ID.}
+      - {name: page_id, as: id, in: body, required: true, description: "The same page ID again; the API wants it in the body too."}
+      - {name: title, required: true}
+      - {name: content, as: body.value, required: true, description: The whole new text in the chosen representation.}
+      - {name: representation, as: body.representation, enum: [storage, atlas_doc_format, wiki], default: storage}
+      - {name: version, as: version.number, type: integer, required: true, description: The current version number plus one.}
+      - {name: message, as: version.message, description: Note for the version history.}
+      - {name: status, enum: [current, draft], default: current}
+  - name: delete_page
+    description: Move a page to the trash.
+    method: DELETE
+    path: /api/v2/pages/{id}
+    destructive: true
+    params:
+      - {name: id, required: true, description: Page ID.}
+  - name: list_page_versions
+    description: The version history of a page.
+    path: /api/v2/pages/{id}/versions
+    paginate: true
+    items: results
+    pick: [number, message, authorId, createdAt, minorEdit]
+    params:
+      - {name: id, required: true, description: Page ID.}
+      - {name: limit, type: integer, default: 25}
+  - name: list_page_comments
+    description: Comments at the foot of a page.
+    path: /api/v2/pages/{id}/footer-comments
+    paginate: true
+    items: results
+    pick: [id, status, parentCommentId, version.authorId, version.createdAt, body]
+    params:
+      - {name: id, required: true, description: Page ID.}
+      - {name: body_format, as: body-format, enum: [storage, atlas_doc_format], default: storage}
+      - {name: limit, type: integer, default: 25}
+  - name: add_page_comment
+    description: Comment at the foot of a page, or answer an existing comment.
+    method: POST
+    path: /api/v2/footer-comments
+    pick: [id, status, _links.webui]
+    params:
+      - {name: pageId, description: Page to comment on; leave it out when answering a comment.}
+      - {name: parentCommentId, description: Comment to answer.}
+      - {name: content, as: body.value, required: true, description: The text in the chosen representation.}
+      - {name: representation, as: body.representation, enum: [storage, atlas_doc_format, wiki], default: storage}
+  - name: list_page_attachments
+    description: Files attached to a page.
+    path: /api/v2/pages/{id}/attachments
+    paginate: true
+    items: results
+    pick: [id, title, mediaType, fileSize, createdAt, downloadLink, webuiLink]
+    params:
+      - {name: id, required: true, description: Page ID.}
+      - {name: limit, type: integer, default: 25}
+  - name: list_page_labels
+    description: Labels of a page.
+    path: /api/v2/pages/{id}/labels
+    paginate: true
+    items: results
+    pick: [id, name, prefix]
+    params:
+      - {name: id, required: true, description: Page ID.}
+      - {name: limit, type: integer, default: 50}
+  - name: list_blog_posts
+    description: Blog posts, optionally of one space.
+    path: /api/v2/blogposts
+    paginate: true
+    items: results
+    pick: [id, title, status, spaceId, authorId, createdAt, version.number, _links.webui]
+    params:
+      - {name: space_id, as: space-id, type: array, description: Only posts of these space IDs.}
+      - {name: title, description: Exact title.}
+      - {name: limit, type: integer, default: 25}
+  - name: get_blog_post
+    description: One blog post with its text.
+    path: /api/v2/blogposts/{id}
+    pick: [id, title, status, spaceId, authorId, createdAt, version.number, body, _links.webui]
+    params:
+      - {name: id, required: true, description: Blog post ID.}
+      - {name: body_format, as: body-format, enum: [storage, atlas_doc_format, view], default: storage}
+  - name: create_blog_post
+    description: Publish a blog post in a space.
+    method: POST
+    path: /api/v2/blogposts
+    pick: [id, title, status, _links.webui]
+    params:
+      - {name: spaceId, required: true, description: Numeric space ID.}
+      - {name: title, required: true}
+      - {name: content, as: body.value, required: true, description: The text in the chosen representation.}
+      - {name: representation, as: body.representation, enum: [storage, atlas_doc_format, wiki], default: storage}
+      - {name: status, enum: [current, draft], default: current}

@@ -1,0 +1,238 @@
+name: digitalocean
+title: DigitalOcean
+docs: https://docs.digitalocean.com/reference/api/
+base_url: https://api.digitalocean.com/v2
+auth:
+  type: bearer
+  help: "A personal access token from the control panel (API, Tokens), with read scope, plus write scope for changes."
+oauth:
+  authorize_url: https://cloud.digitalocean.com/v1/oauth/authorize
+  token_url: https://cloud.digitalocean.com/v1/oauth/token
+  scopes: [read, write]
+test: /account
+pagination:
+  type: page
+  page_param: page
+  limit_param: per_page
+operations:
+  - name: get_account
+    description: The account the token belongs to, with its limits.
+    path: /account
+    pick: [account.uuid, account.email, account.name, account.status, account.droplet_limit, account.team.name]
+  - name: get_balance
+    description: What the account owes this month so far.
+    path: /customers/my/balance
+  - name: list_droplets
+    description: Droplets (virtual machines) of the account.
+    path: /droplets
+    paginate: true
+    items: droplets
+    pick: [id, name, status, memory, vcpus, disk, size_slug, region.slug, image.slug, image.name, networks.v4.ip_address, networks.v4.type, tags, created_at]
+    params:
+      - {name: tag_name, description: Only Droplets with this tag.}
+      - {name: name, description: Only the Droplet with exactly this name.}
+      - {name: per_page, type: integer, default: 25, description: "Results per page, at most 200."}
+  - name: get_droplet
+    description: One Droplet.
+    path: /droplets/{droplet_id}
+    pick: [droplet.id, droplet.name, droplet.status, droplet.memory, droplet.vcpus, droplet.disk, droplet.size_slug, droplet.region.slug, droplet.image.slug, droplet.image.name, droplet.networks.v4.ip_address, droplet.networks.v4.type, droplet.networks.v6.ip_address, droplet.vpc_uuid, droplet.volume_ids, droplet.features, droplet.tags, droplet.created_at]
+    params:
+      - {name: droplet_id, type: integer, required: true}
+  - name: create_droplet
+    description: Create a Droplet. This starts billing for it.
+    method: POST
+    path: /droplets
+    pick: [droplet.id, droplet.name, droplet.status, links.actions.id]
+    params:
+      - {name: name, required: true, description: Host name of the Droplet.}
+      - {name: region, description: "Region slug, e.g. fra1 (see list_regions)."}
+      - {name: size, required: true, description: "Size slug, e.g. s-1vcpu-1gb (see list_sizes)."}
+      - {name: image, required: true, description: "Image slug or ID, e.g. ubuntu-24-04-x64."}
+      - {name: ssh_keys, type: array, description: IDs or fingerprints of SSH keys to install.}
+      - {name: backups, type: boolean}
+      - {name: ipv6, type: boolean}
+      - {name: monitoring, type: boolean}
+      - {name: vpc_uuid}
+      - {name: user_data, description: Cloud-init script or configuration run on first boot.}
+      - {name: tags, type: array}
+  - name: delete_droplet
+    description: Destroy a Droplet and its data for good.
+    method: DELETE
+    path: /droplets/{droplet_id}
+    destructive: true
+    params:
+      - {name: droplet_id, type: integer, required: true}
+  - name: droplet_action
+    description: Reboot, power on or off, shut down, snapshot or resize a Droplet.
+    method: POST
+    path: /droplets/{droplet_id}/actions
+    pick: [action.id, action.status, action.type, action.started_at]
+    params:
+      - {name: droplet_id, type: integer, required: true}
+      - {name: type, required: true, enum: [reboot, power_cycle, shutdown, power_off, power_on, snapshot, resize, enable_backups, disable_backups]}
+      - {name: name, description: Name of the snapshot (type snapshot).}
+      - {name: size, description: New size slug (type resize).}
+      - {name: disk, type: boolean, description: "Grow the disk too (type resize); cannot be undone."}
+  - name: list_regions
+    description: Regions with the sizes and features they offer.
+    path: /regions
+    paginate: true
+    items: regions
+    pick: [slug, name, available, features]
+    params:
+      - {name: per_page, type: integer, default: 50}
+  - name: list_sizes
+    description: Droplet sizes with their resources and prices.
+    path: /sizes
+    paginate: true
+    items: sizes
+    pick: [slug, memory, vcpus, disk, transfer, price_monthly, price_hourly, available, regions]
+    params:
+      - {name: per_page, type: integer, default: 50}
+  - name: list_images
+    description: Images Droplets can be created from (distributions, applications, own snapshots and backups).
+    path: /images
+    paginate: true
+    items: images
+    pick: [id, slug, name, distribution, type, public, min_disk_size, size_gigabytes, regions, created_at]
+    params:
+      - {name: type, enum: [distribution, application]}
+      - {name: private, type: boolean, description: Only the account's own images.}
+      - {name: tag_name}
+      - {name: per_page, type: integer, default: 25}
+  - name: list_ssh_keys
+    description: SSH keys stored in the account.
+    path: /account/keys
+    paginate: true
+    items: ssh_keys
+    pick: [id, name, fingerprint]
+    params:
+      - {name: per_page, type: integer, default: 50}
+  - name: list_domains
+    description: Domains whose DNS the account manages.
+    path: /domains
+    paginate: true
+    items: domains
+    pick: [name, ttl]
+    params:
+      - {name: per_page, type: integer, default: 50}
+  - name: list_domain_records
+    description: DNS records of a domain.
+    path: /domains/{domain_name}/records
+    paginate: true
+    items: domain_records
+    pick: [id, type, name, data, priority, port, ttl, weight]
+    params:
+      - {name: domain_name, required: true}
+      - {name: type, description: "Only this record type, e.g. A, CNAME, TXT."}
+      - {name: name, description: "Only this full name, e.g. www.example.com."}
+      - {name: per_page, type: integer, default: 50}
+  - name: create_domain_record
+    description: Add a DNS record to a domain.
+    method: POST
+    path: /domains/{domain_name}/records
+    pick: [domain_record.id, domain_record.type, domain_record.name, domain_record.data]
+    params:
+      - {name: domain_name, required: true}
+      - {name: type, required: true, enum: [A, AAAA, CAA, CNAME, MX, NS, SRV, TXT]}
+      - {name: name, required: true, description: "Host part, e.g. www, or @ for the domain itself."}
+      - {name: data, required: true, description: "What the record points at: an address, host name or text."}
+      - {name: priority, type: integer, description: For MX and SRV records.}
+      - {name: port, type: integer, description: For SRV records.}
+      - {name: weight, type: integer, description: For SRV records.}
+      - {name: ttl, type: integer, description: Seconds.}
+  - name: update_domain_record
+    description: Change fields of a DNS record; the ones not given stay.
+    method: PATCH
+    path: /domains/{domain_name}/records/{domain_record_id}
+    pick: [domain_record.id, domain_record.type, domain_record.name, domain_record.data]
+    params:
+      - {name: domain_name, required: true}
+      - {name: domain_record_id, type: integer, required: true}
+      - {name: type, required: true, description: "The record's type, e.g. A; it cannot be changed but must be given."}
+      - {name: name}
+      - {name: data}
+      - {name: priority, type: integer}
+      - {name: ttl, type: integer}
+  - name: delete_domain_record
+    description: Remove a DNS record from a domain.
+    method: DELETE
+    path: /domains/{domain_name}/records/{domain_record_id}
+    destructive: true
+    params:
+      - {name: domain_name, required: true}
+      - {name: domain_record_id, type: integer, required: true}
+  - name: list_databases
+    description: Managed database clusters.
+    path: /databases
+    paginate: true
+    items: databases
+    pick: [id, name, engine, version, status, size, region, num_nodes, tags, created_at]
+    params:
+      - {name: tag_name}
+      - {name: per_page, type: integer, default: 25}
+  - name: list_kubernetes_clusters
+    description: Managed Kubernetes clusters.
+    path: /kubernetes/clusters
+    paginate: true
+    items: kubernetes_clusters
+    pick: [id, name, region, version, status.state, node_pools.name, node_pools.size, node_pools.count, endpoint, created_at]
+    params:
+      - {name: per_page, type: integer, default: 25}
+  - name: list_apps
+    description: App Platform apps.
+    path: /apps
+    paginate: true
+    items: apps
+    pick: [id, spec.name, default_ingress, live_url, region.slug, active_deployment.id, active_deployment.phase, updated_at]
+    params:
+      - {name: per_page, type: integer, default: 25}
+  - name: get_app
+    description: One App Platform app with its specification.
+    path: /apps/{id}
+    pick: [app.id, app.spec, app.default_ingress, app.live_url, app.region.slug, app.active_deployment.id, app.active_deployment.phase, app.in_progress_deployment.id, app.in_progress_deployment.phase, app.updated_at]
+    params:
+      - {name: id, required: true, description: The app's UUID.}
+  - name: list_app_deployments
+    description: Deployments of an App Platform app, newest first.
+    path: /apps/{app_id}/deployments
+    paginate: true
+    items: deployments
+    pick: [id, phase, cause, progress.success_steps, progress.total_steps, created_at, updated_at]
+    params:
+      - {name: app_id, required: true}
+      - {name: per_page, type: integer, default: 20}
+  - name: create_app_deployment
+    description: Deploy an App Platform app again from its current specification.
+    method: POST
+    path: /apps/{app_id}/deployments
+    pick: [deployment.id, deployment.phase, deployment.cause]
+    params:
+      - {name: app_id, required: true}
+      - {name: force_build, type: boolean, description: Build without the cache.}
+  - name: list_volumes
+    description: Block storage volumes.
+    path: /volumes
+    paginate: true
+    items: volumes
+    pick: [id, name, size_gigabytes, region.slug, droplet_ids, filesystem_type, tags, created_at]
+    params:
+      - {name: name}
+      - {name: region, description: Region slug.}
+      - {name: per_page, type: integer, default: 25}
+  - name: list_load_balancers
+    description: Load balancers.
+    path: /load_balancers
+    paginate: true
+    items: load_balancers
+    pick: [id, name, ip, status, region.slug, droplet_ids, tag, forwarding_rules, created_at]
+    params:
+      - {name: per_page, type: integer, default: 25}
+  - name: list_projects
+    description: Projects that group the account's resources.
+    path: /projects
+    paginate: true
+    items: projects
+    pick: [id, name, description, purpose, environment, is_default, created_at]
+    params:
+      - {name: per_page, type: integer, default: 25}

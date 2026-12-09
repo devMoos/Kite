@@ -1,0 +1,196 @@
+name: pagerduty
+title: PagerDuty
+docs: https://developer.pagerduty.com/api-reference/
+base_url: https://api.pagerduty.com
+auth:
+  type: header
+  name: Authorization
+  prefix: "Token token="
+  help: "A REST API key: a personal one from My Profile, User Settings, Create API User Token, or an account-wide one from Integrations, API Access Keys."
+headers:
+  Accept: application/vnd.pagerduty+json;version=2
+test: /abilities
+pagination:
+  type: offset
+  offset_param: offset
+  limit_param: limit
+operations:
+  - name: get_current_user
+    description: The person the API key belongs to. Only works with a personal key, not an account-wide one.
+    path: /users/me
+    pick: [user.id, user.name, user.email, user.role, user.time_zone, user.html_url]
+  - name: list_incidents
+    description: Incidents, by default those of the last month.
+    path: /incidents
+    paginate: true
+    items: incidents
+    pick: [id, incident_number, title, status, urgency, created_at, resolved_at, service.id, service.summary, assignments.assignee.summary, escalation_policy.summary, priority.summary, html_url]
+    params:
+      - {name: statuses, as: "statuses[]", type: array, description: "Any of triggered, acknowledged, resolved."}
+      - {name: urgencies, as: "urgencies[]", type: array, description: "Any of high, low."}
+      - {name: service_ids, as: "service_ids[]", type: array}
+      - {name: team_ids, as: "team_ids[]", type: array}
+      - {name: user_ids, as: "user_ids[]", type: array, description: Only incidents assigned to these users.}
+      - {name: since, description: ISO 8601 time the window starts.}
+      - {name: until, description: ISO 8601 time the window ends.}
+      - {name: date_range, enum: [all], description: Set to all to ignore since and until.}
+      - {name: sort_by, description: "Field and direction, e.g. created_at:desc."}
+      - {name: limit, type: integer, default: 25, description: "Results per page, at most 100."}
+  - name: get_incident
+    description: One incident.
+    path: /incidents/{id}
+    pick: [incident.id, incident.incident_number, incident.title, incident.description, incident.status, incident.urgency, incident.created_at, incident.resolved_at, incident.last_status_change_at, incident.service.id, incident.service.summary, incident.assignments.assignee.id, incident.assignments.assignee.summary, incident.acknowledgements.acknowledger.summary, incident.escalation_policy.id, incident.escalation_policy.summary, incident.teams.summary, incident.priority.summary, incident.body.details, incident.html_url]
+    params:
+      - {name: id, required: true, description: Incident ID or number.}
+  - name: create_incident
+    description: Open an incident on a service.
+    method: POST
+    path: /incidents
+    pick: [incident.id, incident.incident_number, incident.title, incident.status, incident.html_url]
+    params:
+      - {name: from_email, as: From, in: header, required: true, description: Email address of the PagerDuty user who acts.}
+      - {name: title, as: incident.title, required: true}
+      - {name: service_id, as: incident.service.id, required: true}
+      - {name: details, as: incident.body.details, description: Longer text about the problem.}
+      - {name: urgency, as: incident.urgency, enum: [high, low]}
+      - {name: incident_key, as: incident.incident_key, description: "Deduplication key: a second open incident with the same key is refused."}
+      - {name: escalation_policy_id, as: incident.escalation_policy.id, description: "Escalation policy to use instead of the service's own."}
+      - {name: incident_type, as: incident.type, enum: [incident], default: incident, description: Leave as it is.}
+      - {name: service_type, as: incident.service.type, enum: [service_reference], default: service_reference, description: Leave as it is.}
+  - name: update_incident
+    description: Acknowledge, resolve, rename or escalate an incident.
+    method: PUT
+    path: /incidents/{id}
+    pick: [incident.id, incident.title, incident.status, incident.urgency, incident.html_url]
+    params:
+      - {name: id, required: true}
+      - {name: from_email, as: From, in: header, required: true, description: Email address of the PagerDuty user who acts.}
+      - {name: status, as: incident.status, enum: [acknowledged, resolved]}
+      - {name: title, as: incident.title}
+      - {name: urgency, as: incident.urgency, enum: [high, low]}
+      - {name: resolution, as: incident.resolution, description: Note added when resolving.}
+      - {name: escalation_level, as: incident.escalation_level, type: integer, description: Escalate to this level of the escalation policy.}
+      - {name: assignments, as: incident.assignments, type: array, description: "New assignees, e.g. [{\"assignee\": {\"id\": \"PXPGF42\", \"type\": \"user_reference\"}}]."}
+      - {name: incident_type, as: incident.type, enum: [incident_reference], default: incident_reference, description: Leave as it is.}
+  - name: snooze_incident
+    description: Snooze an acknowledged incident for a while.
+    method: POST
+    path: /incidents/{id}/snooze
+    pick: [incident.id, incident.status]
+    params:
+      - {name: id, required: true}
+      - {name: from_email, as: From, in: header, required: true, description: Email address of the PagerDuty user who acts.}
+      - {name: duration, type: integer, required: true, description: Seconds until it triggers again.}
+  - name: list_incident_notes
+    description: Notes people wrote on an incident.
+    path: /incidents/{id}/notes
+    items: notes
+    pick: [id, content, created_at, user.summary]
+    params:
+      - {name: id, required: true}
+  - name: add_incident_note
+    description: Write a note on an incident.
+    method: POST
+    path: /incidents/{id}/notes
+    pick: [note.id, note.created_at]
+    params:
+      - {name: id, required: true}
+      - {name: from_email, as: From, in: header, required: true, description: Email address of the PagerDuty user who acts.}
+      - {name: content, as: note.content, required: true}
+  - name: list_incident_alerts
+    description: Alerts grouped into an incident, with what the monitoring tool sent.
+    path: /incidents/{id}/alerts
+    paginate: true
+    items: alerts
+    pick: [id, summary, status, severity, created_at, alert_key, body.details, html_url]
+    params:
+      - {name: id, required: true}
+      - {name: limit, type: integer, default: 25}
+  - name: list_incident_log_entries
+    description: The timeline of an incident (triggers, notifications, acknowledgements, escalations).
+    path: /incidents/{id}/log_entries
+    paginate: true
+    items: log_entries
+    pick: [id, type, summary, created_at, agent.summary, channel.type, channel.summary]
+    params:
+      - {name: id, required: true}
+      - {name: is_overview, type: boolean, description: Only the most important entries.}
+      - {name: limit, type: integer, default: 50}
+  - name: list_services
+    description: Services of the account.
+    path: /services
+    paginate: true
+    items: services
+    pick: [id, name, description, status, escalation_policy.id, escalation_policy.summary, teams.summary, last_incident_timestamp, html_url]
+    params:
+      - {name: query, description: Text in the service name.}
+      - {name: team_ids, as: "team_ids[]", type: array}
+      - {name: limit, type: integer, default: 25}
+  - name: get_service
+    description: One service.
+    path: /services/{id}
+    pick: [service.id, service.name, service.description, service.status, service.escalation_policy.id, service.escalation_policy.summary, service.teams.summary, service.integrations.summary, service.alert_creation, service.last_incident_timestamp, service.html_url]
+    params:
+      - {name: id, required: true}
+  - name: list_users
+    description: People of the account.
+    path: /users
+    paginate: true
+    items: users
+    pick: [id, name, email, role, job_title, time_zone, teams.summary, html_url]
+    params:
+      - {name: query, description: Text in the name or email address.}
+      - {name: team_ids, as: "team_ids[]", type: array}
+      - {name: limit, type: integer, default: 25}
+  - name: list_teams
+    description: Teams of the account.
+    path: /teams
+    paginate: true
+    items: teams
+    pick: [id, name, description, html_url]
+    params:
+      - {name: query, description: Text in the team name.}
+      - {name: limit, type: integer, default: 25}
+  - name: list_escalation_policies
+    description: Escalation policies with their levels and targets.
+    path: /escalation_policies
+    paginate: true
+    items: escalation_policies
+    pick: [id, name, description, num_loops, escalation_rules.escalation_delay_in_minutes, escalation_rules.targets.summary, services.summary, teams.summary, html_url]
+    params:
+      - {name: query, description: Text in the policy name.}
+      - {name: user_ids, as: "user_ids[]", type: array}
+      - {name: team_ids, as: "team_ids[]", type: array}
+      - {name: limit, type: integer, default: 25}
+  - name: list_schedules
+    description: On-call schedules.
+    path: /schedules
+    paginate: true
+    items: schedules
+    pick: [id, name, description, time_zone, users.summary, escalation_policies.summary, html_url]
+    params:
+      - {name: query, description: Text in the schedule name.}
+      - {name: limit, type: integer, default: 25}
+  - name: get_schedule
+    description: One schedule with who is on call in a time window.
+    path: /schedules/{id}
+    pick: [schedule.id, schedule.name, schedule.time_zone, schedule.final_schedule.rendered_schedule_entries.start, schedule.final_schedule.rendered_schedule_entries.end, schedule.final_schedule.rendered_schedule_entries.user.summary, schedule.html_url]
+    params:
+      - {name: id, required: true}
+      - {name: since, description: ISO 8601 time the window starts.}
+      - {name: until, description: ISO 8601 time the window ends.}
+      - {name: time_zone, description: "Time zone of the answer, e.g. Europe/Berlin."}
+  - name: list_oncalls
+    description: Who is on call, now or in a time window.
+    path: /oncalls
+    paginate: true
+    items: oncalls
+    pick: [user.id, user.summary, escalation_policy.id, escalation_policy.summary, escalation_level, schedule.id, schedule.summary, start, end]
+    params:
+      - {name: schedule_ids, as: "schedule_ids[]", type: array}
+      - {name: escalation_policy_ids, as: "escalation_policy_ids[]", type: array}
+      - {name: user_ids, as: "user_ids[]", type: array}
+      - {name: since, description: "ISO 8601 time the window starts; now when left out."}
+      - {name: until, description: ISO 8601 time the window ends.}
+      - {name: earliest, type: boolean, description: Only the next on-call entry of each combination.}
+      - {name: limit, type: integer, default: 25}

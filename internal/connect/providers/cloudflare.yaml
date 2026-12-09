@@ -1,0 +1,232 @@
+name: cloudflare
+title: Cloudflare
+docs: https://developers.cloudflare.com/api/
+base_url: https://api.cloudflare.com/client/v4
+auth:
+  type: bearer
+  help: "An API token from My Profile, API Tokens, with permissions for what you want to reach (for example Zone: Read, DNS: Edit, Workers Scripts: Read); the older Global API Key does not work here."
+ok_field: success
+error_field: errors
+test: /user/tokens/verify
+pagination:
+  type: page
+  page_param: page
+  limit_param: per_page
+operations:
+  - name: verify_token
+    description: Check the API token and report its state.
+    path: /user/tokens/verify
+    pick: [result.id, result.status, result.expires_on]
+  - name: list_accounts
+    description: Accounts the token can reach, with the IDs account operations take.
+    path: /accounts
+    paginate: true
+    items: result
+    pick: [id, name, type, created_on]
+    params:
+      - {name: name, description: Text in the account name.}
+      - {name: per_page, type: integer, default: 20}
+  - name: list_zones
+    description: Zones (domains) the token can reach.
+    path: /zones
+    paginate: true
+    items: result
+    pick: [id, name, status, paused, type, plan.name, account.id, account.name, name_servers, modified_on]
+    params:
+      - {name: name, description: "Exact domain name, e.g. example.com."}
+      - {name: status, enum: [initializing, pending, active, moved]}
+      - {name: account_id, as: account.id, description: Only zones of this account.}
+      - {name: per_page, type: integer, default: 20, description: "Results per page, at most 50."}
+  - name: get_zone
+    description: One zone.
+    path: /zones/{zone_id}
+    pick: [result.id, result.name, result.status, result.paused, result.type, result.plan.name, result.account.id, result.name_servers, result.original_name_servers, result.created_on, result.modified_on]
+    params:
+      - {name: zone_id, required: true}
+  - name: list_dns_records
+    description: DNS records of a zone.
+    path: /zones/{zone_id}/dns_records
+    paginate: true
+    items: result
+    pick: [id, type, name, content, ttl, proxied, priority, comment, modified_on]
+    params:
+      - {name: zone_id, required: true}
+      - {name: type, description: "Record type, e.g. A, AAAA, CNAME, MX, TXT."}
+      - {name: name, description: "Exact record name, e.g. www.example.com."}
+      - {name: content, description: Exact record content.}
+      - {name: search, description: "Text anywhere in name, content or comment."}
+      - {name: per_page, type: integer, default: 50}
+  - name: get_dns_record
+    description: One DNS record.
+    path: /zones/{zone_id}/dns_records/{dns_record_id}
+    pick: [result.id, result.type, result.name, result.content, result.ttl, result.proxied, result.priority, result.comment, result.created_on, result.modified_on]
+    params:
+      - {name: zone_id, required: true}
+      - {name: dns_record_id, required: true}
+  - name: create_dns_record
+    description: Add a DNS record to a zone.
+    method: POST
+    path: /zones/{zone_id}/dns_records
+    pick: [result.id, result.type, result.name, result.content, result.proxied]
+    params:
+      - {name: zone_id, required: true}
+      - {name: type, required: true, description: "Record type, e.g. A, AAAA, CNAME, MX, TXT."}
+      - {name: name, required: true, description: "Record name, e.g. www.example.com, or @ for the zone itself."}
+      - {name: content, required: true, description: "What the record points at: an address, host name or text."}
+      - {name: ttl, type: integer, default: 1, description: "Seconds; 1 means automatic."}
+      - {name: proxied, type: boolean, description: "Send traffic through Cloudflare (A, AAAA and CNAME only)."}
+      - {name: priority, type: integer, description: For MX records.}
+      - {name: comment}
+  - name: update_dns_record
+    description: Change fields of a DNS record; the ones not given stay.
+    method: PATCH
+    path: /zones/{zone_id}/dns_records/{dns_record_id}
+    pick: [result.id, result.type, result.name, result.content, result.proxied]
+    params:
+      - {name: zone_id, required: true}
+      - {name: dns_record_id, required: true}
+      - {name: type}
+      - {name: name}
+      - {name: content}
+      - {name: ttl, type: integer}
+      - {name: proxied, type: boolean}
+      - {name: priority, type: integer}
+      - {name: comment}
+  - name: delete_dns_record
+    description: Remove a DNS record from a zone.
+    method: DELETE
+    path: /zones/{zone_id}/dns_records/{dns_record_id}
+    destructive: true
+    params:
+      - {name: zone_id, required: true}
+      - {name: dns_record_id, required: true}
+  - name: purge_cache
+    description: Remove cached files of a zone, either everything or chosen addresses, tags, hosts or prefixes.
+    method: POST
+    path: /zones/{zone_id}/purge_cache
+    destructive: true
+    params:
+      - {name: zone_id, required: true}
+      - {name: purge_everything, type: boolean}
+      - {name: files, type: array, description: Full addresses of the files to purge.}
+      - {name: tags, type: array, description: Cache tags.}
+      - {name: hosts, type: array, description: Host names.}
+      - {name: prefixes, type: array, description: "Address prefixes, e.g. www.example.com/assets."}
+  - name: list_zone_settings
+    description: All settings of a zone with their values.
+    path: /zones/{zone_id}/settings
+    items: result
+    pick: [id, value, editable, modified_on]
+    params:
+      - {name: zone_id, required: true}
+  - name: get_zone_setting
+    description: One setting of a zone.
+    path: /zones/{zone_id}/settings/{setting_id}
+    pick: [result.id, result.value, result.editable, result.modified_on]
+    params:
+      - {name: zone_id, required: true}
+      - {name: setting_id, required: true, description: "Setting name, e.g. ssl, always_use_https, min_tls_version, security_level."}
+  - name: update_zone_setting
+    description: Change one setting of a zone.
+    method: PATCH
+    path: /zones/{zone_id}/settings/{setting_id}
+    pick: [result.id, result.value]
+    params:
+      - {name: zone_id, required: true}
+      - {name: setting_id, required: true, description: "Setting name, e.g. ssl, always_use_https, min_tls_version, security_level."}
+      - {name: value, required: true, description: "New value; for most settings a word such as on, off, full or strict."}
+  - name: list_workers
+    description: Worker scripts of an account.
+    path: /accounts/{account_id}/workers/scripts
+    items: result
+    pick: [id, created_on, modified_on, usage_model, compatibility_date]
+    params:
+      - {name: account_id, required: true}
+  - name: delete_worker
+    description: Delete a Worker script.
+    method: DELETE
+    path: /accounts/{account_id}/workers/scripts/{script_name}
+    destructive: true
+    params:
+      - {name: account_id, required: true}
+      - {name: script_name, required: true}
+  - name: list_pages_projects
+    description: Pages projects of an account.
+    path: /accounts/{account_id}/pages/projects
+    paginate: true
+    items: result
+    pick: [id, name, subdomain, domains, production_branch, source.type, source.config.owner, source.config.repo_name, latest_deployment.id, latest_deployment.url, created_on]
+    params:
+      - {name: account_id, required: true}
+  - name: list_pages_deployments
+    description: Deployments of a Pages project, newest first.
+    path: /accounts/{account_id}/pages/projects/{project_name}/deployments
+    paginate: true
+    items: result
+    pick: [id, short_id, environment, url, latest_stage.name, latest_stage.status, deployment_trigger.type, deployment_trigger.metadata.branch, deployment_trigger.metadata.commit_hash, deployment_trigger.metadata.commit_message, created_on]
+    params:
+      - {name: account_id, required: true}
+      - {name: project_name, required: true}
+      - {name: env, enum: [production, preview]}
+  - name: list_kv_namespaces
+    description: Workers KV namespaces of an account.
+    path: /accounts/{account_id}/storage/kv/namespaces
+    paginate: true
+    items: result
+    pick: [id, title]
+    params:
+      - {name: account_id, required: true}
+      - {name: per_page, type: integer, default: 50}
+  - name: list_kv_keys
+    description: Keys of a KV namespace. The answer carries result_info.cursor while there is more.
+    path: /accounts/{account_id}/storage/kv/namespaces/{namespace_id}/keys
+    pick: [result.name, result.expiration, result_info.cursor, result_info.count]
+    params:
+      - {name: account_id, required: true}
+      - {name: namespace_id, required: true}
+      - {name: prefix, description: Only keys that start with this.}
+      - {name: limit, type: integer, default: 100, description: "Between 10 and 1000."}
+      - {name: cursor, description: "Where to continue: result_info.cursor of the previous answer."}
+  - name: get_kv_value
+    description: The value stored under a key of a KV namespace, as it is.
+    path: /accounts/{account_id}/storage/kv/namespaces/{namespace_id}/values/{key_name}
+    params:
+      - {name: account_id, required: true}
+      - {name: namespace_id, required: true}
+      - {name: key_name, required: true}
+  - name: delete_kv_value
+    description: Delete a key of a KV namespace.
+    method: DELETE
+    path: /accounts/{account_id}/storage/kv/namespaces/{namespace_id}/values/{key_name}
+    destructive: true
+    params:
+      - {name: account_id, required: true}
+      - {name: namespace_id, required: true}
+      - {name: key_name, required: true}
+  - name: list_d1_databases
+    description: D1 databases of an account.
+    path: /accounts/{account_id}/d1/database
+    paginate: true
+    items: result
+    pick: [uuid, name, version, created_at]
+    params:
+      - {name: account_id, required: true}
+      - {name: name, description: Text in the database name.}
+      - {name: per_page, type: integer, default: 50}
+  - name: query_d1_database
+    description: Run SQL on a D1 database. The statement may change data.
+    method: POST
+    path: /accounts/{account_id}/d1/database/{database_id}/query
+    params:
+      - {name: account_id, required: true}
+      - {name: database_id, required: true}
+      - {name: sql, required: true, description: "SQL text; use ? for values given in params."}
+      - {name: params, type: array, description: Values for the placeholders in the SQL.}
+  - name: list_r2_buckets
+    description: R2 storage buckets of an account.
+    path: /accounts/{account_id}/r2/buckets
+    items: result.buckets
+    pick: [name, creation_date, location]
+    params:
+      - {name: account_id, required: true}
+      - {name: name_contains, description: Text in the bucket name.}

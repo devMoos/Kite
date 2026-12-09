@@ -1,0 +1,229 @@
+name: vercel
+title: Vercel
+docs: https://vercel.com/docs/rest-api
+base_url: https://api.vercel.com
+auth:
+  type: bearer
+  help: An access token from Account settings, Tokens; give it the scope of the team whose projects you want to reach.
+test: /v2/user
+pagination:
+  type: cursor
+  cursor_path: pagination.next
+  cursor_param: until
+operations:
+  - name: get_user
+    description: The account the connection belongs to.
+    path: /v2/user
+    pick: [user.id, user.username, user.email, user.name, user.defaultTeamId]
+  - name: list_teams
+    description: Teams the account belongs to, with the IDs other operations take as teamId.
+    path: /v2/teams
+    paginate: true
+    items: teams
+    pick: [id, slug, name, createdAt]
+    params:
+      - {name: limit, type: integer, default: 20}
+  - name: list_projects
+    description: Projects of the account or of a team.
+    path: /v9/projects
+    paginate: true
+    items: projects
+    pick: [id, name, framework, link.type, link.org, link.repo, link.productionBranch, updatedAt, createdAt]
+    params:
+      - {name: teamId, description: "Team ID; the personal account when left out."}
+      - {name: search, description: Text in the project name.}
+      - {name: limit, type: integer, default: 20}
+  - name: get_project
+    description: One project with its settings and production target.
+    path: /v9/projects/{idOrName}
+    pick: [id, name, framework, nodeVersion, rootDirectory, buildCommand, outputDirectory, installCommand, link.type, link.org, link.repo, link.productionBranch, targets.production.id, targets.production.url, targets.production.readyState, targets.production.alias, updatedAt]
+    params:
+      - {name: idOrName, required: true, description: Project ID or name.}
+      - {name: teamId}
+  - name: create_project
+    description: Create a project, optionally linked to a Git repository.
+    method: POST
+    path: /v10/projects
+    pick: [id, name, framework, link.repo]
+    params:
+      - {name: teamId, in: query}
+      - {name: name, required: true}
+      - {name: framework, description: "Framework preset, e.g. nextjs, vite, astro."}
+      - {name: gitRepository, type: object, description: "Repository to deploy from, e.g. {\"type\": \"github\", \"repo\": \"owner/name\"}."}
+      - {name: rootDirectory}
+      - {name: buildCommand}
+      - {name: outputDirectory}
+      - {name: installCommand}
+  - name: list_deployments
+    description: Deployments, newest first.
+    path: /v6/deployments
+    paginate: true
+    items: deployments
+    pick: [uid, name, url, state, target, created, ready, creator.username, meta.githubCommitRef, meta.githubCommitSha, meta.githubCommitMessage, inspectorUrl]
+    params:
+      - {name: teamId}
+      - {name: projectId, description: Only deployments of this project (ID or name).}
+      - {name: target, enum: [production, preview]}
+      - {name: state, description: "Comma-separated states: BUILDING, ERROR, INITIALIZING, QUEUED, READY, CANCELED."}
+      - {name: since, type: integer, description: Only deployments created after this time (milliseconds).}
+      - {name: limit, type: integer, default: 20}
+  - name: get_deployment
+    description: One deployment with its state, source and error.
+    path: /v13/deployments/{idOrUrl}
+    pick: [id, name, url, readyState, target, alias, aliasAssigned, createdAt, buildingAt, ready, creator.username, meta.githubCommitRef, meta.githubCommitSha, meta.githubCommitMessage, errorCode, errorMessage, inspectorUrl, projectId]
+    params:
+      - {name: idOrUrl, required: true, description: "Deployment ID (dpl_...) or its host name."}
+      - {name: teamId}
+  - name: get_deployment_events
+    description: Build log lines and other events of a deployment.
+    path: /v3/deployments/{idOrUrl}/events
+    pick: [type, created, text, payload.text, payload.info.type]
+    params:
+      - {name: idOrUrl, required: true, description: "Deployment ID (dpl_...) or its host name."}
+      - {name: teamId}
+      - {name: builds, type: integer, default: 1, description: 1 includes the build output.}
+      - {name: limit, type: integer, default: 200, description: "How many events at most; -1 for all."}
+      - {name: direction, enum: [forward, backward], description: "Oldest first (forward) or newest first."}
+  - name: cancel_deployment
+    description: Stop a deployment that is still building.
+    method: PATCH
+    path: /v12/deployments/{id}/cancel
+    pick: [id, url, readyState]
+    params:
+      - {name: id, required: true, description: Deployment ID.}
+      - {name: teamId, in: query}
+  - name: delete_deployment
+    description: Delete a deployment for good.
+    method: DELETE
+    path: /v13/deployments/{id}
+    destructive: true
+    params:
+      - {name: id, required: true, description: Deployment ID.}
+      - {name: teamId}
+  - name: promote_deployment
+    description: Point a project's production domains at an existing deployment.
+    method: POST
+    path: /v10/projects/{projectId}/promote/{deploymentId}
+    destructive: true
+    params:
+      - {name: projectId, required: true}
+      - {name: deploymentId, required: true}
+      - {name: teamId, in: query}
+  - name: list_env_vars
+    description: Environment variables of a project. Values are encrypted unless decrypt is set.
+    path: /v9/projects/{idOrName}/env
+    items: envs
+    pick: [id, key, value, type, target, gitBranch, updatedAt]
+    params:
+      - {name: idOrName, required: true, description: Project ID or name.}
+      - {name: teamId}
+      - {name: decrypt, enum: ["true", "false"], description: Return readable values where the type allows it.}
+      - {name: gitBranch, description: Only variables of this preview branch.}
+  - name: create_env_var
+    description: Add an environment variable to a project.
+    method: POST
+    path: /v10/projects/{idOrName}/env
+    params:
+      - {name: idOrName, required: true, description: Project ID or name.}
+      - {name: teamId, in: query}
+      - {name: upsert, in: query, enum: ["true", "false"], description: Replace a variable that already exists.}
+      - {name: key, required: true}
+      - {name: value, required: true}
+      - {name: type, required: true, enum: [plain, encrypted, sensitive], default: encrypted}
+      - {name: target, type: array, required: true, description: "Any of production, preview, development."}
+      - {name: gitBranch, description: "Preview branch the variable is limited to."}
+      - {name: comment}
+  - name: update_env_var
+    description: Change an environment variable of a project.
+    method: PATCH
+    path: /v9/projects/{idOrName}/env/{id}
+    params:
+      - {name: idOrName, required: true, description: Project ID or name.}
+      - {name: id, required: true, description: ID of the variable (from list_env_vars).}
+      - {name: teamId, in: query}
+      - {name: key}
+      - {name: value}
+      - {name: type, enum: [plain, encrypted, sensitive]}
+      - {name: target, type: array, description: "Any of production, preview, development."}
+      - {name: gitBranch}
+      - {name: comment}
+  - name: delete_env_var
+    description: Remove an environment variable from a project.
+    method: DELETE
+    path: /v9/projects/{idOrName}/env/{id}
+    destructive: true
+    params:
+      - {name: idOrName, required: true, description: Project ID or name.}
+      - {name: id, required: true, description: ID of the variable (from list_env_vars).}
+      - {name: teamId}
+  - name: list_project_domains
+    description: Domains assigned to a project.
+    path: /v9/projects/{idOrName}/domains
+    paginate: true
+    items: domains
+    pick: [name, apexName, verified, gitBranch, redirect, redirectStatusCode, createdAt]
+    params:
+      - {name: idOrName, required: true, description: Project ID or name.}
+      - {name: teamId}
+      - {name: limit, type: integer, default: 20}
+  - name: add_project_domain
+    description: Assign a domain to a project.
+    method: POST
+    path: /v10/projects/{idOrName}/domains
+    pick: [name, apexName, verified, verification]
+    params:
+      - {name: idOrName, required: true, description: Project ID or name.}
+      - {name: teamId, in: query}
+      - {name: name, required: true, description: "The domain, e.g. www.example.com."}
+      - {name: gitBranch, description: Branch the domain shows instead of production.}
+      - {name: redirect, description: Domain to redirect this one to.}
+      - {name: redirectStatusCode, type: integer, description: "301, 302, 307 or 308."}
+  - name: remove_project_domain
+    description: Take a domain off a project.
+    method: DELETE
+    path: /v9/projects/{idOrName}/domains/{domain}
+    destructive: true
+    params:
+      - {name: idOrName, required: true, description: Project ID or name.}
+      - {name: domain, required: true}
+      - {name: teamId}
+  - name: list_domains
+    description: Domains registered with or added to the account or team.
+    path: /v5/domains
+    paginate: true
+    items: domains
+    pick: [id, name, verified, serviceType, nameservers, expiresAt, createdAt]
+    params:
+      - {name: teamId}
+      - {name: limit, type: integer, default: 20}
+  - name: list_dns_records
+    description: DNS records of a domain that uses Vercel's name servers.
+    path: /v4/domains/{domain}/records
+    paginate: true
+    items: records
+    pick: [id, name, type, value, ttl, mxPriority, createdAt]
+    params:
+      - {name: domain, required: true}
+      - {name: teamId}
+      - {name: limit, type: integer, default: 50}
+  - name: create_dns_record
+    description: Add a DNS record to a domain.
+    method: POST
+    path: /v2/domains/{domain}/records
+    params:
+      - {name: domain, required: true}
+      - {name: teamId, in: query}
+      - {name: type, required: true, enum: [A, AAAA, ALIAS, CAA, CNAME, MX, NS, TXT]}
+      - {name: name, required: true, description: "Subdomain, or an empty text for the domain itself."}
+      - {name: value, required: true}
+      - {name: ttl, type: integer, description: Seconds.}
+      - {name: mxPriority, type: integer, description: Needed for MX records.}
+  - name: delete_dns_record
+    description: Remove a DNS record from a domain.
+    method: DELETE
+    path: /v2/domains/{domain}/records/{recordId}
+    destructive: true
+    params:
+      - {name: domain, required: true}
+      - {name: recordId, required: true}
+      - {name: teamId}

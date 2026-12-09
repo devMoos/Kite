@@ -1,0 +1,206 @@
+name: sentry
+title: Sentry
+docs: https://docs.sentry.io/api/
+base_url: https://{host}/api/0
+vars:
+  - {name: host, description: "sentry.io, a region host such as de.sentry.io, or the host of a self-hosted Sentry.", default: sentry.io}
+auth:
+  type: bearer
+  help: "A personal token (User settings, Personal tokens) or an internal integration's token, with the scopes org:read, project:read, team:read, member:read, event:read and, for changes, event:write and project:releases."
+oauth:
+  authorize_url: https://{host}/oauth/authorize/
+  token_url: https://{host}/oauth/token/
+  scopes: [org:read, project:read, team:read, member:read, event:read, event:write, project:releases]
+test: /organizations/
+pagination:
+  type: link
+operations:
+  - name: list_organizations
+    description: Organizations the token can see.
+    path: /organizations/
+    paginate: true
+    pick: [id, slug, name, links.organizationUrl, links.regionUrl]
+    params:
+      - {name: cursor, description: Where to continue.}
+  - name: list_projects
+    description: Projects of an organization.
+    path: /organizations/{organization}/projects/
+    paginate: true
+    pick: [id, slug, name, platform, team.slug, dateCreated]
+    params:
+      - {name: organization, required: true, description: Organization slug or ID.}
+      - {name: query, description: Text in the project name or slug.}
+      - {name: cursor, description: Where to continue.}
+  - name: get_project
+    description: One project.
+    path: /projects/{organization}/{project}/
+    pick: [id, slug, name, platform, teams.slug, firstEvent, dateCreated, latestRelease.version]
+    params:
+      - {name: organization, required: true, description: Organization slug or ID.}
+      - {name: project, required: true, description: Project slug or ID.}
+  - name: list_project_keys
+    description: Client keys (DSNs) of a project.
+    path: /projects/{organization}/{project}/keys/
+    paginate: true
+    pick: [id, name, isActive, dsn.public, dateCreated]
+    params:
+      - {name: organization, required: true}
+      - {name: project, required: true}
+      - {name: cursor, description: Where to continue.}
+  - name: list_teams
+    description: Teams of an organization.
+    path: /organizations/{organization}/teams/
+    paginate: true
+    pick: [id, slug, name, memberCount, projects.slug]
+    params:
+      - {name: organization, required: true}
+      - {name: cursor, description: Where to continue.}
+  - name: list_members
+    description: Members of an organization.
+    path: /organizations/{organization}/members/
+    paginate: true
+    pick: [id, email, name, orgRole, pending, user.id, user.username]
+    params:
+      - {name: organization, required: true}
+      - {name: cursor, description: Where to continue.}
+  - name: list_issues
+    description: Issues (grouped errors) of an organization; unresolved ones unless the query says otherwise.
+    path: /organizations/{organization}/issues/
+    paginate: true
+    pick: [id, shortId, title, culprit, level, status, substatus, count, userCount, firstSeen, lastSeen, project.slug, assignedTo.name, permalink]
+    params:
+      - {name: organization, required: true}
+      - {name: query, description: "Sentry search, e.g. \"is:unresolved level:error release:1.2.0\"; is:unresolved when left out."}
+      - {name: project, type: array, description: "Numeric project IDs; -1 means all projects."}
+      - {name: environment, type: array, description: Environment names.}
+      - {name: statsPeriod, description: "Time window back from now, e.g. 24h or 14d."}
+      - {name: sort, enum: [date, new, freq, user, trends, inbox]}
+      - {name: limit, type: integer, default: 25, description: "Results per page, at most 100."}
+      - {name: cursor, description: Where to continue.}
+  - name: get_issue
+    description: One issue with its counts and state.
+    path: /organizations/{organization}/issues/{issue_id}/
+    pick: [id, shortId, title, culprit, level, status, substatus, count, userCount, firstSeen, lastSeen, project.slug, assignedTo.name, firstRelease.version, lastRelease.version, metadata, permalink]
+    params:
+      - {name: organization, required: true}
+      - {name: issue_id, required: true, description: "Numeric issue ID (see resolve_short_id for IDs such as BACKEND-1A)."}
+  - name: resolve_short_id
+    description: Find the issue behind a short ID such as BACKEND-1A.
+    path: /organizations/{organization}/shortids/{short_id}/
+    pick: [groupId, projectSlug, shortId, group.title, group.status, group.permalink]
+    params:
+      - {name: organization, required: true}
+      - {name: short_id, required: true}
+  - name: update_issue
+    description: Resolve, ignore, reopen or assign an issue.
+    method: PUT
+    path: /organizations/{organization}/issues/{issue_id}/
+    pick: [id, status, assignedTo.name]
+    params:
+      - {name: organization, required: true}
+      - {name: issue_id, required: true}
+      - {name: status, enum: [resolved, resolvedInNextRelease, unresolved, ignored]}
+      - {name: assignedTo, description: "A username or email address, or team:<team id>; an empty text removes the assignee."}
+      - {name: hasSeen, type: boolean}
+      - {name: isBookmarked, type: boolean}
+  - name: delete_issue
+    description: Delete an issue and its events for good.
+    method: DELETE
+    path: /organizations/{organization}/issues/{issue_id}/
+    destructive: true
+    params:
+      - {name: organization, required: true}
+      - {name: issue_id, required: true}
+  - name: list_issue_events
+    description: Events (single occurrences) of an issue.
+    path: /organizations/{organization}/issues/{issue_id}/events/
+    paginate: true
+    pick: [id, eventID, title, message, platform, dateCreated, user.email, user.ip_address, tags]
+    params:
+      - {name: organization, required: true}
+      - {name: issue_id, required: true}
+      - {name: query, description: "Sentry search over the events, e.g. \"environment:production\"."}
+      - {name: environment, type: array}
+      - {name: statsPeriod, description: "Time window back from now, e.g. 24h."}
+      - {name: full, type: boolean, description: Include the whole event body with stack traces.}
+      - {name: cursor, description: Where to continue.}
+  - name: get_issue_event
+    description: One event of an issue with its stack trace, breadcrumbs and tags; by default the most recent one.
+    path: /organizations/{organization}/issues/{issue_id}/events/{event_id}/
+    pick: [id, eventID, title, message, platform, dateCreated, culprit, release.version, user, tags, contexts, entries]
+    params:
+      - {name: organization, required: true}
+      - {name: issue_id, required: true}
+      - {name: event_id, default: latest, description: "An event ID, or latest, oldest or recommended."}
+  - name: get_event
+    description: One event of a project by its ID.
+    path: /projects/{organization}/{project}/events/{event_id}/
+    pick: [id, eventID, groupID, title, message, platform, dateCreated, culprit, release.version, user, tags, contexts, entries]
+    params:
+      - {name: organization, required: true}
+      - {name: project, required: true}
+      - {name: event_id, required: true, description: The 32-character event ID.}
+  - name: list_issue_comments
+    description: Comments people left on an issue.
+    path: /organizations/{organization}/issues/{issue_id}/comments/
+    paginate: true
+    pick: [id, data.text, user.name, user.email, dateCreated]
+    params:
+      - {name: organization, required: true}
+      - {name: issue_id, required: true}
+      - {name: cursor, description: Where to continue.}
+  - name: add_issue_comment
+    description: Comment on an issue.
+    method: POST
+    path: /organizations/{organization}/issues/{issue_id}/comments/
+    pick: [id, dateCreated]
+    params:
+      - {name: organization, required: true}
+      - {name: issue_id, required: true}
+      - {name: text, required: true, description: Markdown text.}
+  - name: query_events
+    description: Query errors, transactions or spans as a table (Discover), with chosen columns and aggregates.
+    path: /organizations/{organization}/events/
+    paginate: true
+    items: data
+    params:
+      - {name: organization, required: true}
+      - {name: field, type: array, required: true, description: "Columns and aggregates, e.g. title, count(), last_seen(), transaction, p95(transaction.duration)."}
+      - {name: query, description: "Sentry search, e.g. \"event.type:error environment:production\"."}
+      - {name: dataset, enum: [errors, transactions, spans, discover]}
+      - {name: project, type: array, description: "Numeric project IDs; -1 means all projects."}
+      - {name: environment, type: array}
+      - {name: statsPeriod, description: "Time window back from now, e.g. 24h or 14d."}
+      - {name: sort, description: "Column to sort by; a leading - reverses, e.g. -count()."}
+      - {name: per_page, type: integer, default: 25, description: "Rows per page, at most 100."}
+      - {name: cursor, description: Where to continue.}
+  - name: list_releases
+    description: Releases of an organization, newest first.
+    path: /organizations/{organization}/releases/
+    paginate: true
+    pick: [version, shortVersion, dateCreated, dateReleased, newGroups, projects.slug, lastDeploy.environment, url]
+    params:
+      - {name: organization, required: true}
+      - {name: query, description: Text in the version.}
+      - {name: project, type: array, description: Numeric project IDs.}
+      - {name: per_page, type: integer, default: 25}
+      - {name: cursor, description: Where to continue.}
+  - name: get_release
+    description: One release.
+    path: /organizations/{organization}/releases/{version}/
+    pick: [version, shortVersion, ref, url, dateCreated, dateReleased, newGroups, commitCount, deployCount, projects.slug, lastDeploy.environment, authors.name]
+    params:
+      - {name: organization, required: true}
+      - {name: version, required: true}
+  - name: create_release
+    description: Register a release for one or more projects.
+    method: POST
+    path: /organizations/{organization}/releases/
+    pick: [version, dateCreated, projects.slug]
+    params:
+      - {name: organization, required: true}
+      - {name: version, required: true, description: "Version identifier, e.g. my-app@1.2.0 or a commit SHA."}
+      - {name: projects, type: array, required: true, description: Slugs of the projects the release belongs to.}
+      - {name: ref, description: Commit or tag the release is built from.}
+      - {name: url, description: Address with more about the release.}
+      - {name: dateReleased, description: ISO 8601 time the release went live.}

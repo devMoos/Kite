@@ -1,0 +1,204 @@
+name: circleci
+title: CircleCI
+docs: https://circleci.com/docs/api/v2/
+base_url: https://circleci.com/api/v2
+auth:
+  type: header
+  name: Circle-Token
+  help: A personal API token from User Settings, Personal API Tokens.
+test: /me
+pagination:
+  type: cursor
+  cursor_path: next_page_token
+  cursor_param: page-token
+operations:
+  - name: get_me
+    description: The account the token belongs to.
+    path: /me
+    pick: [id, login, name]
+  - name: list_collaborations
+    description: Organizations the account works in, with the slugs other operations take.
+    path: /me/collaborations
+    pick: [id, slug, name, vcs_type]
+  - name: get_project
+    description: One project.
+    path: /project/{project_slug}
+    pick: [id, slug, name, organization_name, organization_slug, vcs_info.vcs_url, vcs_info.default_branch]
+    params:
+      - {name: project_slug, required: true, slashes: true, description: "Project as <vcs>/<org>/<repo>, e.g. gh/acme/api; for GitLab and GitHub App projects circleci/<org id>/<project id>."}
+  - name: list_pipelines
+    description: Pipelines of a project, newest first.
+    path: /project/{project_slug}/pipeline
+    paginate: true
+    items: items
+    pick: [id, number, state, created_at, trigger.type, trigger.actor.login, vcs.branch, vcs.tag, vcs.revision, vcs.commit.subject, errors.message]
+    params:
+      - {name: project_slug, required: true, slashes: true, description: "Project as <vcs>/<org>/<repo>, e.g. gh/acme/api."}
+      - {name: branch, description: Only pipelines of this branch.}
+      - {name: page_token, as: page-token, description: "Where to continue: next_page_token of the previous answer."}
+  - name: list_my_pipelines
+    description: Pipelines of a project that the connected account triggered.
+    path: /project/{project_slug}/pipeline/mine
+    paginate: true
+    items: items
+    pick: [id, number, state, created_at, trigger.type, vcs.branch, vcs.tag, vcs.revision, vcs.commit.subject]
+    params:
+      - {name: project_slug, required: true, slashes: true, description: "Project as <vcs>/<org>/<repo>, e.g. gh/acme/api."}
+      - {name: page_token, as: page-token, description: "Where to continue: next_page_token of the previous answer."}
+  - name: get_pipeline
+    description: One pipeline by its ID.
+    path: /pipeline/{pipeline_id}
+    pick: [id, number, project_slug, state, created_at, trigger.type, trigger.actor.login, vcs.branch, vcs.tag, vcs.revision, vcs.commit.subject, errors.message]
+    params:
+      - {name: pipeline_id, required: true, description: The pipeline's UUID.}
+  - name: get_pipeline_by_number
+    description: One pipeline of a project by its number.
+    path: /project/{project_slug}/pipeline/{pipeline_number}
+    pick: [id, number, project_slug, state, created_at, trigger.type, trigger.actor.login, vcs.branch, vcs.tag, vcs.revision, vcs.commit.subject, errors.message]
+    params:
+      - {name: project_slug, required: true, slashes: true, description: "Project as <vcs>/<org>/<repo>, e.g. gh/acme/api."}
+      - {name: pipeline_number, type: integer, required: true}
+  - name: trigger_pipeline
+    description: Start a pipeline on a branch or tag of a project.
+    method: POST
+    path: /project/{project_slug}/pipeline
+    pick: [id, number, state, created_at]
+    params:
+      - {name: project_slug, required: true, slashes: true, description: "Project as <vcs>/<org>/<repo>, e.g. gh/acme/api."}
+      - {name: branch, description: "Branch to build; the default branch when neither branch nor tag is given."}
+      - {name: tag, description: Tag to build instead of a branch.}
+      - {name: parameters, type: object, description: "Pipeline parameters declared in the configuration, e.g. {\"deploy\": true}."}
+  - name: list_pipeline_workflows
+    description: Workflows of a pipeline with their state.
+    path: /pipeline/{pipeline_id}/workflow
+    paginate: true
+    items: items
+    pick: [id, name, status, created_at, stopped_at, pipeline_number, project_slug]
+    params:
+      - {name: pipeline_id, required: true, description: The pipeline's UUID.}
+      - {name: page_token, as: page-token, description: "Where to continue: next_page_token of the previous answer."}
+  - name: get_workflow
+    description: One workflow.
+    path: /workflow/{id}
+    pick: [id, name, status, created_at, stopped_at, pipeline_id, pipeline_number, project_slug, started_by, tag]
+    params:
+      - {name: id, required: true, description: The workflow's UUID.}
+  - name: list_workflow_jobs
+    description: Jobs of a workflow with their state.
+    path: /workflow/{id}/job
+    paginate: true
+    items: items
+    pick: [id, name, type, status, job_number, started_at, stopped_at, dependencies, approval_request_id]
+    params:
+      - {name: id, required: true, description: The workflow's UUID.}
+      - {name: page_token, as: page-token, description: "Where to continue: next_page_token of the previous answer."}
+  - name: rerun_workflow
+    description: Run a workflow again, entirely or from its failed jobs.
+    method: POST
+    path: /workflow/{id}/rerun
+    params:
+      - {name: id, required: true, description: The workflow's UUID.}
+      - {name: from_failed, type: boolean, description: Only run the failed jobs and what depends on them.}
+      - {name: jobs, type: array, description: "IDs (UUIDs) of the jobs to run again; not together with from_failed."}
+      - {name: enable_ssh, type: boolean, description: "Allow SSH into the rerun job; needs exactly one job in jobs."}
+  - name: cancel_workflow
+    description: Stop a running workflow.
+    method: POST
+    path: /workflow/{id}/cancel
+    params:
+      - {name: id, required: true, description: The workflow's UUID.}
+  - name: approve_job
+    description: Approve a job that waits for approval in a workflow.
+    method: POST
+    path: /workflow/{id}/approve/{approval_request_id}
+    params:
+      - {name: id, required: true, description: The workflow's UUID.}
+      - {name: approval_request_id, required: true, description: "The waiting job's approval_request_id from list_workflow_jobs."}
+  - name: get_job
+    description: One job with its timing and executor.
+    path: /project/{project_slug}/job/{job_number}
+    pick: [number, name, status, created_at, queued_at, started_at, stopped_at, duration, executor.type, executor.resource_class, parallelism, latest_workflow.id, latest_workflow.name, pipeline.id, web_url, messages.message]
+    params:
+      - {name: project_slug, required: true, slashes: true, description: "Project as <vcs>/<org>/<repo>, e.g. gh/acme/api."}
+      - {name: job_number, type: integer, required: true}
+  - name: cancel_job
+    description: Stop a running job.
+    method: POST
+    path: /project/{project_slug}/job/{job_number}/cancel
+    params:
+      - {name: project_slug, required: true, slashes: true, description: "Project as <vcs>/<org>/<repo>, e.g. gh/acme/api."}
+      - {name: job_number, type: integer, required: true}
+  - name: list_job_artifacts
+    description: Files a job stored as artifacts, with their download addresses.
+    path: /project/{project_slug}/{job_number}/artifacts
+    paginate: true
+    items: items
+    pick: [path, node_index, url]
+    params:
+      - {name: project_slug, required: true, slashes: true, description: "Project as <vcs>/<org>/<repo>, e.g. gh/acme/api."}
+      - {name: job_number, type: integer, required: true}
+      - {name: page_token, as: page-token, description: "Where to continue: next_page_token of the previous answer."}
+  - name: list_job_tests
+    description: Test results a job uploaded.
+    path: /project/{project_slug}/{job_number}/tests
+    paginate: true
+    items: items
+    pick: [name, classname, file, result, run_time, message, source]
+    params:
+      - {name: project_slug, required: true, slashes: true, description: "Project as <vcs>/<org>/<repo>, e.g. gh/acme/api."}
+      - {name: job_number, type: integer, required: true}
+      - {name: page_token, as: page-token, description: "Where to continue: next_page_token of the previous answer."}
+  - name: list_env_vars
+    description: Environment variables of a project; values are masked.
+    path: /project/{project_slug}/envvar
+    paginate: true
+    items: items
+    pick: [name, value, created_at]
+    params:
+      - {name: project_slug, required: true, slashes: true, description: "Project as <vcs>/<org>/<repo>, e.g. gh/acme/api."}
+      - {name: page_token, as: page-token, description: "Where to continue: next_page_token of the previous answer."}
+  - name: create_env_var
+    description: Add an environment variable to a project.
+    method: POST
+    path: /project/{project_slug}/envvar
+    pick: [name, created_at]
+    params:
+      - {name: project_slug, required: true, slashes: true, description: "Project as <vcs>/<org>/<repo>, e.g. gh/acme/api."}
+      - {name: name, required: true}
+      - {name: value, required: true}
+  - name: delete_env_var
+    description: Remove an environment variable from a project.
+    method: DELETE
+    path: /project/{project_slug}/envvar/{name}
+    destructive: true
+    params:
+      - {name: project_slug, required: true, slashes: true, description: "Project as <vcs>/<org>/<repo>, e.g. gh/acme/api."}
+      - {name: name, required: true}
+  - name: list_contexts
+    description: Contexts (shared sets of environment variables) of an organization.
+    path: /context
+    paginate: true
+    items: items
+    pick: [id, name, created_at]
+    params:
+      - {name: owner_slug, as: owner-slug, description: "Organization as <vcs>/<org>, e.g. gh/acme; this or owner_id is needed."}
+      - {name: owner_id, as: owner-id, description: The organization's UUID.}
+      - {name: page_token, as: page-token, description: "Where to continue: next_page_token of the previous answer."}
+  - name: get_workflow_insights
+    description: Success rate, duration and throughput of each workflow of a project.
+    path: /insights/{project_slug}/workflows
+    paginate: true
+    items: items
+    pick: [name, metrics.total_runs, metrics.successful_runs, metrics.failed_runs, metrics.success_rate, metrics.duration_metrics.median, metrics.duration_metrics.p95, metrics.throughput, window_start, window_end]
+    params:
+      - {name: project_slug, required: true, slashes: true, description: "Project as <vcs>/<org>/<repo>, e.g. gh/acme/api."}
+      - {name: branch, description: "Only this branch; the default branch when left out."}
+      - {name: reporting_window, as: reporting-window, enum: [last-24-hours, last-7-days, last-30-days, last-60-days, last-90-days]}
+      - {name: page_token, as: page-token, description: "Where to continue: next_page_token of the previous answer."}
+  - name: list_flaky_tests
+    description: Tests of a project that passed and failed on the same commit recently.
+    path: /insights/{project_slug}/flaky-tests
+    items: flaky_tests
+    pick: [test_name, classname, file, job_name, workflow_name, times_flaked, pipeline_number, workflow_created_at]
+    params:
+      - {name: project_slug, required: true, slashes: true, description: "Project as <vcs>/<org>/<repo>, e.g. gh/acme/api."}

@@ -1,0 +1,299 @@
+name: gitlab
+title: GitLab
+docs: https://docs.gitlab.com/api/rest/
+base_url: https://{host}/api/v4
+vars:
+  - {name: host, description: "Host of the GitLab instance; change it for a self-managed one.", default: gitlab.com}
+auth:
+  type: bearer
+  help: A personal, project or group access token (User settings, Access tokens) with the api scope; read_api is enough for reading.
+oauth:
+  authorize_url: https://{host}/oauth/authorize
+  token_url: https://{host}/oauth/token
+  scopes: [api]
+test: /user
+pagination:
+  type: link
+operations:
+  - name: get_me
+    description: The account the connection belongs to.
+    path: /user
+    pick: [id, username, name, email, web_url]
+  - name: list_projects
+    description: Projects the account can see. Set membership to keep only the ones it belongs to.
+    path: /projects
+    paginate: true
+    pick: [id, path_with_namespace, description, default_branch, visibility, last_activity_at, web_url]
+    params:
+      - {name: search, description: Text in the project name or path.}
+      - {name: membership, type: boolean, description: Only projects the account is a member of.}
+      - {name: owned, type: boolean}
+      - {name: archived, type: boolean}
+      - {name: order_by, enum: [id, name, path, created_at, updated_at, last_activity_at]}
+      - {name: sort, enum: [asc, desc]}
+      - {name: per_page, type: integer, default: 20, description: "Results per page, at most 100."}
+      - {name: page, type: integer}
+  - name: get_project
+    description: One project.
+    path: /projects/{id}
+    pick: [id, path_with_namespace, description, default_branch, visibility, open_issues_count, star_count, last_activity_at, web_url]
+    params:
+      - {name: id, required: true, description: "Project ID or full path, e.g. group/project."}
+  - name: search_project
+    description: Search inside one project; scope blobs searches file contents.
+    path: /projects/{id}/search
+    paginate: true
+    pick: [id, iid, title, state, web_url, path, filename, ref, startline, data, message, short_id]
+    params:
+      - {name: id, required: true, description: "Project ID or full path, e.g. group/project."}
+      - {name: scope, required: true, enum: [blobs, commits, issues, merge_requests, milestones, notes, wiki_blobs]}
+      - {name: search, required: true, description: Text to look for.}
+      - {name: ref, description: "Branch or tag to search, for blobs and commits; the default branch when left out."}
+      - {name: per_page, type: integer, default: 20}
+      - {name: page, type: integer}
+  - name: list_tree
+    description: Files and directories of a repository.
+    path: /projects/{id}/repository/tree
+    paginate: true
+    pick: [name, path, type]
+    params:
+      - {name: id, required: true, description: "Project ID or full path, e.g. group/project."}
+      - {name: path, description: Directory inside the repository; the root when left out.}
+      - {name: ref, description: "Branch, tag or commit; the default branch when left out."}
+      - {name: recursive, type: boolean}
+      - {name: per_page, type: integer, default: 50}
+      - {name: page, type: integer}
+  - name: get_file
+    description: A file from a repository. Its content comes base64-encoded in "content".
+    path: /projects/{id}/repository/files/{file_path}
+    pick: [file_path, size, encoding, content, ref, blob_id, last_commit_id]
+    params:
+      - {name: id, required: true, description: "Project ID or full path, e.g. group/project."}
+      - {name: file_path, required: true, description: "Path of the file inside the repository, e.g. src/main.go."}
+      - {name: ref, required: true, description: "Branch, tag or commit."}
+  - name: list_branches
+    description: Branches of a repository.
+    path: /projects/{id}/repository/branches
+    paginate: true
+    pick: [name, default, protected, merged, commit.id, commit.committed_date]
+    params:
+      - {name: id, required: true, description: "Project ID or full path, e.g. group/project."}
+      - {name: search, description: Text in the branch name.}
+      - {name: per_page, type: integer, default: 30}
+      - {name: page, type: integer}
+  - name: list_commits
+    description: Commits of a repository, newest first.
+    path: /projects/{id}/repository/commits
+    paginate: true
+    pick: [id, short_id, title, author_name, committed_date, web_url]
+    params:
+      - {name: id, required: true, description: "Project ID or full path, e.g. group/project."}
+      - {name: ref_name, description: "Branch, tag or revision range; the default branch when left out."}
+      - {name: path, description: Only commits touching this file path.}
+      - {name: since, description: ISO 8601 time.}
+      - {name: until, description: ISO 8601 time.}
+      - {name: per_page, type: integer, default: 30}
+      - {name: page, type: integer}
+  - name: list_issues
+    description: Issues of a project.
+    path: /projects/{id}/issues
+    paginate: true
+    pick: [iid, title, state, author.username, assignees.username, labels, milestone.title, user_notes_count, created_at, updated_at, web_url]
+    params:
+      - {name: id, required: true, description: "Project ID or full path, e.g. group/project."}
+      - {name: state, enum: [opened, closed, all]}
+      - {name: labels, description: Comma-separated label names.}
+      - {name: search, description: Text in the title or description.}
+      - {name: assignee_username}
+      - {name: author_username}
+      - {name: milestone, description: Milestone title.}
+      - {name: updated_after, description: ISO 8601 time.}
+      - {name: order_by, enum: [created_at, updated_at, priority, due_date]}
+      - {name: sort, enum: [asc, desc]}
+      - {name: per_page, type: integer, default: 20}
+      - {name: page, type: integer}
+  - name: get_issue
+    description: One issue with its text.
+    path: /projects/{id}/issues/{issue_iid}
+    pick: [iid, title, state, description, author.username, assignees.username, labels, milestone.title, due_date, user_notes_count, created_at, updated_at, closed_at, web_url]
+    params:
+      - {name: id, required: true, description: "Project ID or full path, e.g. group/project."}
+      - {name: issue_iid, type: integer, required: true, description: "The issue's number inside the project."}
+  - name: create_issue
+    description: Open a new issue.
+    method: POST
+    path: /projects/{id}/issues
+    pick: [iid, title, web_url]
+    params:
+      - {name: id, required: true, description: "Project ID or full path, e.g. group/project."}
+      - {name: title, required: true}
+      - {name: description, description: Markdown text.}
+      - {name: labels, description: Comma-separated label names.}
+      - {name: assignee_ids, type: array, description: Numeric user IDs.}
+      - {name: milestone_id, type: integer}
+      - {name: due_date, description: "A date, YYYY-MM-DD."}
+      - {name: confidential, type: boolean}
+  - name: update_issue
+    description: Change an issue's title, text, labels or assignees, or close or reopen it.
+    method: PUT
+    path: /projects/{id}/issues/{issue_iid}
+    pick: [iid, title, state, web_url]
+    params:
+      - {name: id, required: true, description: "Project ID or full path, e.g. group/project."}
+      - {name: issue_iid, type: integer, required: true}
+      - {name: title}
+      - {name: description}
+      - {name: state_event, enum: [close, reopen]}
+      - {name: labels, description: "Comma-separated label names; replaces the current ones."}
+      - {name: add_labels, description: Comma-separated label names to add.}
+      - {name: remove_labels, description: Comma-separated label names to remove.}
+      - {name: assignee_ids, type: array, description: Numeric user IDs.}
+      - {name: milestone_id, type: integer}
+      - {name: due_date, description: "A date, YYYY-MM-DD."}
+  - name: list_issue_notes
+    description: Comments on an issue.
+    path: /projects/{id}/issues/{issue_iid}/notes
+    paginate: true
+    pick: [id, author.username, body, system, created_at]
+    params:
+      - {name: id, required: true, description: "Project ID or full path, e.g. group/project."}
+      - {name: issue_iid, type: integer, required: true}
+      - {name: sort, enum: [asc, desc]}
+      - {name: per_page, type: integer, default: 30}
+      - {name: page, type: integer}
+  - name: add_issue_note
+    description: Comment on an issue.
+    method: POST
+    path: /projects/{id}/issues/{issue_iid}/notes
+    pick: [id, created_at]
+    params:
+      - {name: id, required: true, description: "Project ID or full path, e.g. group/project."}
+      - {name: issue_iid, type: integer, required: true}
+      - {name: body, required: true, description: Markdown text.}
+  - name: list_merge_requests
+    description: Merge requests of a project.
+    path: /projects/{id}/merge_requests
+    paginate: true
+    pick: [iid, title, state, draft, author.username, source_branch, target_branch, labels, created_at, updated_at, web_url]
+    params:
+      - {name: id, required: true, description: "Project ID or full path, e.g. group/project."}
+      - {name: state, enum: [opened, closed, locked, merged, all]}
+      - {name: source_branch}
+      - {name: target_branch}
+      - {name: labels, description: Comma-separated label names.}
+      - {name: search, description: Text in the title or description.}
+      - {name: author_username}
+      - {name: reviewer_username}
+      - {name: order_by, enum: [created_at, updated_at]}
+      - {name: sort, enum: [asc, desc]}
+      - {name: per_page, type: integer, default: 20}
+      - {name: page, type: integer}
+  - name: get_merge_request
+    description: One merge request with its text and merge state.
+    path: /projects/{id}/merge_requests/{merge_request_iid}
+    pick: [iid, title, state, draft, description, author.username, assignees.username, reviewers.username, source_branch, target_branch, sha, detailed_merge_status, has_conflicts, changes_count, head_pipeline.id, head_pipeline.status, merged_at, web_url]
+    params:
+      - {name: id, required: true, description: "Project ID or full path, e.g. group/project."}
+      - {name: merge_request_iid, type: integer, required: true, description: "The merge request's number inside the project."}
+  - name: list_merge_request_diffs
+    description: Files a merge request changes, with their diffs.
+    path: /projects/{id}/merge_requests/{merge_request_iid}/diffs
+    paginate: true
+    pick: [old_path, new_path, new_file, renamed_file, deleted_file, diff]
+    params:
+      - {name: id, required: true, description: "Project ID or full path, e.g. group/project."}
+      - {name: merge_request_iid, type: integer, required: true}
+      - {name: per_page, type: integer, default: 20}
+      - {name: page, type: integer}
+  - name: create_merge_request
+    description: Open a merge request.
+    method: POST
+    path: /projects/{id}/merge_requests
+    pick: [iid, title, web_url]
+    params:
+      - {name: id, required: true, description: "Project ID or full path, e.g. group/project."}
+      - {name: source_branch, required: true, description: Branch with the changes.}
+      - {name: target_branch, required: true, description: Branch to merge into.}
+      - {name: title, required: true, description: "Start it with \"Draft:\" to open a draft."}
+      - {name: description}
+      - {name: labels, description: Comma-separated label names.}
+      - {name: assignee_ids, type: array, description: Numeric user IDs.}
+      - {name: reviewer_ids, type: array, description: Numeric user IDs.}
+      - {name: remove_source_branch, type: boolean}
+      - {name: squash, type: boolean}
+  - name: update_merge_request
+    description: Change a merge request's title, text, target or labels, or close or reopen it.
+    method: PUT
+    path: /projects/{id}/merge_requests/{merge_request_iid}
+    pick: [iid, title, state, web_url]
+    params:
+      - {name: id, required: true, description: "Project ID or full path, e.g. group/project."}
+      - {name: merge_request_iid, type: integer, required: true}
+      - {name: title}
+      - {name: description}
+      - {name: state_event, enum: [close, reopen]}
+      - {name: target_branch}
+      - {name: labels, description: "Comma-separated label names; replaces the current ones."}
+      - {name: assignee_ids, type: array, description: Numeric user IDs.}
+      - {name: reviewer_ids, type: array, description: Numeric user IDs.}
+  - name: merge_merge_request
+    description: Merge a merge request.
+    method: PUT
+    path: /projects/{id}/merge_requests/{merge_request_iid}/merge
+    destructive: true
+    pick: [iid, state, merge_commit_sha, web_url]
+    params:
+      - {name: id, required: true, description: "Project ID or full path, e.g. group/project."}
+      - {name: merge_request_iid, type: integer, required: true}
+      - {name: squash, type: boolean}
+      - {name: should_remove_source_branch, type: boolean}
+      - {name: merge_commit_message}
+      - {name: sha, description: "When given, the merge only happens if this is still the head commit."}
+  - name: list_merge_request_notes
+    description: Comments on a merge request.
+    path: /projects/{id}/merge_requests/{merge_request_iid}/notes
+    paginate: true
+    pick: [id, author.username, body, system, created_at]
+    params:
+      - {name: id, required: true, description: "Project ID or full path, e.g. group/project."}
+      - {name: merge_request_iid, type: integer, required: true}
+      - {name: sort, enum: [asc, desc]}
+      - {name: per_page, type: integer, default: 30}
+      - {name: page, type: integer}
+  - name: add_merge_request_note
+    description: Comment on a merge request.
+    method: POST
+    path: /projects/{id}/merge_requests/{merge_request_iid}/notes
+    pick: [id, created_at]
+    params:
+      - {name: id, required: true, description: "Project ID or full path, e.g. group/project."}
+      - {name: merge_request_iid, type: integer, required: true}
+      - {name: body, required: true, description: Markdown text.}
+  - name: list_pipelines
+    description: CI pipelines of a project, newest first.
+    path: /projects/{id}/pipelines
+    paginate: true
+    pick: [id, iid, status, source, ref, sha, created_at, updated_at, web_url]
+    params:
+      - {name: id, required: true, description: "Project ID or full path, e.g. group/project."}
+      - {name: ref, description: Branch or tag.}
+      - {name: sha}
+      - {name: status, enum: [created, waiting_for_resource, preparing, pending, running, success, failed, canceled, skipped, manual, scheduled]}
+      - {name: per_page, type: integer, default: 20}
+      - {name: page, type: integer}
+  - name: list_pipeline_jobs
+    description: Jobs of a pipeline with their state.
+    path: /projects/{id}/pipelines/{pipeline_id}/jobs
+    paginate: true
+    pick: [id, name, stage, status, failure_reason, allow_failure, duration, started_at, finished_at, web_url]
+    params:
+      - {name: id, required: true, description: "Project ID or full path, e.g. group/project."}
+      - {name: pipeline_id, type: integer, required: true}
+      - {name: per_page, type: integer, default: 50}
+      - {name: page, type: integer}
+  - name: get_job_log
+    description: The log of a CI job, as plain text.
+    path: /projects/{id}/jobs/{job_id}/trace
+    params:
+      - {name: id, required: true, description: "Project ID or full path, e.g. group/project."}
+      - {name: job_id, type: integer, required: true}

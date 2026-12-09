@@ -1,0 +1,212 @@
+name: netlify
+title: Netlify
+docs: https://open-api.netlify.com/
+base_url: https://api.netlify.com/api/v1
+auth:
+  type: bearer
+  help: A personal access token from User settings, Applications (OAuth), Personal access tokens.
+oauth:
+  authorize_url: https://app.netlify.com/authorize
+  token_url: https://api.netlify.com/oauth/token
+test: /user
+pagination:
+  type: link
+operations:
+  - name: get_user
+    description: The account the connection belongs to.
+    path: /user
+    pick: [id, full_name, email, slug, site_count, last_login]
+  - name: list_accounts
+    description: Teams (accounts) the user belongs to, with the IDs the environment variable operations take.
+    path: /accounts
+    pick: [id, slug, name, type_name, roles_allowed]
+  - name: list_sites
+    description: Sites the account can see.
+    path: /sites
+    paginate: true
+    pick: [id, name, url, ssl_url, custom_domain, account_slug, state, published_deploy.id, published_deploy.state, build_settings.repo_url, build_settings.repo_branch, updated_at, admin_url]
+    params:
+      - {name: name, description: Text in the site name.}
+      - {name: filter, enum: [all, owner, guest]}
+      - {name: per_page, type: integer, default: 20, description: "Results per page, at most 100."}
+      - {name: page, type: integer}
+  - name: get_site
+    description: One site with its domains and build settings.
+    path: /sites/{site_id}
+    pick: [id, name, url, ssl_url, custom_domain, domain_aliases, account_id, account_slug, state, published_deploy.id, published_deploy.state, published_deploy.published_at, build_settings.repo_url, build_settings.repo_branch, build_settings.cmd, build_settings.dir, created_at, updated_at, admin_url]
+    params:
+      - {name: site_id, required: true, description: "Site ID, or its domain such as example.netlify.app."}
+  - name: create_site
+    description: Create a site.
+    method: POST
+    path: /sites
+    pick: [id, name, url, admin_url]
+    params:
+      - {name: name, description: "Subdomain under netlify.app; a random one when left out."}
+      - {name: custom_domain}
+  - name: update_site
+    description: Change a site's name or custom domain.
+    method: PATCH
+    path: /sites/{site_id}
+    pick: [id, name, url, custom_domain]
+    params:
+      - {name: site_id, required: true}
+      - {name: name}
+      - {name: custom_domain}
+  - name: delete_site
+    description: Delete a site with all its deploys.
+    method: DELETE
+    path: /sites/{site_id}
+    destructive: true
+    params:
+      - {name: site_id, required: true}
+  - name: list_deploys
+    description: Deploys of a site, newest first.
+    path: /sites/{site_id}/deploys
+    paginate: true
+    pick: [id, state, context, branch, commit_ref, title, error_message, deploy_ssl_url, created_at, published_at, deploy_time]
+    params:
+      - {name: site_id, required: true}
+      - {name: branch}
+      - {name: state, enum: [new, building, uploading, uploaded, preparing, prepared, processing, ready, error]}
+      - {name: production, type: boolean, description: Only production deploys.}
+      - {name: per_page, type: integer, default: 20}
+      - {name: page, type: integer}
+  - name: get_deploy
+    description: One deploy with its state and error.
+    path: /deploys/{deploy_id}
+    pick: [id, site_id, name, state, context, branch, commit_ref, commit_url, title, error_message, deploy_ssl_url, ssl_url, created_at, published_at, deploy_time, locked, summary.status]
+    params:
+      - {name: deploy_id, required: true}
+  - name: cancel_deploy
+    description: Stop a deploy that is still running.
+    method: POST
+    path: /deploys/{deploy_id}/cancel
+    pick: [id, state]
+    params:
+      - {name: deploy_id, required: true}
+  - name: restore_deploy
+    description: Publish an earlier deploy of a site again (roll back).
+    method: POST
+    path: /sites/{site_id}/deploys/{deploy_id}/restore
+    destructive: true
+    pick: [id, state, published_at]
+    params:
+      - {name: site_id, required: true}
+      - {name: deploy_id, required: true}
+  - name: lock_deploy
+    description: Lock a site to this deploy so new builds are not published by themselves.
+    method: POST
+    path: /deploys/{deploy_id}/lock
+    pick: [id, state, locked]
+    params:
+      - {name: deploy_id, required: true}
+  - name: unlock_deploy
+    description: Remove the lock so new builds are published again.
+    method: POST
+    path: /deploys/{deploy_id}/unlock
+    pick: [id, state, locked]
+    params:
+      - {name: deploy_id, required: true}
+  - name: list_builds
+    description: Builds of a site, newest first.
+    path: /sites/{site_id}/builds
+    paginate: true
+    pick: [id, deploy_id, sha, done, error, created_at]
+    params:
+      - {name: site_id, required: true}
+      - {name: per_page, type: integer, default: 20}
+      - {name: page, type: integer}
+  - name: trigger_build
+    description: Start a new build and deploy of a site from its repository.
+    method: POST
+    path: /sites/{site_id}/builds
+    pick: [id, deploy_id, sha, done, created_at]
+    params:
+      - {name: site_id, required: true}
+      - {name: clear_cache, type: boolean, description: Build without the cache.}
+  - name: list_env_vars
+    description: Environment variables of a team, or of one of its sites when site_id is given.
+    path: /accounts/{account_id}/env
+    pick: [key, scopes, is_secret, values.context, values.value, updated_at]
+    params:
+      - {name: account_id, required: true, description: Team (account) ID or slug.}
+      - {name: site_id, description: Only variables of this site.}
+      - {name: context_name, enum: [all, dev, branch-deploy, deploy-preview, production]}
+      - {name: scope, enum: [builds, functions, runtime, post-processing]}
+  - name: set_env_var
+    description: Replace an environment variable's values; all values it should have must be given.
+    method: PUT
+    path: /accounts/{account_id}/env/{key}
+    pick: [key, scopes, is_secret, values.context]
+    params:
+      - {name: account_id, required: true, description: Team (account) ID or slug.}
+      - {name: key, required: true, description: Name of the variable.}
+      - {name: site_id, in: query, description: The site the variable belongs to; a team-wide variable when left out.}
+      - {name: name, as: key, in: body, required: true, description: The name of the variable again; the API wants it in the body too.}
+      - {name: values, type: array, required: true, description: "Value per context, e.g. [{\"value\": \"abc\", \"context\": \"all\"}]."}
+      - {name: scopes, type: array, description: "Any of builds, functions, runtime, post-processing."}
+      - {name: is_secret, type: boolean}
+  - name: delete_env_var
+    description: Delete an environment variable.
+    method: DELETE
+    path: /accounts/{account_id}/env/{key}
+    destructive: true
+    params:
+      - {name: account_id, required: true, description: Team (account) ID or slug.}
+      - {name: key, required: true, description: Name of the variable.}
+      - {name: site_id, description: The site the variable belongs to.}
+  - name: list_forms
+    description: Forms Netlify collects submissions for on a site.
+    path: /sites/{site_id}/forms
+    pick: [id, name, paths, submission_count, fields.name, created_at]
+    params:
+      - {name: site_id, required: true}
+  - name: list_form_submissions
+    description: Submissions of a form, newest first.
+    path: /forms/{form_id}/submissions
+    paginate: true
+    pick: [id, number, name, email, summary, data, created_at]
+    params:
+      - {name: form_id, required: true}
+      - {name: per_page, type: integer, default: 20}
+      - {name: page, type: integer}
+  - name: delete_submission
+    description: Delete a form submission.
+    method: DELETE
+    path: /submissions/{submission_id}
+    destructive: true
+    params:
+      - {name: submission_id, required: true}
+  - name: list_dns_zones
+    description: DNS zones managed by Netlify.
+    path: /dns_zones
+    pick: [id, name, account_slug, site_id, dns_servers, created_at]
+    params:
+      - {name: account_slug, description: Only zones of this team.}
+  - name: list_dns_records
+    description: Records of a DNS zone.
+    path: /dns_zones/{zone_id}/dns_records
+    pick: [id, hostname, type, value, ttl, priority, managed]
+    params:
+      - {name: zone_id, required: true}
+  - name: create_dns_record
+    description: Add a record to a DNS zone.
+    method: POST
+    path: /dns_zones/{zone_id}/dns_records
+    pick: [id, hostname, type, value, ttl]
+    params:
+      - {name: zone_id, required: true}
+      - {name: type, required: true, description: "Record type, e.g. A, AAAA, CNAME, MX, TXT."}
+      - {name: hostname, required: true, description: "Full host name, e.g. www.example.com."}
+      - {name: value, required: true}
+      - {name: ttl, type: integer, description: Seconds.}
+      - {name: priority, type: integer, description: For MX and SRV records.}
+  - name: delete_dns_record
+    description: Remove a record from a DNS zone.
+    method: DELETE
+    path: /dns_zones/{zone_id}/dns_records/{dns_record_id}
+    destructive: true
+    params:
+      - {name: zone_id, required: true}
+      - {name: dns_record_id, required: true}
