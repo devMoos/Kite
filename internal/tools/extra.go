@@ -992,10 +992,12 @@ func (renderPage) Run(ctx context.Context, env *Env, raw json.RawMessage) (strin
 	if a.WaitMs > 15000 {
 		a.WaitMs = 15000
 	}
-	// Chrome's first start on a machine builds the font caches, which takes
-	// from seconds to half a minute on a busy machine. An attempt that runs
-	// past wait_ms + renderGrace is stopped and tried once more with a fresh
-	// profile: what was cached by then stays, so the second start is quick.
+	// Chrome's first start on a freshly booted machine reads its binary,
+	// libraries and fonts from a cold disk and builds the font cache, which
+	// takes from seconds to half a minute on a busy machine (later starts take
+	// well under one). An attempt that runs past wait_ms + renderGrace is
+	// stopped and tried once more with a fresh profile; what was read and
+	// cached by then stays, so the second start is quick.
 	out, stderr, hung, err := renderAttempt(ctx, chrome, a.URL, a.WaitMs)
 	if hung {
 		out, stderr, hung, err = renderAttempt(ctx, chrome, a.URL, a.WaitMs)
