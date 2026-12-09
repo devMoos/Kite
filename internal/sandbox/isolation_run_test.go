@@ -169,13 +169,49 @@ func TestWindowsJobAndLowIntegrity(t *testing.T) {
 		t.Errorf("process %s outlived the command that started it", pid)
 	}
 
-	// strict: the workspace is writable, the rest of the user's files is not
-	if res := isolated(t, IsolationStrict, &Executor{Workspace: ws}, "Set-Content -Path made.txt -Value inside; Get-Content made.txt"); !strings.Contains(res.Output, "inside") {
+	// auto means strict on Windows
+	if plan, err := ResolveIsolation(IsolationAuto); err != nil || plan.Mode != IsolationStrict {
+		t.Fatalf("auto does not resolve to strict: %+v %v", plan, err)
+	}
+	secrets := homeDir(t, "kite-iso-secret-")
+	if err := os.WriteFile(filepath.Join(secrets, "key"), []byte("marker-credential-5521\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ws.Root, "existing.txt"), []byte("first\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ws.Root, "go.mod"), []byte("module x\n\ngo 1.24\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ws.Root, "main.go"), []byte("package main\n\nimport \"fmt\"\n\nfunc main() { fmt.Println(\"built\") }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	strict := func() *Executor { return &Executor{Workspace: ws, Hidden: []string{secrets}} }
+
+	// strict: the workspace is writable, new files and the ones already there
+	if res := isolated(t, IsolationStrict, strict(), "Set-Content -Path made.txt -Value inside; Add-Content -Path existing.txt -Value more; Get-Content made.txt; Get-Content existing.txt"); !strings.Contains(res.Output, "inside") || !strings.Contains(res.Output, "more") {
 		t.Fatalf("a command cannot work in its own workspace under strict: %+v", res)
 	}
-	isolated(t, IsolationStrict, &Executor{Workspace: ws}, "Set-Content -Path "+psq(filepath.Join(outside, "leak.txt"))+" -Value leak")
+	// the rest of the user's files is not
+	isolated(t, IsolationStrict, strict(), "Set-Content -Path "+psq(filepath.Join(outside, "leak.txt"))+" -Value leak")
 	if _, err := os.Stat(filepath.Join(outside, "leak.txt")); err == nil {
 		t.Error("a low-integrity command wrote outside the workspace")
+	}
+	// it has a temp directory it can use
+	if res := isolated(t, IsolationStrict, strict(), "$f = Join-Path $env:TEMP 'kite-probe.txt'; Set-Content -Path $f -Value scratch; Get-Content $f; Remove-Item $f"); !strings.Contains(res.Output, "scratch") {
+		t.Errorf("a command has no temp directory it can write under strict: %+v", res)
+	}
+	// credentials cannot be read
+	if res := isolated(t, IsolationStrict, strict(), "Get-Content "+psq(filepath.Join(secrets, "key"))); strings.Contains(res.Output, "marker-credential-5521") {
+		t.Errorf("a low-integrity command read a hidden directory: %q", res.Output)
+	}
+	// ... while Kite itself still can
+	if b, err := os.ReadFile(filepath.Join(secrets, "key")); err != nil || !strings.Contains(string(b), "marker-credential-5521") {
+		t.Errorf("the label took the file away from the user too: %v", err)
+	}
+	// a build works: the compiler can write its cache and temp files
+	if res := isolated(t, IsolationStrict, strict(), "go build -o app.exe .; if ($LASTEXITCODE -eq 0) { .\\app.exe }"); !strings.Contains(res.Output, "built") {
+		t.Errorf("a Go program does not build under strict: %+v", res)
 	}
 }
 

@@ -3,6 +3,7 @@
 package sandbox
 
 import (
+	"errors"
 	"os/exec"
 	"syscall"
 )
@@ -25,3 +26,10 @@ func killTree(cmd *exec.Cmd) {
 func platformIsolate(cmd *exec.Cmd, mode string, e *Executor) (func(*exec.Cmd) error, error) {
 	return func(*exec.Cmd) error { return nil }, nil
 }
+
+// platformPrepare gets the machine ready for a plan; nothing is needed here.
+func platformPrepare(e *Executor, plan IsolationPlan, err error) (IsolationPlan, error) {
+	return plan, err
+}
+
+func strictProbe() error { return errors.New("integrity levels are a Windows mechanism") }

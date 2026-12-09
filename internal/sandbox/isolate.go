@@ -15,13 +15,13 @@ import (
 // what a command that runs can reach, whatever its text says: it is the layer
 // that still holds when the gate misreads a command line.
 const (
-	IsolationAuto     = "auto"     // the best the platform offers, or none with a warning
+	IsolationAuto     = "auto"     // the best the platform offers, or less with a warning
 	IsolationNone     = "none"     // no OS isolation
 	IsolationBwrap    = "bwrap"    // Linux: bubblewrap
 	IsolationLandlock = "landlock" // Linux: Landlock, where bubblewrap cannot start
 	IsolationSeatbelt = "seatbelt" // macOS: sandbox-exec
 	IsolationJob      = "job"      // Windows: job object
-	IsolationStrict   = "strict"   // Windows: job object and a low-integrity token
+	IsolationStrict   = "strict"   // Windows: job object and a low-integrity token (what auto uses)
 )
 
 // Isolations are the values sandbox.isolation accepts. The default in the
@@ -40,13 +40,13 @@ type IsolationPlan struct {
 // ConfinesWrites reports whether commands under this plan cannot write
 // outside the workspace, temp and build caches.
 func (p IsolationPlan) ConfinesWrites() bool {
-	return p.EnforcesReadOnly() || p.Mode == IsolationLandlock
+	return p.EnforcesReadOnly() || p.Mode == IsolationLandlock || p.Mode == IsolationStrict
 }
 
 // EnforcesReadOnly reports whether the paths a run forbids writing are
 // read-only for commands, so that a forbidden write fails in the command.
 func (p IsolationPlan) EnforcesReadOnly() bool {
-	return p.Mode == IsolationBwrap || p.Mode == IsolationSeatbelt || p.Mode == IsolationStrict
+	return p.Mode == IsolationBwrap || p.Mode == IsolationSeatbelt
 }
 
 // HidesProtected reports whether commands cannot read the workspace's
@@ -71,7 +71,7 @@ func ResolveIsolation(asked string) (IsolationPlan, error) {
 		asked = IsolationNone
 	}
 	plan := IsolationPlan{Asked: asked}
-	native := map[string]string{"linux": IsolationBwrap, "darwin": IsolationSeatbelt, "windows": IsolationJob}[runtime.GOOS]
+	native := map[string]string{"linux": IsolationBwrap, "darwin": IsolationSeatbelt, "windows": IsolationStrict}[runtime.GOOS]
 	switch asked {
 	case IsolationNone:
 		plan.Mode, plan.Detail = IsolationNone, "off: commands can reach whatever your user can"
@@ -83,6 +83,12 @@ func ResolveIsolation(asked string) (IsolationPlan, error) {
 		}
 		if err := probe(native); err != nil {
 			why := native + " is not usable here: " + err.Error()
+			if native == IsolationStrict && probe(IsolationJob) == nil {
+				// a low-integrity token cannot be made here: contain processes at least
+				plan.Mode, plan.Degraded = IsolationJob, true
+				plan.Detail = "files are not restricted (" + err.Error() + "); every process a command starts is still contained and ends with it"
+				return plan, nil
+			}
 			if native != IsolationBwrap || probe(IsolationLandlock) != nil {
 				plan.Mode, plan.Degraded, plan.Detail = IsolationNone, true, why
 				return plan, nil
@@ -111,7 +117,7 @@ func ResolveIsolation(asked string) (IsolationPlan, error) {
 		IsolationLandlock: landlockDetail(),
 		IsolationSeatbelt: "sandbox-exec: writes only inside the workspace, temp and build caches; ~/.ssh, cloud credentials and Kite's own data cannot be read",
 		IsolationJob:      "job object: every process a command starts is contained and ends with it; files are not restricted (use strict for that)",
-		IsolationStrict:   "job object and low-integrity token: commands cannot write outside the workspace and temp",
+		IsolationStrict:   "job object and low-integrity token: commands write only inside the workspace, their temp directory and build caches; ~/.ssh, cloud credentials and Kite's own data are labelled unreadable for them",
 	}[plan.Mode]
 	return plan, nil
 }
@@ -135,6 +141,8 @@ func probe(mode string) error {
 		}
 	case IsolationLandlock:
 		err = landlockProbe()
+	case IsolationStrict:
+		err = strictProbe()
 	case IsolationSeatbelt:
 		if _, err = os.Stat("/usr/bin/sandbox-exec"); err != nil {
 			err = errors.New("/usr/bin/sandbox-exec is missing")
@@ -172,7 +180,8 @@ var secretPlaces = []string{
 
 // cachePlaces are build caches under the home directory that tools must be
 // able to write, or nothing compiles.
-var cachePlaces = []string{".cache", "go/pkg", ".npm", ".cargo/registry", ".cargo/git", ".gradle", ".m2", ".local/share/pnpm", "Library/Caches"}
+var cachePlaces = []string{".cache", "go/pkg", ".npm", ".cargo/registry", ".cargo/git", ".gradle", ".m2", ".local/share/pnpm", "Library/Caches",
+	"AppData/Local/go-build", "AppData/Local/npm-cache", "AppData/Roaming/npm-cache", "AppData/Local/pip/Cache", "AppData/Local/Yarn/Cache", "AppData/Local/pnpm"}
 
 // hidden returns the credential places that exist, plus the executor's own.
 func (e *Executor) hidden() (dirs, files []string) {
@@ -189,7 +198,7 @@ func (e *Executor) hidden() (dirs, files []string) {
 			forms = append(forms, real)
 		}
 		for _, f := range forms {
-			if e.Workspace.Contains(f) || under(e.Workspace.Root, f) {
+			if under(e.Workspace.Root, f) {
 				return // never hide the workspace itself or a parent of it
 			}
 		}
@@ -260,7 +269,10 @@ func (e *Executor) writable() []string {
 
 // plan resolves the executor's isolation once.
 func (e *Executor) plan() (IsolationPlan, error) {
-	e.planOnce.Do(func() { e.planned, e.planErr = ResolveIsolation(e.Isolation) })
+	e.planOnce.Do(func() {
+		e.planned, e.planErr = ResolveIsolation(e.Isolation)
+		e.planned, e.planErr = platformPrepare(e, e.planned, e.planErr)
+	})
 	return e.planned, e.planErr
 }
 

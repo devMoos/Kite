@@ -3,9 +3,13 @@
 package sandbox
 
 import (
+	"errors"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"unsafe"
@@ -26,17 +30,125 @@ func killTree(cmd *exec.Cmd) {
 	_ = cmd.Process.Kill()
 }
 
-var labelOnce sync.Map // workspace root -> error of labelling it low integrity
+var labelOnce sync.Map // path -> "" or the error of labelling it
+
+// Windows gives every process and file an integrity level, and refuses a
+// process's writes to anything above its own. A command started at low
+// integrity can therefore change only what is labelled low: Kite labels the
+// workspace and the build caches, and points the command's temp directory at
+// the user's LocalLow folder, which Windows keeps at low integrity. A label
+// can also refuse reads from below; Kite puts that on the credential places.
+// Labels say nothing about who may access a file, and nothing changes for
+// programs the user starts normally.
+const (
+	labelLowTree   = "S:(ML;OICI;NW;;;LW)"
+	labelNoReadDir = "S:(ML;OICI;NWNR;;;ME)"
+	labelNoRead    = "S:(ML;;NWNR;;;ME)"
+)
+
+// labelOf returns a file's integrity label in SDDL form ("" when it has none).
+func labelOf(path string) string {
+	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.LABEL_SECURITY_INFORMATION)
+	if err != nil || sd == nil {
+		return ""
+	}
+	return sd.String()
+}
+
+func setLabel(path, sddl string) error {
+	sd, err := windows.SecurityDescriptorFromString(sddl)
+	if err != nil {
+		return err
+	}
+	sacl, _, err := sd.SACL()
+	if err != nil {
+		return err
+	}
+	return windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.LABEL_SECURITY_INFORMATION, nil, nil, nil, sacl)
+}
+
+// ensureLabel puts a label on path once per process, and not at all when the
+// path already carries it.
+func ensureLabel(path, sddl, mark string) error {
+	key := mark + "|" + strings.ToLower(path)
+	if res, done := labelOnce.Load(key); done {
+		if msg, _ := res.(string); msg != "" {
+			return errors.New(msg)
+		}
+		return nil
+	}
+	msg := ""
+	if !strings.Contains(labelOf(path), mark) {
+		if err := setLabel(path, sddl); err != nil {
+			msg = fmt.Sprintf("label %s: %v", path, err)
+		}
+	}
+	labelOnce.Store(key, msg)
+	if msg != "" {
+		return errors.New(msg)
+	}
+	return nil
+}
+
+// ensureLow makes a directory tree writable for low-integrity commands.
+func ensureLow(dir string) error { return ensureLabel(dir, labelLowTree, ";;;LW)") }
+
+// strictProbe checks that this process can start commands at low integrity.
+func strictProbe() error {
+	tok, err := lowIntegrityToken()
+	if err != nil {
+		return err
+	}
+	tok.Close()
+	return nil
+}
+
+// lowTemp is the temp directory of low-integrity commands.
+func lowTemp() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	dir := filepath.Join(home, "AppData", "LocalLow", "Kite", "Temp")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	return dir, ensureLow(dir)
+}
+
+// platformPrepare gets the machine ready for the plan, once per executor.
+// Under strict that is labelling what a command must be able to write. When
+// that fails and the mode was not asked for by name, commands run in a job
+// object only, and the plan says so.
+func platformPrepare(e *Executor, plan IsolationPlan, err error) (IsolationPlan, error) {
+	if err != nil || plan.Mode != IsolationStrict {
+		return plan, err
+	}
+	perr := ensureLow(e.Workspace.Root)
+	if perr == nil {
+		_, perr = lowTemp()
+	}
+	if perr != nil {
+		if e.Isolation != IsolationAuto {
+			return plan, perr
+		}
+		return IsolationPlan{Asked: plan.Asked, Mode: IsolationJob, Degraded: true,
+			Detail: "files are not restricted (" + perr.Error() + "); every process a command starts is still contained and ends with it"}, nil
+	}
+	// a cache that cannot be labelled only makes that tool fail to write it
+	for _, w := range e.writable() {
+		_ = ensureLow(w)
+	}
+	return plan, nil
+}
 
 // platformIsolate applies Windows isolation.
 //
 // job: the command is put into a job object that ends every process in it
 // when the command ends, so nothing it started lives on unseen.
 //
-// strict: in addition the command runs with a low-integrity token. Windows
-// then refuses its writes to anything not labelled low integrity, which is
-// nearly everything a user owns. The workspace is labelled low once so that
-// the command can still work in it.
+// strict: in addition the command runs with a low-integrity token (see
+// above), and the credential places are labelled unreadable for it.
 func platformIsolate(cmd *exec.Cmd, mode string, e *Executor) (func(*exec.Cmd) error, error) {
 	noop := func(*exec.Cmd) error { return nil }
 	if mode != IsolationJob && mode != IsolationStrict {
@@ -59,20 +171,19 @@ func platformIsolate(cmd *exec.Cmd, mode string, e *Executor) (func(*exec.Cmd) e
 			windows.CloseHandle(job)
 			return nil, err
 		}
-		root := e.Workspace.Root
-		res, done := labelOnce.Load(root)
-		if !done {
-			msg := ""
-			if lerr := labelLow(root); lerr != nil {
-				msg = lerr.Error()
+		dirs, files := e.hidden()
+		for _, d := range dirs {
+			if !e.Workspace.Contains(d) {
+				_ = ensureLabel(d, labelNoReadDir, "NR")
 			}
-			res, _ = labelOnce.LoadOrStore(root, msg)
 		}
-		if msg, _ := res.(string); msg != "" {
-			lerr := fmt.Errorf("%s", msg)
-			windows.CloseHandle(job)
-			tok.Close()
-			return nil, lerr
+		for _, f := range files {
+			if !e.Workspace.Contains(f) {
+				_ = ensureLabel(f, labelNoRead, "NR")
+			}
+		}
+		if tmp, err := lowTemp(); err == nil {
+			cmd.Env = append(cmd.Env, "TEMP="+tmp, "TMP="+tmp)
 		}
 		cmd.SysProcAttr.Token = syscall.Token(tok)
 	}
@@ -121,15 +232,4 @@ func lowIntegrityToken() (windows.Token, error) {
 		return 0, fmt.Errorf("lower token integrity: %w", err)
 	}
 	return dup, nil
-}
-
-// labelLow marks the workspace (and what is created in it) as writable by
-// low-integrity processes. It changes the directory's integrity label, not
-// who may access it.
-func labelLow(root string) error {
-	out, err := exec.Command("icacls", root, "/setintegritylevel", "(OI)(CI)L").CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("label workspace low integrity: %v: %s", err, firstLine(string(out)))
-	}
-	return nil
 }
