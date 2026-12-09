@@ -1,0 +1,244 @@
+name: monday
+title: monday.com
+docs: https://developer.monday.com/api-reference/
+base_url: https://api.monday.com
+auth:
+  type: header
+  name: Authorization
+  help: Your personal API token, under your avatar, Developers, My access tokens in monday.com.
+# One GraphQL endpoint, POST only, so there is no test request.
+operations:
+  - name: get_me
+    description: The user the token belongs to, and the account.
+    path: /v2
+    graphql: |
+      query {
+        me { id name email account { id name slug } }
+      }
+  - name: list_users
+    description: Users of the account.
+    path: /v2
+    items: users
+    graphql: |
+      query ($limit: Int, $page: Int) {
+        users(limit: $limit, page: $page) { id name email enabled }
+      }
+    params:
+      - {name: limit, type: integer, default: 50}
+      - {name: page, type: integer, description: "Page number, starting at 1."}
+  - name: list_workspaces
+    description: Workspaces of the account.
+    path: /v2
+    items: workspaces
+    graphql: |
+      query ($limit: Int, $page: Int) {
+        workspaces(limit: $limit, page: $page) { id name kind description }
+      }
+    params:
+      - {name: limit, type: integer, default: 50}
+      - {name: page, type: integer, description: "Page number, starting at 1."}
+  - name: list_boards
+    description: Boards the user can see.
+    path: /v2
+    items: boards
+    graphql: |
+      query ($limit: Int, $page: Int, $workspace_ids: [ID]) {
+        boards(limit: $limit, page: $page, workspace_ids: $workspace_ids) {
+          id name state board_kind workspace_id items_count
+        }
+      }
+    params:
+      - {name: limit, type: integer, default: 25}
+      - {name: page, type: integer, description: "Page number, starting at 1."}
+      - {name: workspace_ids, type: array, description: Only boards of these workspaces.}
+  - name: get_board
+    description: One board with its columns and groups.
+    path: /v2
+    items: boards
+    graphql: |
+      query ($board_id: ID!) {
+        boards(ids: [$board_id]) {
+          id name description state board_kind workspace_id items_count
+          columns { id title type }
+          groups { id title }
+        }
+      }
+    params:
+      - {name: board_id, required: true}
+  - name: list_items
+    description: Items of a board with their column values. The answer carries a cursor; pass it to next_items for more.
+    path: /v2
+    graphql: |
+      query ($board_id: ID!, $limit: Int) {
+        boards(ids: [$board_id]) {
+          items_page(limit: $limit) {
+            cursor
+            items { id name state updated_at group { id title } column_values { id text } }
+          }
+        }
+      }
+    params:
+      - {name: board_id, required: true}
+      - {name: limit, type: integer, default: 25, description: At most 500.}
+  - name: next_items
+    description: The next page of items after list_items or find_items.
+    path: /v2
+    graphql: |
+      query ($cursor: String!, $limit: Int) {
+        next_items_page(cursor: $cursor, limit: $limit) {
+          cursor
+          items { id name state updated_at group { id title } column_values { id text } }
+        }
+      }
+    params:
+      - {name: cursor, required: true, description: The cursor of the previous answer.}
+      - {name: limit, type: integer, default: 25}
+  - name: find_items
+    description: Items of a board whose column has one of the given values.
+    path: /v2
+    graphql: |
+      query ($board_id: ID!, $column_id: String!, $values: [String]!, $limit: Int) {
+        items_page_by_column_values(board_id: $board_id, limit: $limit, columns: [{column_id: $column_id, column_values: $values}]) {
+          cursor
+          items { id name state updated_at group { id title } column_values { id text } }
+        }
+      }
+    params:
+      - {name: board_id, required: true}
+      - {name: column_id, required: true, description: "Column ID from get_board; \"name\" for the item name."}
+      - {name: values, type: array, required: true, description: Texts to match.}
+      - {name: limit, type: integer, default: 25}
+  - name: get_item
+    description: One item with all column values.
+    path: /v2
+    items: items
+    graphql: |
+      query ($item_id: ID!) {
+        items(ids: [$item_id]) {
+          id name state created_at updated_at
+          board { id name }
+          group { id title }
+          column_values { id type text value }
+        }
+      }
+    params:
+      - {name: item_id, required: true}
+  - name: list_item_updates
+    description: The updates (comments) on an item.
+    path: /v2
+    graphql: |
+      query ($item_id: ID!, $limit: Int) {
+        items(ids: [$item_id]) {
+          updates(limit: $limit) { id text_body created_at creator { id name } }
+        }
+      }
+    params:
+      - {name: item_id, required: true}
+      - {name: limit, type: integer, default: 25}
+  - name: create_board
+    description: Create a board.
+    path: /v2
+    graphql: |
+      mutation ($board_name: String!, $board_kind: BoardKind!, $workspace_id: ID) {
+        create_board(board_name: $board_name, board_kind: $board_kind, workspace_id: $workspace_id) { id name }
+      }
+    params:
+      - {name: board_name, required: true}
+      - {name: board_kind, required: true, enum: [public, private, share]}
+      - {name: workspace_id, description: The main workspace when left out.}
+  - name: create_group
+    description: Add a group to a board.
+    path: /v2
+    graphql: |
+      mutation ($board_id: ID!, $group_name: String!) {
+        create_group(board_id: $board_id, group_name: $group_name) { id title }
+      }
+    params:
+      - {name: board_id, required: true}
+      - {name: group_name, required: true}
+  - name: create_item
+    description: Add an item to a board.
+    path: /v2
+    graphql: |
+      mutation ($board_id: ID!, $item_name: String!, $group_id: String, $column_values: JSON) {
+        create_item(board_id: $board_id, item_name: $item_name, group_id: $group_id, column_values: $column_values) { id name }
+      }
+    params:
+      - {name: board_id, required: true}
+      - {name: item_name, required: true}
+      - {name: group_id, description: The top group when left out.}
+      - {name: column_values, description: "Column values as a JSON string keyed by column ID, e.g. \"{\\\"status\\\": {\\\"label\\\": \\\"Done\\\"}, \\\"text\\\": \\\"hello\\\"}\"."}
+  - name: create_subitem
+    description: Add a subitem under an item.
+    path: /v2
+    graphql: |
+      mutation ($parent_item_id: ID!, $item_name: String!, $column_values: JSON) {
+        create_subitem(parent_item_id: $parent_item_id, item_name: $item_name, column_values: $column_values) { id name }
+      }
+    params:
+      - {name: parent_item_id, required: true}
+      - {name: item_name, required: true}
+      - {name: column_values, description: Column values as a JSON string keyed by column ID.}
+  - name: change_column_values
+    description: Change several column values of an item.
+    path: /v2
+    graphql: |
+      mutation ($board_id: ID!, $item_id: ID!, $column_values: JSON!) {
+        change_multiple_column_values(board_id: $board_id, item_id: $item_id, column_values: $column_values) { id name }
+      }
+    params:
+      - {name: board_id, required: true}
+      - {name: item_id, required: true}
+      - {name: column_values, required: true, description: "Column values as a JSON string keyed by column ID, e.g. \"{\\\"status\\\": {\\\"label\\\": \\\"Done\\\"}}\"."}
+  - name: change_simple_column_value
+    description: Set one column of an item from plain text.
+    path: /v2
+    graphql: |
+      mutation ($board_id: ID!, $item_id: ID!, $column_id: String!, $value: String!) {
+        change_simple_column_value(board_id: $board_id, item_id: $item_id, column_id: $column_id, value: $value) { id name }
+      }
+    params:
+      - {name: board_id, required: true}
+      - {name: item_id, required: true}
+      - {name: column_id, required: true}
+      - {name: value, required: true, description: "The value as text, e.g. a status label or a date as YYYY-MM-DD."}
+  - name: move_item_to_group
+    description: Move an item to another group of its board.
+    path: /v2
+    graphql: |
+      mutation ($item_id: ID!, $group_id: String!) {
+        move_item_to_group(item_id: $item_id, group_id: $group_id) { id }
+      }
+    params:
+      - {name: item_id, required: true}
+      - {name: group_id, required: true}
+  - name: create_update
+    description: Write an update (comment) on an item.
+    path: /v2
+    graphql: |
+      mutation ($item_id: ID!, $body: String!) {
+        create_update(item_id: $item_id, body: $body) { id }
+      }
+    params:
+      - {name: item_id, required: true}
+      - {name: body, required: true, description: Text of the update; HTML is accepted.}
+  - name: archive_item
+    description: Archive an item.
+    path: /v2
+    destructive: true
+    graphql: |
+      mutation ($item_id: ID!) {
+        archive_item(item_id: $item_id) { id state }
+      }
+    params:
+      - {name: item_id, required: true}
+  - name: delete_item
+    description: Delete an item.
+    path: /v2
+    destructive: true
+    graphql: |
+      mutation ($item_id: ID!) {
+        delete_item(item_id: $item_id) { id }
+      }
+    params:
+      - {name: item_id, required: true}

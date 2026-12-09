@@ -1,0 +1,228 @@
+name: shopify
+title: Shopify
+docs: https://shopify.dev/docs/api/admin-rest
+base_url: https://{shop}.myshopify.com/admin/api/2024-10
+vars:
+  - {name: shop, description: "The part before .myshopify.com of the store's address"}
+auth:
+  type: header
+  name: X-Shopify-Access-Token
+  help: The Admin API access token of a custom app (store admin, Settings, Apps and sales channels, Develop apps).
+test: /shop.json
+pagination:
+  type: link
+operations:
+  - name: get_shop
+    description: The store's name, address and settings.
+    path: /shop.json
+    pick: [shop.id, shop.name, shop.email, shop.domain, shop.myshopify_domain, shop.currency, shop.iana_timezone, shop.plan_name, shop.country_code]
+  - name: list_products
+    description: Products of the store.
+    path: /products.json
+    paginate: true
+    items: products
+    pick: [id, title, handle, status, vendor, product_type, tags, updated_at, variants.id, variants.sku, variants.price, variants.inventory_item_id, variants.inventory_quantity]
+    params:
+      - {name: title, description: Exact product title.}
+      - {name: status, enum: [active, archived, draft]}
+      - {name: vendor}
+      - {name: product_type}
+      - {name: collection_id}
+      - {name: updated_at_min, description: ISO 8601 time.}
+      - {name: fields, description: Comma-separated fields to return.}
+      - {name: limit, type: integer, default: 50, description: "Results per page, at most 250."}
+  - name: count_products
+    description: How many products match.
+    path: /products/count.json
+    params:
+      - {name: status, enum: [active, archived, draft]}
+      - {name: vendor}
+      - {name: product_type}
+  - name: get_product
+    description: One product with its variants and options.
+    path: /products/{product_id}.json
+    pick: [product.id, product.title, product.handle, product.body_html, product.status, product.vendor, product.product_type, product.tags, product.options, product.variants, product.updated_at]
+    params:
+      - {name: product_id, required: true}
+  - name: create_product
+    description: Create a product.
+    method: POST
+    path: /products.json
+    pick: [product.id, product.title, product.handle, product.status]
+    params:
+      - {name: title, as: product.title, required: true}
+      - {name: body_html, as: product.body_html, description: Description as HTML.}
+      - {name: vendor, as: product.vendor}
+      - {name: product_type, as: product.product_type}
+      - {name: tags, as: product.tags, description: Comma-separated tags.}
+      - {name: status, as: product.status, enum: [active, archived, draft]}
+      - {name: variants, as: product.variants, type: array, description: "Variants, e.g. [{\"price\": \"19.99\", \"sku\": \"TS-1\", \"option1\": \"Small\"}]."}
+  - name: update_product
+    description: Change a product's title, description, tags or status.
+    method: PUT
+    path: /products/{product_id}.json
+    pick: [product.id, product.title, product.status, product.updated_at]
+    params:
+      - {name: product_id, required: true}
+      - {name: title, as: product.title}
+      - {name: body_html, as: product.body_html}
+      - {name: vendor, as: product.vendor}
+      - {name: product_type, as: product.product_type}
+      - {name: tags, as: product.tags, description: Comma-separated tags; replaces the existing ones.}
+      - {name: status, as: product.status, enum: [active, archived, draft]}
+  - name: delete_product
+    description: Delete a product and its variants.
+    method: DELETE
+    path: /products/{product_id}.json
+    destructive: true
+    params:
+      - {name: product_id, required: true}
+  - name: list_orders
+    description: Orders. Only open orders unless status says otherwise.
+    path: /orders.json
+    paginate: true
+    items: orders
+    pick: [id, name, email, created_at, financial_status, fulfillment_status, total_price, currency, cancelled_at, customer.id, line_items.title, line_items.quantity]
+    params:
+      - {name: status, enum: [open, closed, cancelled, any]}
+      - {name: financial_status, enum: [authorized, pending, paid, partially_paid, refunded, voided, partially_refunded, any, unpaid]}
+      - {name: fulfillment_status, enum: [shipped, partial, unshipped, any, unfulfilled]}
+      - {name: created_at_min, description: ISO 8601 time.}
+      - {name: created_at_max, description: ISO 8601 time.}
+      - {name: updated_at_min, description: ISO 8601 time.}
+      - {name: ids, description: Comma-separated order IDs.}
+      - {name: fields, description: Comma-separated fields to return.}
+      - {name: limit, type: integer, default: 50, description: "Results per page, at most 250."}
+  - name: count_orders
+    description: How many orders match.
+    path: /orders/count.json
+    params:
+      - {name: status, enum: [open, closed, cancelled, any]}
+      - {name: financial_status}
+      - {name: fulfillment_status}
+      - {name: created_at_min, description: ISO 8601 time.}
+      - {name: created_at_max, description: ISO 8601 time.}
+  - name: get_order
+    description: One order with its lines, addresses and fulfillments.
+    path: /orders/{order_id}.json
+    pick: [order.id, order.name, order.email, order.created_at, order.financial_status, order.fulfillment_status, order.total_price, order.subtotal_price, order.total_tax, order.currency, order.note, order.tags, order.cancelled_at, order.cancel_reason, order.customer.id, order.customer.email, order.line_items, order.shipping_address, order.fulfillments]
+    params:
+      - {name: order_id, required: true}
+  - name: update_order
+    description: Change an order's note, tags or email address.
+    method: PUT
+    path: /orders/{order_id}.json
+    pick: [order.id, order.name, order.note, order.tags, order.email]
+    params:
+      - {name: order_id, required: true}
+      - {name: note, as: order.note}
+      - {name: tags, as: order.tags, description: Comma-separated tags; replaces the existing ones.}
+      - {name: email, as: order.email}
+  - name: close_order
+    description: Close an order.
+    method: POST
+    path: /orders/{order_id}/close.json
+    pick: [order.id, order.name, order.closed_at]
+    params:
+      - {name: order_id, required: true}
+  - name: cancel_order
+    description: Cancel an order. This cannot be undone.
+    method: POST
+    path: /orders/{order_id}/cancel.json
+    destructive: true
+    pick: [order.id, order.name, order.cancelled_at, order.cancel_reason]
+    params:
+      - {name: order_id, required: true}
+      - {name: reason, enum: [customer, inventory, fraud, declined, other]}
+      - {name: email, type: boolean, description: Tell the customer by email.}
+  - name: list_customers
+    description: Customers of the store.
+    path: /customers.json
+    paginate: true
+    items: customers
+    pick: [id, email, first_name, last_name, phone, orders_count, total_spent, tags, state, updated_at]
+    params:
+      - {name: ids, description: Comma-separated customer IDs.}
+      - {name: created_at_min, description: ISO 8601 time.}
+      - {name: updated_at_min, description: ISO 8601 time.}
+      - {name: fields, description: Comma-separated fields to return.}
+      - {name: limit, type: integer, default: 50, description: "Results per page, at most 250."}
+  - name: search_customers
+    description: Search customers by text or by field.
+    path: /customers/search.json
+    paginate: true
+    items: customers
+    pick: [id, email, first_name, last_name, phone, orders_count, total_spent, tags]
+    params:
+      - {name: query, required: true, description: "Text, or field:value such as \"email:ann@example.com\"."}
+      - {name: limit, type: integer, default: 50}
+  - name: get_customer
+    description: One customer.
+    path: /customers/{customer_id}.json
+    pick: [customer.id, customer.email, customer.first_name, customer.last_name, customer.phone, customer.orders_count, customer.total_spent, customer.tags, customer.note, customer.state, customer.default_address, customer.created_at]
+    params:
+      - {name: customer_id, required: true}
+  - name: create_customer
+    description: Create a customer.
+    method: POST
+    path: /customers.json
+    pick: [customer.id, customer.email]
+    params:
+      - {name: email, as: customer.email}
+      - {name: first_name, as: customer.first_name}
+      - {name: last_name, as: customer.last_name}
+      - {name: phone, as: customer.phone, description: "In international format, e.g. +15142546011."}
+      - {name: tags, as: customer.tags, description: Comma-separated tags.}
+      - {name: note, as: customer.note}
+  - name: update_customer
+    description: Change a customer's details.
+    method: PUT
+    path: /customers/{customer_id}.json
+    pick: [customer.id, customer.email, customer.updated_at]
+    params:
+      - {name: customer_id, required: true}
+      - {name: email, as: customer.email}
+      - {name: first_name, as: customer.first_name}
+      - {name: last_name, as: customer.last_name}
+      - {name: phone, as: customer.phone}
+      - {name: tags, as: customer.tags, description: Comma-separated tags; replaces the existing ones.}
+      - {name: note, as: customer.note}
+  - name: list_customer_orders
+    description: The orders of one customer.
+    path: /customers/{customer_id}/orders.json
+    items: orders
+    pick: [id, name, created_at, financial_status, fulfillment_status, total_price, currency]
+    params:
+      - {name: customer_id, required: true}
+      - {name: status, enum: [open, closed, cancelled, any]}
+  - name: list_locations
+    description: The locations that stock inventory.
+    path: /locations.json
+    items: locations
+    pick: [id, name, active, address1, city, country_code]
+  - name: list_inventory_levels
+    description: Stock per inventory item and location. Give at least one of the two filters.
+    path: /inventory_levels.json
+    paginate: true
+    items: inventory_levels
+    pick: [inventory_item_id, location_id, available, updated_at]
+    params:
+      - {name: inventory_item_ids, description: "Comma-separated inventory item IDs (a variant's inventory_item_id)."}
+      - {name: location_ids, description: Comma-separated location IDs.}
+      - {name: limit, type: integer, default: 50}
+  - name: set_inventory_level
+    description: Set the stock of an item at a location to a number.
+    method: POST
+    path: /inventory_levels/set.json
+    params:
+      - {name: location_id, type: integer, required: true}
+      - {name: inventory_item_id, type: integer, required: true}
+      - {name: available, type: integer, required: true}
+  - name: adjust_inventory_level
+    description: Add to or take from the stock of an item at a location.
+    method: POST
+    path: /inventory_levels/adjust.json
+    params:
+      - {name: location_id, type: integer, required: true}
+      - {name: inventory_item_id, type: integer, required: true}
+      - {name: available_adjustment, type: integer, required: true, description: "Change in units; negative to reduce."}

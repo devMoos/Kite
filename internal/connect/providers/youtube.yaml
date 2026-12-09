@@ -1,0 +1,214 @@
+name: youtube
+title: YouTube
+docs: https://developers.google.com/youtube/v3/docs
+base_url: https://www.googleapis.com/youtube/v3
+auth:
+  type: bearer
+  help: Sign in with an OAuth client from the Google Cloud Console (APIs and Services, Credentials) in a project with the YouTube Data API v3 enabled.
+oauth:
+  authorize_url: https://accounts.google.com/o/oauth2/v2/auth
+  token_url: https://oauth2.googleapis.com/token
+  scopes: ["https://www.googleapis.com/auth/youtube.force-ssl"]
+  params: {access_type: offline, prompt: consent}
+# Every read needs a "part" parameter, so there is no parameterless test request.
+pagination:
+  type: cursor
+  cursor_path: nextPageToken
+  cursor_param: pageToken
+operations:
+  - name: search
+    description: Search videos, channels and playlists. Costs much more quota than the other reads.
+    path: /search
+    paginate: true
+    items: items
+    pick: [id.kind, id.videoId, id.channelId, id.playlistId, snippet.title, snippet.description, snippet.channelTitle, snippet.publishedAt]
+    params:
+      - {name: part, default: snippet}
+      - {name: q, description: Search text.}
+      - {name: type, description: "Comma-separated: video, channel, playlist."}
+      - {name: channelId, description: Only results from this channel.}
+      - {name: order, enum: [date, rating, relevance, title, videoCount, viewCount]}
+      - {name: publishedAfter, description: "RFC 3339 time, e.g. 2024-01-01T00:00:00Z."}
+      - {name: publishedBefore, description: RFC 3339 time.}
+      - {name: regionCode, description: Two-letter country code.}
+      - {name: forMine, type: boolean, description: Only the signed-in user's videos; needs type video.}
+      - {name: maxResults, type: integer, default: 10, description: At most 50.}
+  - name: list_videos
+    description: Videos by ID, the most popular ones, or the ones the user rated.
+    path: /videos
+    paginate: true
+    items: items
+    pick: [id, snippet.title, snippet.description, snippet.channelId, snippet.channelTitle, snippet.publishedAt, snippet.tags, snippet.categoryId, contentDetails.duration, statistics.viewCount, statistics.likeCount, statistics.commentCount, status.privacyStatus]
+    params:
+      - {name: part, default: "snippet,contentDetails,statistics", description: "Comma-separated resource parts."}
+      - {name: id, description: Comma-separated video IDs.}
+      - {name: chart, enum: [mostPopular]}
+      - {name: myRating, enum: [like, dislike]}
+      - {name: regionCode, description: Two-letter country code for the chart.}
+      - {name: maxResults, type: integer, default: 10}
+  - name: list_channels
+    description: Channels by ID or handle, or the signed-in user's own channel.
+    path: /channels
+    paginate: true
+    items: items
+    pick: [id, snippet.title, snippet.description, snippet.customUrl, snippet.publishedAt, statistics.subscriberCount, statistics.videoCount, statistics.viewCount, contentDetails.relatedPlaylists.uploads]
+    params:
+      - {name: part, default: "snippet,contentDetails,statistics"}
+      - {name: id, description: Comma-separated channel IDs.}
+      - {name: mine, type: boolean}
+      - {name: forHandle, description: "A channel handle, e.g. @GoogleDevelopers."}
+      - {name: maxResults, type: integer, default: 10}
+  - name: list_playlists
+    description: Playlists of a channel, of the signed-in user, or by ID.
+    path: /playlists
+    paginate: true
+    items: items
+    pick: [id, snippet.title, snippet.description, snippet.channelTitle, snippet.publishedAt, contentDetails.itemCount, status.privacyStatus]
+    params:
+      - {name: part, default: "snippet,contentDetails,status"}
+      - {name: channelId}
+      - {name: mine, type: boolean}
+      - {name: id, description: Comma-separated playlist IDs.}
+      - {name: maxResults, type: integer, default: 25}
+  - name: list_playlist_items
+    description: The videos of a playlist. A channel's uploads are a playlist too (see list_channels).
+    path: /playlistItems
+    paginate: true
+    items: items
+    pick: [id, snippet.title, snippet.position, snippet.publishedAt, snippet.videoOwnerChannelTitle, contentDetails.videoId, contentDetails.videoPublishedAt]
+    params:
+      - {name: part, default: "snippet,contentDetails"}
+      - {name: playlistId, required: true}
+      - {name: maxResults, type: integer, default: 25}
+  - name: list_comment_threads
+    description: Top-level comments of a video, or of everything on a channel.
+    path: /commentThreads
+    paginate: true
+    items: items
+    pick: [id, snippet.videoId, snippet.totalReplyCount, snippet.topLevelComment.id, snippet.topLevelComment.snippet.authorDisplayName, snippet.topLevelComment.snippet.textDisplay, snippet.topLevelComment.snippet.likeCount, snippet.topLevelComment.snippet.publishedAt]
+    params:
+      - {name: part, default: snippet}
+      - {name: videoId}
+      - {name: allThreadsRelatedToChannelId, description: A channel ID; comments on all of its videos.}
+      - {name: order, enum: [time, relevance]}
+      - {name: searchTerms}
+      - {name: textFormat, default: plainText, enum: [plainText, html]}
+      - {name: maxResults, type: integer, default: 20, description: At most 100.}
+  - name: list_comment_replies
+    description: The replies to a top-level comment.
+    path: /comments
+    paginate: true
+    items: items
+    pick: [id, snippet.authorDisplayName, snippet.textDisplay, snippet.likeCount, snippet.publishedAt]
+    params:
+      - {name: part, default: snippet}
+      - {name: parentId, required: true, description: ID of the top-level comment.}
+      - {name: textFormat, default: plainText, enum: [plainText, html]}
+      - {name: maxResults, type: integer, default: 20}
+  - name: list_subscriptions
+    description: Channels the signed-in user, or another channel, subscribes to.
+    path: /subscriptions
+    paginate: true
+    items: items
+    pick: [id, snippet.title, snippet.resourceId.channelId, snippet.publishedAt]
+    params:
+      - {name: part, default: snippet}
+      - {name: mine, type: boolean}
+      - {name: channelId}
+      - {name: maxResults, type: integer, default: 25}
+  - name: list_video_categories
+    description: The video categories of a country, with their IDs.
+    path: /videoCategories
+    items: items
+    pick: [id, snippet.title, snippet.assignable]
+    params:
+      - {name: part, default: snippet}
+      - {name: regionCode, required: true, default: US, description: Two-letter country code.}
+  - name: create_playlist
+    description: Create a playlist on the signed-in user's channel.
+    method: POST
+    path: /playlists
+    pick: [id, snippet.title, status.privacyStatus]
+    params:
+      - {name: part, in: query, default: "snippet,status"}
+      - {name: title, as: snippet.title, required: true}
+      - {name: description, as: snippet.description}
+      - {name: privacyStatus, as: status.privacyStatus, enum: [private, public, unlisted]}
+  - name: update_playlist
+    description: Change a playlist's title, description or visibility. Fields left out are cleared.
+    method: PUT
+    path: /playlists
+    pick: [id, snippet.title, status.privacyStatus]
+    params:
+      - {name: part, in: query, default: "snippet,status"}
+      - {name: id, required: true}
+      - {name: title, as: snippet.title, required: true}
+      - {name: description, as: snippet.description}
+      - {name: privacyStatus, as: status.privacyStatus, enum: [private, public, unlisted]}
+  - name: delete_playlist
+    description: Delete a playlist.
+    method: DELETE
+    path: /playlists
+    destructive: true
+    params:
+      - {name: id, required: true}
+  - name: add_playlist_item
+    description: Add a video to a playlist.
+    method: POST
+    path: /playlistItems
+    pick: [id, snippet.title, snippet.position]
+    params:
+      - {name: part, in: query, default: snippet}
+      - {name: playlistId, as: snippet.playlistId, required: true}
+      - {name: videoId, as: snippet.resourceId.videoId, required: true}
+      - {name: kind, as: snippet.resourceId.kind, default: "youtube#video", enum: ["youtube#video"], description: Leave as it is.}
+      - {name: position, as: snippet.position, type: integer, description: "Place in the playlist, counted from 0."}
+  - name: remove_playlist_item
+    description: Remove a video from a playlist.
+    method: DELETE
+    path: /playlistItems
+    destructive: true
+    params:
+      - {name: id, required: true, description: "ID of the playlist item (from list_playlist_items), not of the video."}
+  - name: rate_video
+    description: Like or dislike a video, or take the rating back.
+    method: POST
+    path: /videos/rate
+    params:
+      - {name: id, in: query, required: true, description: Video ID.}
+      - {name: rating, in: query, required: true, enum: [like, dislike, none]}
+  - name: post_comment
+    description: Post a top-level comment on a video.
+    method: POST
+    path: /commentThreads
+    pick: [id, snippet.topLevelComment.id]
+    params:
+      - {name: part, in: query, default: snippet}
+      - {name: videoId, as: snippet.videoId, required: true}
+      - {name: text, as: snippet.topLevelComment.snippet.textOriginal, required: true}
+      - {name: channelId, as: snippet.channelId, description: Channel the video belongs to.}
+  - name: reply_to_comment
+    description: Reply to a top-level comment.
+    method: POST
+    path: /comments
+    pick: [id, snippet.textDisplay]
+    params:
+      - {name: part, in: query, default: snippet}
+      - {name: parentId, as: snippet.parentId, required: true, description: ID of the top-level comment.}
+      - {name: text, as: snippet.textOriginal, required: true}
+  - name: delete_comment
+    description: Delete a comment.
+    method: DELETE
+    path: /comments
+    destructive: true
+    params:
+      - {name: id, required: true}
+  - name: subscribe
+    description: Subscribe the signed-in user to a channel.
+    method: POST
+    path: /subscriptions
+    pick: [id, snippet.title]
+    params:
+      - {name: part, in: query, default: snippet}
+      - {name: channelId, as: snippet.resourceId.channelId, required: true}
+      - {name: kind, as: snippet.resourceId.kind, default: "youtube#channel", enum: ["youtube#channel"], description: Leave as it is.}

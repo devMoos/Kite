@@ -1,0 +1,198 @@
+name: klaviyo
+title: Klaviyo
+docs: https://developers.klaviyo.com/en/reference/api_overview
+base_url: https://a.klaviyo.com/api
+auth:
+  type: header
+  name: Authorization
+  prefix: "Klaviyo-API-Key "
+  help: A private API key from Klaviyo (Settings, Account, API keys).
+headers:
+  Accept: application/vnd.api+json
+  revision: "2025-07-15"
+test: /accounts
+pagination:
+  type: cursor
+  cursor_path: links.next
+# Bodies follow JSON:API, {"data": {"type": ..., "attributes": {...}}}; the
+# "type" parameters fill the fixed parts and are left at their defaults.
+operations:
+  - name: get_account
+    description: The Klaviyo account the key belongs to.
+    path: /accounts
+    items: data
+    pick: [id, attributes.contact_information.organization_name, attributes.contact_information.default_sender_email, attributes.timezone, attributes.preferred_currency, attributes.public_api_key]
+  - name: list_profiles
+    description: Profiles (people), optionally filtered.
+    path: /profiles
+    paginate: true
+    items: data
+    pick: [id, attributes.email, attributes.phone_number, attributes.first_name, attributes.last_name, attributes.created, attributes.updated]
+    params:
+      - {name: filter, description: "E.g. equals(email,\"ann@example.com\") or greater-than(updated,2025-01-01T00:00:00Z)."}
+      - {name: sort, enum: [created, "-created", email, "-email", updated, "-updated"]}
+      - {name: page_size, as: "page[size]", type: integer, default: 20, description: 1 to 100.}
+  - name: get_profile
+    description: One profile with its properties.
+    path: /profiles/{id}
+    pick: [data.id, data.attributes]
+    params:
+      - {name: id, required: true}
+  - name: create_profile
+    description: Create a profile. Fails when one with the same email or phone number exists.
+    method: POST
+    path: /profiles
+    pick: [data.id, data.attributes.email]
+    params:
+      - {name: email, as: data.attributes.email}
+      - {name: phone_number, as: data.attributes.phone_number, description: "In E.164 format, e.g. +15005550006."}
+      - {name: external_id, as: data.attributes.external_id}
+      - {name: first_name, as: data.attributes.first_name}
+      - {name: last_name, as: data.attributes.last_name}
+      - {name: properties, as: data.attributes.properties, type: object, description: Custom properties by name.}
+      - {name: type, as: data.type, default: profile, enum: [profile], description: Leave as it is.}
+  - name: update_profile
+    description: Change a profile.
+    method: PATCH
+    path: /profiles/{id}
+    pick: [data.id, data.attributes.email]
+    params:
+      - {name: id, required: true}
+      - {name: body_id, as: data.id, required: true, description: The same profile ID again; the API wants it in the body too.}
+      - {name: email, as: data.attributes.email}
+      - {name: phone_number, as: data.attributes.phone_number}
+      - {name: first_name, as: data.attributes.first_name}
+      - {name: last_name, as: data.attributes.last_name}
+      - {name: properties, as: data.attributes.properties, type: object, description: "Custom properties to set, by name."}
+      - {name: type, as: data.type, default: profile, enum: [profile], description: Leave as it is.}
+  - name: list_lists
+    description: Lists of the account.
+    path: /lists
+    paginate: true
+    items: data
+    pick: [id, attributes.name, attributes.created, attributes.updated]
+    params:
+      - {name: filter, description: "E.g. equals(name,\"Newsletter\")."}
+  - name: get_list
+    description: One list.
+    path: /lists/{id}
+    pick: [data.id, data.attributes]
+    params:
+      - {name: id, required: true}
+  - name: create_list
+    description: Create a list.
+    method: POST
+    path: /lists
+    pick: [data.id, data.attributes.name]
+    params:
+      - {name: name, as: data.attributes.name, required: true}
+      - {name: type, as: data.type, default: list, enum: [list], description: Leave as it is.}
+  - name: list_list_profiles
+    description: The profiles in a list.
+    path: /lists/{id}/profiles
+    paginate: true
+    items: data
+    pick: [id, attributes.email, attributes.phone_number, attributes.first_name, attributes.last_name, attributes.joined_group_at]
+    params:
+      - {name: id, required: true}
+      - {name: page_size, as: "page[size]", type: integer, default: 20, description: 1 to 100.}
+  - name: add_profiles_to_list
+    description: Add existing profiles to a list. This does not change their marketing consent.
+    method: POST
+    path: /lists/{id}/relationships/profiles
+    params:
+      - {name: id, required: true}
+      - {name: data, type: array, required: true, description: "Profiles by ID: [{\"type\": \"profile\", \"id\": \"01GDDKASAP8TKDDA2GRZDSVP4H\"}]."}
+  - name: remove_profiles_from_list
+    description: Take profiles out of a list; the profiles themselves stay.
+    method: DELETE
+    path: /lists/{id}/relationships/profiles
+    destructive: true
+    params:
+      - {name: id, required: true}
+      - {name: data, in: body, type: array, required: true, description: "Profiles by ID: [{\"type\": \"profile\", \"id\": \"01GDDKASAP8TKDDA2GRZDSVP4H\"}]."}
+  - name: list_segments
+    description: Segments of the account.
+    path: /segments
+    paginate: true
+    items: data
+    pick: [id, attributes.name, attributes.is_active, attributes.created, attributes.updated]
+    params:
+      - {name: filter, description: "E.g. equals(name,\"VIPs\")."}
+  - name: list_segment_profiles
+    description: The profiles in a segment.
+    path: /segments/{id}/profiles
+    paginate: true
+    items: data
+    pick: [id, attributes.email, attributes.phone_number, attributes.first_name, attributes.last_name, attributes.joined_group_at]
+    params:
+      - {name: id, required: true}
+      - {name: page_size, as: "page[size]", type: integer, default: 20, description: 1 to 100.}
+  - name: list_metrics
+    description: The metrics (kinds of event) the account tracks.
+    path: /metrics
+    paginate: true
+    items: data
+    pick: [id, attributes.name, attributes.integration.name, attributes.updated]
+  - name: list_events
+    description: Events, optionally of one metric or profile.
+    path: /events
+    paginate: true
+    items: data
+    pick: [id, attributes.datetime, attributes.event_properties, relationships.metric.data.id, relationships.profile.data.id]
+    params:
+      - {name: filter, description: "E.g. equals(metric_id,\"UMTLbD\"), equals(profile_id,\"01G...\") or greater-than(datetime,2025-01-01T00:00:00Z)."}
+      - {name: sort, enum: [datetime, "-datetime", timestamp, "-timestamp"]}
+  - name: create_event
+    description: Record an event for a profile; the profile and the metric are created when they do not exist.
+    method: POST
+    path: /events
+    params:
+      - {name: metric_name, as: data.attributes.metric.data.attributes.name, required: true, description: "Name of the metric, e.g. Placed Order."}
+      - {name: email, as: data.attributes.profile.data.attributes.email, description: "Who the event belongs to; give this, phone_number or external_id."}
+      - {name: phone_number, as: data.attributes.profile.data.attributes.phone_number}
+      - {name: external_id, as: data.attributes.profile.data.attributes.external_id}
+      - {name: properties, as: data.attributes.properties, type: object, required: true, description: "Details of the event, by name; {} when there are none."}
+      - {name: value, as: data.attributes.value, type: number, description: Monetary value of the event.}
+      - {name: time, as: data.attributes.time, description: "ISO 8601 time; now when left out."}
+      - {name: unique_id, as: data.attributes.unique_id, description: Identifier that keeps the same event from being recorded twice.}
+      - {name: type, as: data.type, default: event, enum: [event], description: Leave as it is.}
+      - {name: metric_type, as: data.attributes.metric.data.type, default: metric, enum: [metric], description: Leave as it is.}
+      - {name: profile_type, as: data.attributes.profile.data.type, default: profile, enum: [profile], description: Leave as it is.}
+  - name: list_campaigns
+    description: Campaigns of one channel.
+    path: /campaigns
+    paginate: true
+    items: data
+    pick: [id, attributes.name, attributes.status, attributes.archived, attributes.send_time, attributes.scheduled_at, attributes.updated_at]
+    params:
+      - {name: filter, required: true, default: "equals(messages.channel,'email')", description: "Must name the channel: equals(messages.channel,'email') or 'sms'; more conditions can be added with and(...)."}
+      - {name: sort, enum: [created_at, "-created_at", scheduled_at, "-scheduled_at", updated_at, "-updated_at", name, "-name"]}
+  - name: get_campaign
+    description: One campaign.
+    path: /campaigns/{id}
+    pick: [data.id, data.attributes]
+    params:
+      - {name: id, required: true}
+  - name: list_flows
+    description: Flows (automations) of the account.
+    path: /flows
+    paginate: true
+    items: data
+    pick: [id, attributes.name, attributes.status, attributes.archived, attributes.trigger_type, attributes.updated]
+    params:
+      - {name: filter, description: "E.g. equals(status,\"live\")."}
+  - name: get_flow
+    description: One flow.
+    path: /flows/{id}
+    pick: [data.id, data.attributes]
+    params:
+      - {name: id, required: true}
+  - name: list_templates
+    description: Email templates.
+    path: /templates
+    paginate: true
+    items: data
+    pick: [id, attributes.name, attributes.editor_type, attributes.updated]
+    params:
+      - {name: filter, description: "E.g. equals(name,\"Welcome\")."}

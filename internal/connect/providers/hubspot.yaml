@@ -1,0 +1,233 @@
+name: hubspot
+title: HubSpot
+docs: https://developers.hubspot.com/docs/api/overview
+base_url: https://api.hubapi.com
+auth:
+  type: bearer
+  help: The access token of a private app (Settings, Integrations, Private Apps) with the CRM scopes you need.
+oauth:
+  authorize_url: https://app.hubspot.com/oauth/authorize
+  token_url: https://api.hubapi.com/oauth/v1/token
+  scopes: [crm.objects.contacts.read, crm.objects.contacts.write, crm.objects.companies.read, crm.objects.companies.write, crm.objects.deals.read, crm.objects.deals.write, tickets]
+test: /account-info/v3/details
+pagination:
+  type: cursor
+  cursor_path: paging.next.after
+  cursor_param: after
+operations:
+  - name: get_account
+    description: The HubSpot account (portal) the connection belongs to.
+    path: /account-info/v3/details
+    pick: [portalId, accountType, timeZone, companyCurrency, uiDomain]
+  - name: list_owners
+    description: Owners (users that records can be assigned to).
+    path: /crm/v3/owners
+    paginate: true
+    items: results
+    pick: [id, email, firstName, lastName, userId, archived]
+    params:
+      - {name: email, description: Only the owner with this email address.}
+      - {name: limit, type: integer, default: 100}
+  - name: list_pipelines
+    description: Pipelines and their stages for deals or tickets.
+    path: /crm/v3/pipelines/{object_type}
+    items: results
+    pick: [id, label, stages.id, stages.label]
+    params:
+      - {name: object_type, required: true, enum: [deals, tickets]}
+  - name: list_properties
+    description: The properties (fields) an object type has.
+    path: /crm/v3/properties/{object_type}
+    items: results
+    pick: [name, label, type, fieldType, description]
+    params:
+      - {name: object_type, required: true, enum: [contacts, companies, deals, tickets]}
+
+  - name: list_contacts
+    description: Contacts.
+    path: /crm/v3/objects/contacts
+    paginate: true
+    items: results
+    pick: [id, properties, updatedAt, archived]
+    params:
+      - {name: properties, description: "Comma-separated property names to return, e.g. \"email,firstname,lastname,phone\"."}
+      - {name: limit, type: integer, default: 50, description: "Results per page, at most 100."}
+      - {name: archived, type: boolean}
+  - name: get_contact
+    description: One contact, by ID or by another unique property such as email.
+    path: /crm/v3/objects/contacts/{id}
+    pick: [id, properties, associations, createdAt, updatedAt, archived]
+    params:
+      - {name: id, required: true}
+      - {name: idProperty, description: "Property the id is a value of, e.g. email; the record ID when left out."}
+      - {name: properties, description: Comma-separated property names to return.}
+      - {name: associations, description: "Comma-separated object types whose linked IDs to include, e.g. \"companies,deals\"."}
+  - name: create_contact
+    description: Create a contact.
+    method: POST
+    path: /crm/v3/objects/contacts
+    pick: [id, properties]
+    params:
+      - {name: properties, type: object, required: true, description: "Property values by name, e.g. {\"email\": \"a@example.com\", \"firstname\": \"Ann\"}."}
+  - name: update_contact
+    description: Change properties of a contact.
+    method: PATCH
+    path: /crm/v3/objects/contacts/{id}
+    pick: [id, properties]
+    params:
+      - {name: id, required: true}
+      - {name: properties, type: object, required: true, description: Property values by name; only these are changed.}
+  - name: search_contacts
+    description: Search contacts by text or by property filters. IDs and properties come as two lists in the same order.
+    method: POST
+    path: /crm/v3/objects/contacts/search
+    read_only: true
+    pick: [total, results.id, results.properties, paging.next.after]
+    params:
+      - {name: query, description: Text to look for in the default searchable properties.}
+      - {name: filterGroups, type: array, description: "Groups of filters; groups are ORed, filters inside a group ANDed: [{\"filters\": [{\"propertyName\": \"email\", \"operator\": \"EQ\", \"value\": \"a@example.com\"}]}]."}
+      - {name: sorts, type: array, description: "E.g. [{\"propertyName\": \"createdate\", \"direction\": \"DESCENDING\"}]."}
+      - {name: properties, type: array, description: Property names to return.}
+      - {name: limit, type: integer, default: 20, description: At most 200.}
+      - {name: after, description: Where to continue; the paging.next.after value of the previous answer.}
+
+  - name: list_companies
+    description: Companies.
+    path: /crm/v3/objects/companies
+    paginate: true
+    items: results
+    pick: [id, properties, updatedAt, archived]
+    params:
+      - {name: properties, description: "Comma-separated property names to return, e.g. \"name,domain,industry\"."}
+      - {name: limit, type: integer, default: 50, description: "Results per page, at most 100."}
+      - {name: archived, type: boolean}
+  - name: get_company
+    description: One company.
+    path: /crm/v3/objects/companies/{id}
+    pick: [id, properties, associations, createdAt, updatedAt, archived]
+    params:
+      - {name: id, required: true}
+      - {name: properties, description: Comma-separated property names to return.}
+      - {name: associations, description: "Comma-separated object types whose linked IDs to include, e.g. \"contacts,deals\"."}
+  - name: create_company
+    description: Create a company.
+    method: POST
+    path: /crm/v3/objects/companies
+    pick: [id, properties]
+    params:
+      - {name: properties, type: object, required: true, description: "Property values by name, e.g. {\"name\": \"Acme\", \"domain\": \"acme.com\"}."}
+  - name: update_company
+    description: Change properties of a company.
+    method: PATCH
+    path: /crm/v3/objects/companies/{id}
+    pick: [id, properties]
+    params:
+      - {name: id, required: true}
+      - {name: properties, type: object, required: true, description: Property values by name; only these are changed.}
+  - name: search_companies
+    description: Search companies by text or by property filters. IDs and properties come as two lists in the same order.
+    method: POST
+    path: /crm/v3/objects/companies/search
+    read_only: true
+    pick: [total, results.id, results.properties, paging.next.after]
+    params:
+      - {name: query, description: Text to look for in the default searchable properties.}
+      - {name: filterGroups, type: array, description: "Groups of filters: [{\"filters\": [{\"propertyName\": \"domain\", \"operator\": \"EQ\", \"value\": \"acme.com\"}]}]."}
+      - {name: sorts, type: array, description: "E.g. [{\"propertyName\": \"createdate\", \"direction\": \"DESCENDING\"}]."}
+      - {name: properties, type: array, description: Property names to return.}
+      - {name: limit, type: integer, default: 20, description: At most 200.}
+      - {name: after, description: Where to continue; the paging.next.after value of the previous answer.}
+
+  - name: list_deals
+    description: Deals.
+    path: /crm/v3/objects/deals
+    paginate: true
+    items: results
+    pick: [id, properties, updatedAt, archived]
+    params:
+      - {name: properties, description: "Comma-separated property names to return, e.g. \"dealname,amount,dealstage,closedate\"."}
+      - {name: limit, type: integer, default: 50, description: "Results per page, at most 100."}
+      - {name: archived, type: boolean}
+  - name: get_deal
+    description: One deal.
+    path: /crm/v3/objects/deals/{id}
+    pick: [id, properties, associations, createdAt, updatedAt, archived]
+    params:
+      - {name: id, required: true}
+      - {name: properties, description: Comma-separated property names to return.}
+      - {name: associations, description: "Comma-separated object types whose linked IDs to include, e.g. \"contacts,companies\"."}
+  - name: create_deal
+    description: Create a deal.
+    method: POST
+    path: /crm/v3/objects/deals
+    pick: [id, properties]
+    params:
+      - {name: properties, type: object, required: true, description: "Property values by name, e.g. {\"dealname\": \"Renewal\", \"amount\": \"5000\", \"pipeline\": \"default\", \"dealstage\": \"appointmentscheduled\"}."}
+  - name: update_deal
+    description: Change properties of a deal, for example its stage.
+    method: PATCH
+    path: /crm/v3/objects/deals/{id}
+    pick: [id, properties]
+    params:
+      - {name: id, required: true}
+      - {name: properties, type: object, required: true, description: Property values by name; only these are changed.}
+  - name: search_deals
+    description: Search deals by text or by property filters. IDs and properties come as two lists in the same order.
+    method: POST
+    path: /crm/v3/objects/deals/search
+    read_only: true
+    pick: [total, results.id, results.properties, paging.next.after]
+    params:
+      - {name: query, description: Text to look for in the default searchable properties.}
+      - {name: filterGroups, type: array, description: "Groups of filters: [{\"filters\": [{\"propertyName\": \"amount\", \"operator\": \"GT\", \"value\": \"1000\"}]}]."}
+      - {name: sorts, type: array, description: "E.g. [{\"propertyName\": \"closedate\", \"direction\": \"ASCENDING\"}]."}
+      - {name: properties, type: array, description: Property names to return.}
+      - {name: limit, type: integer, default: 20, description: At most 200.}
+      - {name: after, description: Where to continue; the paging.next.after value of the previous answer.}
+
+  - name: list_tickets
+    description: Support tickets.
+    path: /crm/v3/objects/tickets
+    paginate: true
+    items: results
+    pick: [id, properties, updatedAt, archived]
+    params:
+      - {name: properties, description: "Comma-separated property names to return, e.g. \"subject,content,hs_pipeline_stage,hs_ticket_priority\"."}
+      - {name: limit, type: integer, default: 50, description: "Results per page, at most 100."}
+      - {name: archived, type: boolean}
+  - name: get_ticket
+    description: One ticket.
+    path: /crm/v3/objects/tickets/{id}
+    pick: [id, properties, associations, createdAt, updatedAt, archived]
+    params:
+      - {name: id, required: true}
+      - {name: properties, description: Comma-separated property names to return.}
+      - {name: associations, description: "Comma-separated object types whose linked IDs to include, e.g. \"contacts,companies\"."}
+  - name: create_ticket
+    description: Create a ticket.
+    method: POST
+    path: /crm/v3/objects/tickets
+    pick: [id, properties]
+    params:
+      - {name: properties, type: object, required: true, description: "Property values by name, e.g. {\"subject\": \"Login fails\", \"hs_pipeline\": \"0\", \"hs_pipeline_stage\": \"1\"}."}
+  - name: update_ticket
+    description: Change properties of a ticket.
+    method: PATCH
+    path: /crm/v3/objects/tickets/{id}
+    pick: [id, properties]
+    params:
+      - {name: id, required: true}
+      - {name: properties, type: object, required: true, description: Property values by name; only these are changed.}
+  - name: search_tickets
+    description: Search tickets by text or by property filters. IDs and properties come as two lists in the same order.
+    method: POST
+    path: /crm/v3/objects/tickets/search
+    read_only: true
+    pick: [total, results.id, results.properties, paging.next.after]
+    params:
+      - {name: query, description: Text to look for in the default searchable properties.}
+      - {name: filterGroups, type: array, description: "Groups of filters: [{\"filters\": [{\"propertyName\": \"hs_ticket_priority\", \"operator\": \"EQ\", \"value\": \"HIGH\"}]}]."}
+      - {name: sorts, type: array, description: "E.g. [{\"propertyName\": \"createdate\", \"direction\": \"DESCENDING\"}]."}
+      - {name: properties, type: array, description: Property names to return.}
+      - {name: limit, type: integer, default: 20, description: At most 200.}
+      - {name: after, description: Where to continue; the paging.next.after value of the previous answer.}

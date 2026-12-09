@@ -1,0 +1,205 @@
+name: huggingface
+title: Hugging Face
+docs: https://huggingface.co/docs/hub/api
+base_url: https://huggingface.co/api
+auth:
+  type: bearer
+  help: A user access token from huggingface.co/settings/tokens; read access is enough for reads.
+test: /whoami-v2
+pagination:
+  type: link
+operations:
+  - name: whoami
+    description: The account the token belongs to and its organizations.
+    path: /whoami-v2
+    pick: [name, fullname, email, type, orgs.name]
+  - name: list_models
+    description: Search the models on the Hub.
+    path: /models
+    paginate: true
+    pick: [id, pipeline_tag, library_name, downloads, likes, lastModified, private, gated]
+    params:
+      - {name: search, description: Text to find in the model name.}
+      - {name: author, description: "User or organization, e.g. google."}
+      - {name: filter, description: "A tag, e.g. text-classification, pytorch or a language code."}
+      - {name: sort, description: "Field to sort by, e.g. downloads, likes, lastModified or createdAt."}
+      - {name: direction, type: integer, description: "-1 for descending order."}
+      - {name: limit, type: integer, default: 20}
+      - {name: full, type: boolean, description: Include tags and files.}
+  - name: get_model
+    description: One model with its tags, files and card data.
+    path: /models/{repo_id}
+    pick: [id, author, sha, pipeline_tag, library_name, tags, downloads, likes, lastModified, private, gated, cardData, siblings.rfilename]
+    params:
+      - {name: repo_id, required: true, slashes: true, description: "Name with its namespace, e.g. google/flan-t5-base."}
+  - name: list_model_files
+    description: Files and folders at the top of a model repository, or all of them.
+    path: /models/{repo_id}/tree/{revision}
+    pick: [type, path, size]
+    params:
+      - {name: repo_id, required: true, slashes: true}
+      - {name: revision, default: main, description: "Branch, tag or commit."}
+      - {name: recursive, type: boolean}
+  - name: list_datasets
+    description: Search the datasets on the Hub.
+    path: /datasets
+    paginate: true
+    pick: [id, downloads, likes, lastModified, private, gated]
+    params:
+      - {name: search, description: Text to find in the dataset name.}
+      - {name: author}
+      - {name: filter, description: "A tag, e.g. task_categories:question-answering."}
+      - {name: sort, description: "Field to sort by, e.g. downloads, likes, lastModified or createdAt."}
+      - {name: direction, type: integer, description: "-1 for descending order."}
+      - {name: limit, type: integer, default: 20}
+      - {name: full, type: boolean}
+  - name: get_dataset
+    description: One dataset with its tags, files and card data.
+    path: /datasets/{repo_id}
+    pick: [id, author, sha, tags, downloads, likes, lastModified, private, gated, cardData, siblings.rfilename]
+    params:
+      - {name: repo_id, required: true, slashes: true, description: "Name with its namespace, e.g. rajpurkar/squad."}
+  - name: list_dataset_files
+    description: Files and folders at the top of a dataset repository, or all of them.
+    path: /datasets/{repo_id}/tree/{revision}
+    pick: [type, path, size]
+    params:
+      - {name: repo_id, required: true, slashes: true}
+      - {name: revision, default: main}
+      - {name: recursive, type: boolean}
+  - name: list_spaces
+    description: Search the Spaces on the Hub.
+    path: /spaces
+    paginate: true
+    pick: [id, sdk, likes, lastModified, private]
+    params:
+      - {name: search}
+      - {name: author}
+      - {name: filter}
+      - {name: sort, description: "Field to sort by, e.g. likes, lastModified or createdAt."}
+      - {name: direction, type: integer, description: "-1 for descending order."}
+      - {name: limit, type: integer, default: 20}
+      - {name: full, type: boolean}
+  - name: get_space
+    description: One Space with its SDK, hardware and state.
+    path: /spaces/{repo_id}
+    pick: [id, author, sha, sdk, tags, likes, lastModified, private, runtime, cardData, siblings.rfilename]
+    params:
+      - {name: repo_id, required: true, slashes: true}
+  - name: get_space_runtime
+    description: Whether a Space is running, and on what hardware.
+    path: /spaces/{repo_id}/runtime
+    params:
+      - {name: repo_id, required: true, slashes: true}
+  - name: restart_space
+    description: Restart a Space.
+    method: POST
+    path: /spaces/{repo_id}/restart
+    params:
+      - {name: repo_id, required: true, slashes: true}
+  - name: pause_space
+    description: Pause a Space; it stays stopped until restarted.
+    method: POST
+    path: /spaces/{repo_id}/pause
+    params:
+      - {name: repo_id, required: true, slashes: true}
+  - name: create_repo
+    description: Create a model, dataset or Space repository.
+    method: POST
+    path: /repos/create
+    params:
+      - {name: name, required: true, description: Repository name without the namespace.}
+      - {name: organization, description: "Organization to create it in; your own account when left out."}
+      - {name: type, enum: [model, dataset, space], description: A model when left out.}
+      - {name: private, type: boolean}
+      - {name: sdk, enum: [gradio, streamlit, docker, static], description: Needed for a Space.}
+  - name: update_repo_settings
+    description: Make a repository private or public.
+    method: PUT
+    path: /{repo_type}/{repo_id}/settings
+    params:
+      - {name: repo_type, required: true, enum: [models, datasets, spaces]}
+      - {name: repo_id, required: true, slashes: true}
+      - {name: private, type: boolean, required: true}
+  - name: move_repo
+    description: Rename a repository or move it to another namespace.
+    method: POST
+    path: /repos/move
+    params:
+      - {name: fromRepo, required: true, description: "Current name with namespace, e.g. ann/old-name."}
+      - {name: toRepo, required: true, description: "New name with namespace."}
+      - {name: type, enum: [model, dataset, space], description: A model when left out.}
+  - name: delete_repo
+    description: Delete a repository with everything in it.
+    method: DELETE
+    path: /repos/delete
+    destructive: true
+    params:
+      - {name: name, in: body, required: true, description: Repository name without the namespace.}
+      - {name: organization, in: body, description: "Namespace the repository is in; your own account when left out."}
+      - {name: type, in: body, enum: [model, dataset, space], description: A model when left out.}
+  - name: list_discussions
+    description: Discussions and pull requests of a repository.
+    path: /{repo_type}/{repo_id}/discussions
+    items: discussions
+    pick: [num, title, status, isPullRequest, author.name, createdAt, numComments]
+    params:
+      - {name: repo_type, required: true, enum: [models, datasets, spaces]}
+      - {name: repo_id, required: true, slashes: true}
+      - {name: status, enum: [all, open, closed]}
+      - {name: type, enum: [all, discussion, pull_request]}
+      - {name: author}
+      - {name: p, type: integer, description: "Page number, starting at 0."}
+  - name: get_discussion
+    description: One discussion or pull request with its comments.
+    path: /{repo_type}/{repo_id}/discussions/{num}
+    pick: [num, title, status, isPullRequest, author.name, createdAt, events.type, events.author.name, events.createdAt, events.data.latest.raw]
+    params:
+      - {name: repo_type, required: true, enum: [models, datasets, spaces]}
+      - {name: repo_id, required: true, slashes: true}
+      - {name: num, type: integer, required: true}
+  - name: create_discussion
+    description: Open a discussion on a repository.
+    method: POST
+    path: /{repo_type}/{repo_id}/discussions
+    pick: [num, title]
+    params:
+      - {name: repo_type, required: true, enum: [models, datasets, spaces]}
+      - {name: repo_id, required: true, slashes: true}
+      - {name: title, required: true}
+      - {name: description, required: true, description: Text of the first message; Markdown is accepted.}
+  - name: comment_on_discussion
+    description: Add a comment to a discussion or pull request.
+    method: POST
+    path: /{repo_type}/{repo_id}/discussions/{num}/comment
+    params:
+      - {name: repo_type, required: true, enum: [models, datasets, spaces]}
+      - {name: repo_id, required: true, slashes: true}
+      - {name: num, type: integer, required: true}
+      - {name: comment, required: true, description: Text of the comment; Markdown is accepted.}
+  - name: set_discussion_status
+    description: Close or reopen a discussion or pull request.
+    method: POST
+    path: /{repo_type}/{repo_id}/discussions/{num}/status
+    params:
+      - {name: repo_type, required: true, enum: [models, datasets, spaces]}
+      - {name: repo_id, required: true, slashes: true}
+      - {name: num, type: integer, required: true}
+      - {name: status, required: true, enum: [open, closed]}
+      - {name: comment, description: Optional message that goes with the change.}
+  - name: list_collections
+    description: Collections on the Hub, by owner or by text.
+    path: /collections
+    paginate: true
+    pick: [slug, title, description, owner.name, upvotes, lastUpdated]
+    params:
+      - {name: owner, description: User or organization that owns them.}
+      - {name: q, description: Text to find in title and description.}
+      - {name: sort, enum: [lastModified, trending, upvotes]}
+      - {name: limit, type: integer, default: 20}
+  - name: get_collection
+    description: One collection with its items.
+    path: /collections/{slug}
+    pick: [slug, title, description, owner.name, upvotes, items.id, items.type]
+    params:
+      - {name: slug, required: true, slashes: true, description: "Namespace and slug, e.g. ann/my-models-64f9a55bb3115b4f513ec026."}

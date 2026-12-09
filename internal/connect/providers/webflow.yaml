@@ -1,0 +1,187 @@
+name: webflow
+title: Webflow
+docs: https://developers.webflow.com/data/reference/rest-introduction
+base_url: https://api.webflow.com/v2
+auth:
+  type: bearer
+  help: A site API token (Site settings, Apps and integrations, API access) or the OAuth client of a Webflow App.
+oauth:
+  authorize_url: https://webflow.com/oauth/authorize
+  token_url: https://api.webflow.com/oauth/access_token
+  scopes: ["authorized_user:read", "sites:read", "sites:write", "pages:read", "cms:read", "cms:write", "forms:read"]
+test: /token/introspect
+pagination:
+  type: offset
+  offset_param: offset
+  limit_param: limit
+operations:
+  - name: get_token_info
+    description: What the token is allowed to do and which sites it covers.
+    path: /token/introspect
+  - name: list_sites
+    description: Sites the token can access.
+    path: /sites
+    items: sites
+    pick: [id, displayName, shortName, lastPublished, customDomains.url]
+  - name: get_site
+    description: One site.
+    path: /sites/{site_id}
+    pick: [id, displayName, shortName, timeZone, createdOn, lastPublished, lastUpdated, customDomains, locales.primary.cmsLocaleId]
+    params:
+      - {name: site_id, required: true}
+  - name: list_custom_domains
+    description: The custom domains of a site, with the IDs publish_site takes.
+    path: /sites/{site_id}/custom_domains
+    items: customDomains
+    pick: [id, url]
+    params:
+      - {name: site_id, required: true}
+  - name: publish_site
+    description: Publish a site to its Webflow subdomain, its custom domains, or both. The live site changes.
+    method: POST
+    path: /sites/{site_id}/publish
+    destructive: true
+    params:
+      - {name: site_id, required: true}
+      - {name: customDomains, type: array, description: IDs of the custom domains to publish to.}
+      - {name: publishToWebflowSubdomain, type: boolean}
+  - name: list_pages
+    description: Pages of a site.
+    path: /sites/{site_id}/pages
+    paginate: true
+    items: pages
+    pick: [id, title, slug, publishedPath, draft, archived, collectionId, lastUpdated]
+    params:
+      - {name: site_id, required: true}
+      - {name: limit, type: integer, default: 100}
+  - name: get_page
+    description: Settings and SEO data of a page.
+    path: /pages/{page_id}
+    pick: [id, siteId, title, slug, publishedPath, draft, archived, seo, openGraph, lastUpdated]
+    params:
+      - {name: page_id, required: true}
+  - name: get_page_content
+    description: The text and image nodes of a static page.
+    path: /pages/{page_id}/dom
+    paginate: true
+    items: nodes
+    params:
+      - {name: page_id, required: true}
+      - {name: limit, type: integer, default: 100}
+  - name: list_collections
+    description: CMS collections of a site.
+    path: /sites/{site_id}/collections
+    items: collections
+    pick: [id, displayName, singularName, slug, lastUpdated]
+    params:
+      - {name: site_id, required: true}
+  - name: get_collection
+    description: One collection with its fields.
+    path: /collections/{collection_id}
+    pick: [id, displayName, singularName, slug, fields.id, fields.slug, fields.displayName, fields.type, fields.isRequired]
+    params:
+      - {name: collection_id, required: true}
+  - name: list_items
+    description: Items of a collection, drafts and staged changes included.
+    path: /collections/{collection_id}/items
+    paginate: true
+    items: items
+    pick: [id, fieldData, isDraft, isArchived, lastPublished, lastUpdated]
+    params:
+      - {name: collection_id, required: true}
+      - {name: name, description: Only items with exactly this name.}
+      - {name: slug, description: Only the item with this slug.}
+      - {name: cmsLocaleId}
+      - {name: sortBy, enum: [lastPublished, name, slug]}
+      - {name: sortOrder, enum: [asc, desc]}
+      - {name: limit, type: integer, default: 50, description: At most 100.}
+  - name: list_live_items
+    description: Items of a collection as they are published on the live site.
+    path: /collections/{collection_id}/items/live
+    paginate: true
+    items: items
+    pick: [id, fieldData, lastPublished, lastUpdated]
+    params:
+      - {name: collection_id, required: true}
+      - {name: name}
+      - {name: slug}
+      - {name: cmsLocaleId}
+      - {name: limit, type: integer, default: 50, description: At most 100.}
+  - name: get_item
+    description: One collection item.
+    path: /collections/{collection_id}/items/{item_id}
+    pick: [id, fieldData, isDraft, isArchived, createdOn, lastPublished, lastUpdated]
+    params:
+      - {name: collection_id, required: true}
+      - {name: item_id, required: true}
+  - name: create_item
+    description: Add an item to a collection as a staged change; it goes live at the next publish.
+    method: POST
+    path: /collections/{collection_id}/items
+    pick: [id, fieldData.name, fieldData.slug, isDraft]
+    params:
+      - {name: collection_id, required: true}
+      - {name: fieldData, type: object, required: true, description: "Values by field slug; name is required, e.g. {\"name\": \"Hello\", \"slug\": \"hello\"}."}
+      - {name: isDraft, type: boolean}
+      - {name: isArchived, type: boolean}
+  - name: create_live_item
+    description: Add an item to a collection and publish it at once.
+    method: POST
+    path: /collections/{collection_id}/items/live
+    pick: [id, fieldData.name, fieldData.slug]
+    params:
+      - {name: collection_id, required: true}
+      - {name: fieldData, type: object, required: true, description: "Values by field slug; name is required."}
+  - name: update_item
+    description: Change fields of an item as a staged change.
+    method: PATCH
+    path: /collections/{collection_id}/items/{item_id}
+    pick: [id, fieldData.name, fieldData.slug, isDraft, lastUpdated]
+    params:
+      - {name: collection_id, required: true}
+      - {name: item_id, required: true}
+      - {name: fieldData, type: object, description: Values by field slug; only these are changed.}
+      - {name: isDraft, type: boolean}
+      - {name: isArchived, type: boolean}
+  - name: update_live_item
+    description: Change fields of a published item directly on the live site.
+    method: PATCH
+    path: /collections/{collection_id}/items/{item_id}/live
+    pick: [id, fieldData.name, fieldData.slug, lastPublished]
+    params:
+      - {name: collection_id, required: true}
+      - {name: item_id, required: true}
+      - {name: fieldData, type: object, description: Values by field slug; only these are changed.}
+  - name: publish_items
+    description: Publish staged items of a collection to the live site.
+    method: POST
+    path: /collections/{collection_id}/items/publish
+    params:
+      - {name: collection_id, required: true}
+      - {name: itemIds, type: array, required: true, description: IDs of the items to publish.}
+  - name: delete_item
+    description: Delete an item from a collection.
+    method: DELETE
+    path: /collections/{collection_id}/items/{item_id}
+    destructive: true
+    params:
+      - {name: collection_id, required: true}
+      - {name: item_id, required: true}
+  - name: list_forms
+    description: Forms of a site.
+    path: /sites/{site_id}/forms
+    paginate: true
+    items: forms
+    pick: [id, displayName, pageName, pageId, lastUpdated]
+    params:
+      - {name: site_id, required: true}
+      - {name: limit, type: integer, default: 100}
+  - name: list_form_submissions
+    description: What visitors submitted through a form.
+    path: /forms/{form_id}/submissions
+    paginate: true
+    items: formSubmissions
+    pick: [id, dateSubmitted, formResponse]
+    params:
+      - {name: form_id, required: true}
+      - {name: limit, type: integer, default: 100}

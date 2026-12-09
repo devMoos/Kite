@@ -1,0 +1,266 @@
+name: pipedrive
+title: Pipedrive
+docs: https://developers.pipedrive.com/docs/api/v1
+base_url: https://api.pipedrive.com/v1
+auth:
+  type: header
+  name: x-api-token
+  help: Your personal API token, under Personal preferences, API in Pipedrive.
+ok_field: success
+error_field: error
+test: /users/me
+pagination:
+  type: offset
+  offset_param: start
+  limit_param: limit
+operations:
+  - name: get_me
+    description: The user the token belongs to, and the company.
+    path: /users/me
+    pick: [data.id, data.name, data.email, data.company_id, data.company_name, data.company_domain, data.default_currency]
+  - name: list_deals
+    description: Deals.
+    path: /deals
+    paginate: true
+    items: data
+    pick: [id, title, value, currency, status, stage_id, pipeline_id, person_id.name, org_id.name, user_id.name, expected_close_date, update_time]
+    params:
+      - {name: status, enum: [open, won, lost, deleted, all_not_deleted]}
+      - {name: user_id, type: integer, description: Only deals owned by this user.}
+      - {name: stage_id, type: integer}
+      - {name: filter_id, type: integer, description: ID of a saved filter.}
+      - {name: sort, description: "Field and direction, e.g. \"update_time DESC\"."}
+      - {name: limit, type: integer, default: 50}
+  - name: search_deals
+    description: Search deals by title, notes and custom fields.
+    path: /deals/search
+    paginate: true
+    items: data.items
+    pick: [item.id, item.title, item.value, item.currency, item.status, item.person.name, item.organization.name]
+    params:
+      - {name: term, required: true, description: At least two characters.}
+      - {name: status, enum: [open, won, lost]}
+      - {name: exact_match, type: boolean}
+      - {name: limit, type: integer, default: 20}
+  - name: get_deal
+    description: One deal.
+    path: /deals/{id}
+    pick: [data.id, data.title, data.value, data.currency, data.status, data.stage_id, data.pipeline_id, data.person_id.name, data.person_id.value, data.org_id.name, data.org_id.value, data.user_id.name, data.expected_close_date, data.add_time, data.update_time, data.won_time, data.lost_reason]
+    params:
+      - {name: id, type: integer, required: true}
+  - name: create_deal
+    description: Add a deal.
+    method: POST
+    path: /deals
+    pick: [data.id, data.title]
+    params:
+      - {name: title, required: true}
+      - {name: value, description: Amount of the deal.}
+      - {name: currency, description: "Three-letter code, e.g. EUR."}
+      - {name: person_id, type: integer}
+      - {name: org_id, type: integer}
+      - {name: user_id, type: integer, description: Owner of the deal.}
+      - {name: pipeline_id, type: integer}
+      - {name: stage_id, type: integer}
+      - {name: status, enum: [open, won, lost]}
+      - {name: expected_close_date, description: YYYY-MM-DD.}
+  - name: update_deal
+    description: Change a deal, for example its stage, value or status.
+    method: PUT
+    path: /deals/{id}
+    pick: [data.id, data.title, data.status, data.stage_id]
+    params:
+      - {name: id, type: integer, required: true}
+      - {name: title}
+      - {name: value}
+      - {name: currency}
+      - {name: person_id, type: integer}
+      - {name: org_id, type: integer}
+      - {name: user_id, type: integer}
+      - {name: stage_id, type: integer}
+      - {name: status, enum: [open, won, lost]}
+      - {name: lost_reason}
+      - {name: expected_close_date, description: YYYY-MM-DD.}
+  - name: delete_deal
+    description: Delete a deal.
+    method: DELETE
+    path: /deals/{id}
+    destructive: true
+    params:
+      - {name: id, type: integer, required: true}
+  - name: list_persons
+    description: Persons (contacts).
+    path: /persons
+    paginate: true
+    items: data
+    pick: [id, name, email.value, phone.value, org_id.name, owner_id.name, update_time]
+    params:
+      - {name: user_id, type: integer, description: Only persons owned by this user.}
+      - {name: filter_id, type: integer}
+      - {name: first_char, description: Only names starting with this letter.}
+      - {name: sort, description: "Field and direction, e.g. \"name ASC\"."}
+      - {name: limit, type: integer, default: 50}
+  - name: search_persons
+    description: Search persons by name, email, phone, notes and custom fields.
+    path: /persons/search
+    paginate: true
+    items: data.items
+    pick: [item.id, item.name, item.emails, item.phones, item.organization.name]
+    params:
+      - {name: term, required: true, description: At least two characters.}
+      - {name: fields, description: "Comma-separated fields to search in: custom_fields, email, notes, phone, name."}
+      - {name: exact_match, type: boolean}
+      - {name: limit, type: integer, default: 20}
+  - name: get_person
+    description: One person.
+    path: /persons/{id}
+    pick: [data.id, data.name, data.email.value, data.phone.value, data.org_id.name, data.org_id.value, data.owner_id.name, data.open_deals_count, data.add_time, data.update_time]
+    params:
+      - {name: id, type: integer, required: true}
+  - name: create_person
+    description: Add a person.
+    method: POST
+    path: /persons
+    pick: [data.id, data.name]
+    params:
+      - {name: name, required: true}
+      - {name: email, type: array, description: Email addresses.}
+      - {name: phone, type: array, description: Phone numbers.}
+      - {name: org_id, type: integer}
+      - {name: owner_id, type: integer}
+  - name: update_person
+    description: Change a person.
+    method: PUT
+    path: /persons/{id}
+    pick: [data.id, data.name]
+    params:
+      - {name: id, type: integer, required: true}
+      - {name: name}
+      - {name: email, type: array, description: Email addresses; replaces the existing ones.}
+      - {name: phone, type: array, description: Phone numbers; replaces the existing ones.}
+      - {name: org_id, type: integer}
+      - {name: owner_id, type: integer}
+  - name: list_organizations
+    description: Organizations.
+    path: /organizations
+    paginate: true
+    items: data
+    pick: [id, name, address, owner_id.name, open_deals_count, people_count, update_time]
+    params:
+      - {name: user_id, type: integer, description: Only organizations owned by this user.}
+      - {name: filter_id, type: integer}
+      - {name: first_char}
+      - {name: sort, description: "Field and direction, e.g. \"name ASC\"."}
+      - {name: limit, type: integer, default: 50}
+  - name: search_organizations
+    description: Search organizations by name, address, notes and custom fields.
+    path: /organizations/search
+    paginate: true
+    items: data.items
+    pick: [item.id, item.name, item.address]
+    params:
+      - {name: term, required: true, description: At least two characters.}
+      - {name: exact_match, type: boolean}
+      - {name: limit, type: integer, default: 20}
+  - name: get_organization
+    description: One organization.
+    path: /organizations/{id}
+    pick: [data.id, data.name, data.address, data.owner_id.name, data.open_deals_count, data.people_count, data.add_time, data.update_time]
+    params:
+      - {name: id, type: integer, required: true}
+  - name: create_organization
+    description: Add an organization.
+    method: POST
+    path: /organizations
+    pick: [data.id, data.name]
+    params:
+      - {name: name, required: true}
+      - {name: owner_id, type: integer}
+      - {name: address}
+  - name: list_activities
+    description: Activities (calls, meetings, tasks) of the token's user, or of another user.
+    path: /activities
+    paginate: true
+    items: data
+    pick: [id, subject, type, done, due_date, due_time, deal_id, person_id, org_id, user_id, note]
+    params:
+      - {name: user_id, type: integer, description: "A user's ID, or 0 for all users."}
+      - {name: type, description: "Comma-separated activity type keys, e.g. \"call,meeting\"."}
+      - {name: done, type: integer, description: "1 for done, 0 for not done; both when left out."}
+      - {name: start_date, description: YYYY-MM-DD.}
+      - {name: end_date, description: YYYY-MM-DD.}
+      - {name: limit, type: integer, default: 50}
+  - name: create_activity
+    description: Add an activity and link it to a deal, person or organization.
+    method: POST
+    path: /activities
+    pick: [data.id, data.subject, data.type, data.due_date]
+    params:
+      - {name: subject}
+      - {name: type, description: "Activity type key, e.g. call, meeting, task, email."}
+      - {name: due_date, description: YYYY-MM-DD.}
+      - {name: due_time, description: "HH:MM, in UTC."}
+      - {name: duration, description: "HH:MM."}
+      - {name: deal_id, type: integer}
+      - {name: person_id, type: integer}
+      - {name: org_id, type: integer}
+      - {name: user_id, type: integer, description: Who the activity is assigned to.}
+      - {name: note, description: Text of the note; HTML is accepted.}
+      - {name: done, type: integer, description: "1 when already done, 0 otherwise."}
+  - name: update_activity
+    description: Change an activity, for example mark it done.
+    method: PUT
+    path: /activities/{id}
+    pick: [data.id, data.subject, data.done]
+    params:
+      - {name: id, type: integer, required: true}
+      - {name: subject}
+      - {name: type}
+      - {name: due_date, description: YYYY-MM-DD.}
+      - {name: due_time, description: "HH:MM, in UTC."}
+      - {name: note}
+      - {name: done, type: integer, description: "1 for done, 0 for not done."}
+  - name: list_notes
+    description: Notes, optionally those of one deal, person or organization.
+    path: /notes
+    paginate: true
+    items: data
+    pick: [id, content, deal_id, person_id, org_id, user_id, add_time]
+    params:
+      - {name: deal_id, type: integer}
+      - {name: person_id, type: integer}
+      - {name: org_id, type: integer}
+      - {name: limit, type: integer, default: 50}
+  - name: add_note
+    description: Attach a note to a deal, person or organization (give at least one of them).
+    method: POST
+    path: /notes
+    pick: [data.id]
+    params:
+      - {name: content, required: true, description: Text of the note; HTML is accepted.}
+      - {name: deal_id, type: integer}
+      - {name: person_id, type: integer}
+      - {name: org_id, type: integer}
+  - name: list_pipelines
+    description: The sales pipelines.
+    path: /pipelines
+    items: data
+    pick: [id, name, active, order_nr]
+  - name: list_stages
+    description: The stages of one pipeline, or of all.
+    path: /stages
+    items: data
+    pick: [id, name, pipeline_id, order_nr, deal_probability]
+    params:
+      - {name: pipeline_id, type: integer}
+  - name: search_items
+    description: Search across deals, persons, organizations, products, leads and files at once.
+    path: /itemSearch
+    paginate: true
+    items: data.items
+    pick: [item.id, item.type, item.title, item.name]
+    params:
+      - {name: term, required: true, description: At least two characters.}
+      - {name: item_types, description: "Comma-separated: deal, person, organization, product, lead, file, mail_attachment, project."}
+      - {name: exact_match, type: boolean}
+      - {name: limit, type: integer, default: 20}

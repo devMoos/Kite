@@ -1,0 +1,224 @@
+name: stripe
+title: Stripe
+docs: https://docs.stripe.com/api
+base_url: https://api.stripe.com/v1
+auth:
+  type: bearer
+  help: A secret or restricted API key from the Stripe Dashboard (Developers, API keys); use a test-mode key to try things out.
+encoding: form
+test: /balance
+# Lists answer {data: [...], has_more} and continue with starting_after = the
+# ID of the last item, so every list declares limit and starting_after itself.
+operations:
+  - name: get_balance
+    description: The account's balance, available and pending, per currency.
+    path: /balance
+    pick: [available, pending, livemode]
+  - name: list_customers
+    description: Customers, newest first. For the next page pass the last ID as starting_after.
+    path: /customers
+    items: data
+    pick: [id, email, name, description, created, currency, balance, delinquent]
+    params:
+      - {name: email, description: Only the customers with exactly this email address.}
+      - {name: limit, type: integer, default: 20, description: "Results per call, 1 to 100."}
+      - {name: starting_after, description: ID of the last customer of the previous page.}
+  - name: search_customers
+    description: Search customers with Stripe's search query language.
+    path: /customers/search
+    items: data
+    pick: [id, email, name, description, created]
+    params:
+      - {name: query, required: true, description: "Search query, e.g. \"email:'a@example.com'\" or \"name~'Jane'\"."}
+      - {name: limit, type: integer, default: 20, description: "Results per call, 1 to 100."}
+  - name: get_customer
+    description: One customer.
+    path: /customers/{id}
+    pick: [id, email, name, phone, description, created, currency, balance, delinquent, address, metadata, invoice_settings.default_payment_method]
+    params:
+      - {name: id, required: true, description: "Customer ID, cus_..."}
+  - name: create_customer
+    description: Create a customer.
+    method: POST
+    path: /customers
+    pick: [id, email, name]
+    params:
+      - {name: email}
+      - {name: name}
+      - {name: phone}
+      - {name: description}
+  - name: update_customer
+    description: Change a customer's contact details or description.
+    method: POST
+    path: /customers/{id}
+    pick: [id, email, name]
+    params:
+      - {name: id, required: true}
+      - {name: email}
+      - {name: name}
+      - {name: phone}
+      - {name: description}
+  - name: list_payment_intents
+    description: Payment intents, newest first.
+    path: /payment_intents
+    items: data
+    pick: [id, amount, currency, status, customer, description, created, latest_charge]
+    params:
+      - {name: customer, description: Only this customer's payment intents.}
+      - {name: limit, type: integer, default: 20}
+      - {name: starting_after, description: ID of the last item of the previous page.}
+  - name: get_payment_intent
+    description: One payment intent.
+    path: /payment_intents/{id}
+    pick: [id, amount, amount_received, currency, status, customer, description, created, payment_method, latest_charge, last_payment_error.message, cancellation_reason, metadata]
+    params:
+      - {name: id, required: true, description: "Payment intent ID, pi_..."}
+  - name: create_payment_intent
+    description: Start a payment. Without confirm it only prepares the payment; with confirm and a payment method it charges.
+    method: POST
+    path: /payment_intents
+    pick: [id, amount, currency, status, client_secret]
+    params:
+      - {name: amount, type: integer, required: true, description: "Amount in the smallest currency unit (cents for USD)."}
+      - {name: currency, required: true, description: "Three-letter ISO code in lower case, e.g. usd."}
+      - {name: customer}
+      - {name: description}
+      - {name: payment_method, description: "ID of a saved payment method, pm_..."}
+      - {name: receipt_email}
+      - {name: confirm, type: boolean, description: Try to complete the payment at once.}
+      - {name: automatic_payment_methods, as: "automatic_payment_methods[enabled]", type: boolean, description: Let Stripe choose the payment methods to offer.}
+  - name: cancel_payment_intent
+    description: Cancel a payment intent that has not succeeded yet.
+    method: POST
+    path: /payment_intents/{id}/cancel
+    destructive: true
+    pick: [id, status, cancellation_reason]
+    params:
+      - {name: id, required: true}
+      - {name: cancellation_reason, enum: [duplicate, fraudulent, requested_by_customer, abandoned]}
+  - name: list_charges
+    description: Charges, newest first.
+    path: /charges
+    items: data
+    pick: [id, amount, amount_refunded, currency, status, paid, refunded, customer, description, created, payment_intent, receipt_url]
+    params:
+      - {name: customer}
+      - {name: payment_intent, description: Only the charges of this payment intent.}
+      - {name: limit, type: integer, default: 20}
+      - {name: starting_after, description: ID of the last item of the previous page.}
+  - name: get_charge
+    description: One charge.
+    path: /charges/{id}
+    pick: [id, amount, amount_refunded, currency, status, paid, refunded, customer, description, created, payment_intent, failure_code, failure_message, billing_details, receipt_url]
+    params:
+      - {name: id, required: true, description: "Charge ID, ch_..."}
+  - name: list_invoices
+    description: Invoices, newest first.
+    path: /invoices
+    items: data
+    pick: [id, number, customer, status, currency, total, amount_due, amount_paid, created, due_date, hosted_invoice_url]
+    params:
+      - {name: customer}
+      - {name: subscription}
+      - {name: status, enum: [draft, open, paid, uncollectible, void]}
+      - {name: limit, type: integer, default: 20}
+      - {name: starting_after, description: ID of the last item of the previous page.}
+  - name: get_invoice
+    description: One invoice with its lines.
+    path: /invoices/{id}
+    pick: [id, number, customer, customer_email, status, currency, total, amount_due, amount_paid, amount_remaining, created, due_date, lines.data.description, lines.data.amount, hosted_invoice_url, invoice_pdf]
+    params:
+      - {name: id, required: true, description: "Invoice ID, in_..."}
+  - name: void_invoice
+    description: Void an open invoice. This cannot be undone.
+    method: POST
+    path: /invoices/{id}/void
+    destructive: true
+    pick: [id, status]
+    params:
+      - {name: id, required: true}
+  - name: list_subscriptions
+    description: Subscriptions. Canceled ones are left out unless status says otherwise.
+    path: /subscriptions
+    items: data
+    pick: [id, customer, status, created, cancel_at_period_end, canceled_at, items.data.price.id, items.data.price.product, items.data.quantity]
+    params:
+      - {name: customer}
+      - {name: price, description: Only subscriptions to this price.}
+      - {name: status, enum: [active, past_due, unpaid, canceled, incomplete, incomplete_expired, trialing, paused, all, ended]}
+      - {name: limit, type: integer, default: 20}
+      - {name: starting_after, description: ID of the last item of the previous page.}
+  - name: get_subscription
+    description: One subscription.
+    path: /subscriptions/{id}
+    pick: [id, customer, status, created, start_date, cancel_at, cancel_at_period_end, canceled_at, trial_end, items.data.id, items.data.price.id, items.data.price.product, items.data.price.unit_amount, items.data.quantity, latest_invoice, metadata]
+    params:
+      - {name: id, required: true, description: "Subscription ID, sub_..."}
+  - name: cancel_subscription
+    description: Cancel a subscription immediately.
+    method: DELETE
+    path: /subscriptions/{id}
+    destructive: true
+    pick: [id, status, canceled_at]
+    params:
+      - {name: id, required: true}
+  - name: list_products
+    description: Products, newest first.
+    path: /products
+    items: data
+    pick: [id, name, description, active, default_price, created]
+    params:
+      - {name: active, type: boolean}
+      - {name: limit, type: integer, default: 20}
+      - {name: starting_after, description: ID of the last item of the previous page.}
+  - name: create_product
+    description: Create a product.
+    method: POST
+    path: /products
+    pick: [id, name, active]
+    params:
+      - {name: name, required: true}
+      - {name: description}
+      - {name: active, type: boolean}
+  - name: list_prices
+    description: Prices, newest first.
+    path: /prices
+    items: data
+    pick: [id, product, active, currency, unit_amount, type, recurring.interval, recurring.interval_count, nickname]
+    params:
+      - {name: product, description: Only the prices of this product.}
+      - {name: active, type: boolean}
+      - {name: limit, type: integer, default: 20}
+      - {name: starting_after, description: ID of the last item of the previous page.}
+  - name: create_price
+    description: Create a price for a product; give interval to make it recurring.
+    method: POST
+    path: /prices
+    pick: [id, product, currency, unit_amount, type]
+    params:
+      - {name: product, required: true, description: "Product ID, prod_..."}
+      - {name: currency, required: true, description: "Three-letter ISO code in lower case."}
+      - {name: unit_amount, type: integer, required: true, description: Amount in the smallest currency unit.}
+      - {name: interval, as: "recurring[interval]", enum: [day, week, month, year], description: Billing period of a recurring price.}
+      - {name: nickname}
+  - name: list_refunds
+    description: Refunds, newest first.
+    path: /refunds
+    items: data
+    pick: [id, amount, currency, status, reason, charge, payment_intent, created]
+    params:
+      - {name: charge}
+      - {name: payment_intent}
+      - {name: limit, type: integer, default: 20}
+      - {name: starting_after, description: ID of the last item of the previous page.}
+  - name: create_refund
+    description: Refund a charge or payment intent, in full or in part. Money goes back to the customer.
+    method: POST
+    path: /refunds
+    destructive: true
+    pick: [id, amount, currency, status, charge, payment_intent]
+    params:
+      - {name: charge, description: "Charge to refund; give this or payment_intent."}
+      - {name: payment_intent, description: "Payment intent to refund; give this or charge."}
+      - {name: amount, type: integer, description: "Amount in the smallest currency unit; the whole remaining amount when left out."}
+      - {name: reason, enum: [duplicate, fraudulent, requested_by_customer]}

@@ -1,0 +1,210 @@
+name: contentful
+title: Contentful
+docs: https://www.contentful.com/developers/docs/references/content-management-api/
+base_url: https://api.contentful.com
+auth:
+  type: bearer
+  help: A personal access token for the Content Management API (Settings, CMA tokens in the Contentful web app).
+test: /users/me
+pagination:
+  type: offset
+  offset_param: skip
+  limit_param: limit
+# Changing an entry or asset needs its current version (sys.version from a
+# read), sent in the X-Contentful-Version header.
+operations:
+  - name: get_me
+    description: The user the token belongs to.
+    path: /users/me
+    pick: [sys.id, firstName, lastName, email]
+  - name: list_spaces
+    description: Spaces the token can access.
+    path: /spaces
+    paginate: true
+    items: items
+    pick: [sys.id, name]
+    params:
+      - {name: limit, type: integer, default: 100}
+  - name: get_space
+    description: One space.
+    path: /spaces/{space_id}
+    pick: [sys.id, name, sys.createdAt, sys.organization.sys.id]
+    params:
+      - {name: space_id, required: true}
+  - name: list_environments
+    description: Environments of a space.
+    path: /spaces/{space_id}/environments
+    paginate: true
+    items: items
+    pick: [sys.id, name, sys.status.sys.id, sys.aliases.sys.id]
+    params:
+      - {name: space_id, required: true}
+      - {name: limit, type: integer, default: 100}
+  - name: list_locales
+    description: Locales of an environment; the default one is marked.
+    path: /spaces/{space_id}/environments/{environment_id}/locales
+    paginate: true
+    items: items
+    pick: [code, name, default, fallbackCode]
+    params:
+      - {name: space_id, required: true}
+      - {name: environment_id, default: master}
+      - {name: limit, type: integer, default: 100}
+  - name: list_content_types
+    description: Content types (the models entries follow).
+    path: /spaces/{space_id}/environments/{environment_id}/content_types
+    paginate: true
+    items: items
+    pick: [sys.id, name, description, displayField]
+    params:
+      - {name: space_id, required: true}
+      - {name: environment_id, default: master}
+      - {name: limit, type: integer, default: 100}
+  - name: get_content_type
+    description: One content type with its fields.
+    path: /spaces/{space_id}/environments/{environment_id}/content_types/{content_type_id}
+    pick: [sys.id, sys.version, name, description, displayField, fields]
+    params:
+      - {name: space_id, required: true}
+      - {name: environment_id, default: master}
+      - {name: content_type_id, required: true}
+  - name: list_entries
+    description: Entries, drafts included. Field values are keyed by locale.
+    path: /spaces/{space_id}/environments/{environment_id}/entries
+    paginate: true
+    items: items
+    pick: [sys.id, sys.contentType.sys.id, sys.version, sys.publishedVersion, sys.updatedAt, sys.archivedVersion, fields]
+    params:
+      - {name: space_id, required: true}
+      - {name: environment_id, default: master}
+      - {name: content_type, description: ID of a content type; needed to filter or order by a field.}
+      - {name: query, description: Full-text search.}
+      - {name: order, description: "Field to sort by, e.g. \"-sys.updatedAt\" or \"fields.title\"."}
+      - {name: select, description: "Comma-separated paths to return, e.g. \"sys.id,fields.title\"."}
+      - {name: ids, as: "sys.id[in]", description: Comma-separated entry IDs.}
+      - {name: limit, type: integer, default: 25, description: At most 1000.}
+  - name: get_entry
+    description: One entry.
+    path: /spaces/{space_id}/environments/{environment_id}/entries/{entry_id}
+    pick: [sys.id, sys.contentType.sys.id, sys.version, sys.publishedVersion, sys.archivedVersion, sys.createdAt, sys.updatedAt, fields, metadata.tags.sys.id]
+    params:
+      - {name: space_id, required: true}
+      - {name: environment_id, default: master}
+      - {name: entry_id, required: true}
+  - name: create_entry
+    description: Create a draft entry of a content type.
+    method: POST
+    path: /spaces/{space_id}/environments/{environment_id}/entries
+    pick: [sys.id, sys.version]
+    params:
+      - {name: space_id, required: true}
+      - {name: environment_id, default: master}
+      - {name: content_type_id, in: header, as: X-Contentful-Content-Type, required: true, description: ID of the content type.}
+      - {name: fields, type: object, required: true, description: "Values by field ID and locale, e.g. {\"title\": {\"en-US\": \"Hello\"}}."}
+  - name: update_entry
+    description: Replace the fields of an entry. Send every field; those left out are removed.
+    method: PUT
+    path: /spaces/{space_id}/environments/{environment_id}/entries/{entry_id}
+    pick: [sys.id, sys.version]
+    params:
+      - {name: space_id, required: true}
+      - {name: environment_id, default: master}
+      - {name: entry_id, required: true}
+      - {name: version, in: header, as: X-Contentful-Version, type: integer, required: true, description: The entry's current sys.version.}
+      - {name: fields, type: object, required: true, description: "All values by field ID and locale, e.g. {\"title\": {\"en-US\": \"Hello\"}}."}
+  - name: publish_entry
+    description: Publish an entry.
+    method: PUT
+    path: /spaces/{space_id}/environments/{environment_id}/entries/{entry_id}/published
+    pick: [sys.id, sys.version, sys.publishedVersion]
+    params:
+      - {name: space_id, required: true}
+      - {name: environment_id, default: master}
+      - {name: entry_id, required: true}
+      - {name: version, in: header, as: X-Contentful-Version, type: integer, required: true, description: The entry's current sys.version.}
+  - name: unpublish_entry
+    description: Take an entry offline; it stays as a draft.
+    method: DELETE
+    path: /spaces/{space_id}/environments/{environment_id}/entries/{entry_id}/published
+    destructive: true
+    pick: [sys.id, sys.version]
+    params:
+      - {name: space_id, required: true}
+      - {name: environment_id, default: master}
+      - {name: entry_id, required: true}
+  - name: archive_entry
+    description: Archive an unpublished entry.
+    method: PUT
+    path: /spaces/{space_id}/environments/{environment_id}/entries/{entry_id}/archived
+    pick: [sys.id, sys.version, sys.archivedVersion]
+    params:
+      - {name: space_id, required: true}
+      - {name: environment_id, default: master}
+      - {name: entry_id, required: true}
+  - name: delete_entry
+    description: Delete an unpublished entry for good.
+    method: DELETE
+    path: /spaces/{space_id}/environments/{environment_id}/entries/{entry_id}
+    destructive: true
+    params:
+      - {name: space_id, required: true}
+      - {name: environment_id, default: master}
+      - {name: entry_id, required: true}
+  - name: list_assets
+    description: Assets (images and files).
+    path: /spaces/{space_id}/environments/{environment_id}/assets
+    paginate: true
+    items: items
+    pick: [sys.id, sys.version, sys.publishedVersion, sys.updatedAt, fields.title, fields.file]
+    params:
+      - {name: space_id, required: true}
+      - {name: environment_id, default: master}
+      - {name: query, description: Full-text search.}
+      - {name: order, description: "Field to sort by, e.g. \"-sys.updatedAt\"."}
+      - {name: limit, type: integer, default: 25}
+  - name: get_asset
+    description: One asset.
+    path: /spaces/{space_id}/environments/{environment_id}/assets/{asset_id}
+    pick: [sys.id, sys.version, sys.publishedVersion, sys.createdAt, sys.updatedAt, fields]
+    params:
+      - {name: space_id, required: true}
+      - {name: environment_id, default: master}
+      - {name: asset_id, required: true}
+  - name: create_asset
+    description: Create an asset from a file on the web. Process it afterwards, then publish it.
+    method: POST
+    path: /spaces/{space_id}/environments/{environment_id}/assets
+    pick: [sys.id, sys.version]
+    params:
+      - {name: space_id, required: true}
+      - {name: environment_id, default: master}
+      - {name: fields, type: object, required: true, description: "By locale: {\"title\": {\"en-US\": \"Logo\"}, \"file\": {\"en-US\": {\"contentType\": \"image/png\", \"fileName\": \"logo.png\", \"upload\": \"https://example.com/logo.png\"}}}."}
+  - name: process_asset
+    description: Have Contentful fetch and store the file of an asset for one locale.
+    method: PUT
+    path: /spaces/{space_id}/environments/{environment_id}/assets/{asset_id}/files/{locale}/process
+    params:
+      - {name: space_id, required: true}
+      - {name: environment_id, default: master}
+      - {name: asset_id, required: true}
+      - {name: locale, required: true, description: "Locale code, e.g. en-US."}
+      - {name: version, in: header, as: X-Contentful-Version, type: integer, required: true, description: The asset's current sys.version.}
+  - name: publish_asset
+    description: Publish a processed asset.
+    method: PUT
+    path: /spaces/{space_id}/environments/{environment_id}/assets/{asset_id}/published
+    pick: [sys.id, sys.version, sys.publishedVersion]
+    params:
+      - {name: space_id, required: true}
+      - {name: environment_id, default: master}
+      - {name: asset_id, required: true}
+      - {name: version, in: header, as: X-Contentful-Version, type: integer, required: true, description: The asset's current sys.version.}
+  - name: delete_asset
+    description: Delete an unpublished asset for good.
+    method: DELETE
+    path: /spaces/{space_id}/environments/{environment_id}/assets/{asset_id}
+    destructive: true
+    params:
+      - {name: space_id, required: true}
+      - {name: environment_id, default: master}
+      - {name: asset_id, required: true}

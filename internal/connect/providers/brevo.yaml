@@ -1,0 +1,196 @@
+name: brevo
+title: Brevo
+docs: https://developers.brevo.com/reference
+base_url: https://api.brevo.com/v3
+auth:
+  type: header
+  name: api-key
+  help: An API key from your Brevo account (Settings, SMTP and API, API keys).
+test: /account
+pagination:
+  type: offset
+  offset_param: offset
+  limit_param: limit
+operations:
+  - name: get_account
+    description: The account, its plan and remaining credits.
+    path: /account
+    pick: [email, firstName, lastName, companyName, plan.type, plan.credits, plan.creditsType]
+  - name: list_contacts
+    description: Contacts of the account.
+    path: /contacts
+    paginate: true
+    items: contacts
+    pick: [id, email, emailBlacklisted, smsBlacklisted, listIds, attributes, modifiedAt]
+    params:
+      - {name: modifiedSince, description: "Only contacts changed since this time, as YYYY-MM-DDTHH:mm:ss.SSSZ."}
+      - {name: sort, enum: [asc, desc], description: By creation time.}
+      - {name: limit, type: integer, default: 50, description: At most 1000.}
+  - name: get_contact
+    description: One contact with its attributes and lists.
+    path: /contacts/{identifier}
+    pick: [id, email, emailBlacklisted, smsBlacklisted, listIds, attributes, createdAt, modifiedAt]
+    params:
+      - {name: identifier, required: true, description: The contact's email address or numeric ID.}
+  - name: create_contact
+    description: Create a contact, or update the existing one with updateEnabled.
+    method: POST
+    path: /contacts
+    params:
+      - {name: email, required: true}
+      - {name: attributes, type: object, description: "Attribute values by name in upper case, e.g. {\"FIRSTNAME\": \"Ann\", \"LASTNAME\": \"Lee\"}."}
+      - {name: listIds, type: array, description: IDs of lists to add the contact to.}
+      - {name: updateEnabled, type: boolean, description: Update the contact when the email address already exists.}
+  - name: update_contact
+    description: Change a contact's attributes, lists or blocklist state.
+    method: PUT
+    path: /contacts/{identifier}
+    params:
+      - {name: identifier, required: true, description: The contact's email address or numeric ID.}
+      - {name: attributes, type: object, description: Attribute values by name in upper case.}
+      - {name: listIds, type: array, description: IDs of lists to add the contact to.}
+      - {name: unlinkListIds, type: array, description: IDs of lists to take the contact out of.}
+      - {name: emailBlacklisted, type: boolean, description: Stop or allow marketing email to the contact.}
+  - name: delete_contact
+    description: Delete a contact.
+    method: DELETE
+    path: /contacts/{identifier}
+    destructive: true
+    params:
+      - {name: identifier, required: true, description: The contact's email address or numeric ID.}
+  - name: list_folders
+    description: The folders that hold contact lists.
+    path: /contacts/folders
+    paginate: true
+    items: folders
+    pick: [id, name, totalSubscribers, uniqueSubscribers]
+    params:
+      - {name: limit, type: integer, default: 50}
+  - name: list_lists
+    description: Contact lists.
+    path: /contacts/lists
+    paginate: true
+    items: lists
+    pick: [id, name, folderId, totalSubscribers, uniqueSubscribers]
+    params:
+      - {name: limit, type: integer, default: 50}
+  - name: create_list
+    description: Create a contact list in a folder.
+    method: POST
+    path: /contacts/lists
+    params:
+      - {name: name, required: true}
+      - {name: folderId, type: integer, required: true}
+  - name: list_list_contacts
+    description: The contacts of one list.
+    path: /contacts/lists/{listId}/contacts
+    paginate: true
+    items: contacts
+    pick: [id, email, emailBlacklisted, attributes, modifiedAt]
+    params:
+      - {name: listId, type: integer, required: true}
+      - {name: limit, type: integer, default: 50, description: At most 500.}
+  - name: add_contacts_to_list
+    description: Add existing contacts to a list.
+    method: POST
+    path: /contacts/lists/{listId}/contacts/add
+    params:
+      - {name: listId, type: integer, required: true}
+      - {name: emails, type: array, required: true, description: "Email addresses, at most 150."}
+  - name: remove_contacts_from_list
+    description: Take contacts out of a list; the contacts themselves stay.
+    method: POST
+    path: /contacts/lists/{listId}/contacts/remove
+    params:
+      - {name: listId, type: integer, required: true}
+      - {name: emails, type: array, required: true, description: "Email addresses, at most 150."}
+  - name: list_senders
+    description: The verified senders email can be sent from.
+    path: /senders
+    items: senders
+    pick: [id, name, email, active]
+  - name: send_email
+    description: Send a transactional email now, from content given here or from a template.
+    method: POST
+    path: /smtp/email
+    destructive: true
+    params:
+      - {name: to, type: array, required: true, description: "Recipients: [{\"email\": \"ann@example.com\", \"name\": \"Ann\"}]."}
+      - {name: sender_email, as: sender.email, description: A verified sender address; needed unless a template supplies it.}
+      - {name: sender_name, as: sender.name}
+      - {name: subject, description: Needed unless a template supplies it.}
+      - {name: htmlContent, description: Body as HTML.}
+      - {name: textContent, description: Body as plain text.}
+      - {name: templateId, type: integer, description: ID of a template to use instead of the content.}
+      - {name: params, type: object, description: Values for the template's placeholders.}
+      - {name: cc, type: array, description: "Same shape as to."}
+      - {name: bcc, type: array, description: "Same shape as to."}
+      - {name: reply_to_email, as: replyTo.email}
+      - {name: tags, type: array, description: Labels for finding the message in the statistics.}
+  - name: list_email_events
+    description: What happened to transactional emails (delivered, opened, bounced and so on).
+    path: /smtp/statistics/events
+    paginate: true
+    items: events
+    pick: [email, date, subject, messageId, event, reason, tag, link]
+    params:
+      - {name: email, description: Only events for this recipient.}
+      - {name: event, enum: [bounces, hardBounces, softBounces, delivered, spam, requests, opened, clicks, invalid, deferred, blocked, unsubscribed, error]}
+      - {name: startDate, description: "YYYY-MM-DD; needs endDate."}
+      - {name: endDate, description: YYYY-MM-DD.}
+      - {name: days, type: integer, description: Number of past days; not together with the dates.}
+      - {name: messageId}
+      - {name: limit, type: integer, default: 50}
+  - name: get_email_report
+    description: Totals of transactional email activity over a period.
+    path: /smtp/statistics/aggregatedReport
+    params:
+      - {name: startDate, description: "YYYY-MM-DD; needs endDate."}
+      - {name: endDate, description: YYYY-MM-DD.}
+      - {name: days, type: integer, description: Number of past days; not together with the dates.}
+      - {name: tag}
+  - name: list_email_templates
+    description: Transactional email templates.
+    path: /smtp/templates
+    paginate: true
+    items: templates
+    pick: [id, name, subject, isActive, sender.email, modifiedAt]
+    params:
+      - {name: templateStatus, type: boolean, description: Only active (true) or inactive (false) templates.}
+      - {name: limit, type: integer, default: 50}
+  - name: list_email_campaigns
+    description: Email marketing campaigns.
+    path: /emailCampaigns
+    paginate: true
+    items: campaigns
+    pick: [id, name, subject, type, status, scheduledAt, sentDate, sender.email]
+    params:
+      - {name: type, enum: [classic, trigger]}
+      - {name: status, enum: [suspended, archive, sent, queued, draft, inProcess]}
+      - {name: limit, type: integer, default: 50, description: At most 100.}
+  - name: get_email_campaign
+    description: One email campaign with its statistics.
+    path: /emailCampaigns/{campaignId}
+    pick: [id, name, subject, type, status, scheduledAt, sentDate, sender, recipients, statistics.globalStats]
+    params:
+      - {name: campaignId, type: integer, required: true}
+  - name: create_email_campaign
+    description: Create an email campaign as a draft, or scheduled when scheduledAt is given.
+    method: POST
+    path: /emailCampaigns
+    params:
+      - {name: name, required: true}
+      - {name: subject, required: true}
+      - {name: sender_email, as: sender.email, required: true, description: A verified sender address.}
+      - {name: sender_name, as: sender.name}
+      - {name: htmlContent, description: Body as HTML; this or templateId.}
+      - {name: templateId, type: integer}
+      - {name: listIds, as: recipients.listIds, type: array, description: IDs of the lists to send to.}
+      - {name: scheduledAt, description: "Time to send at, as YYYY-MM-DDTHH:mm:ss.SSSZ."}
+  - name: send_email_campaign_now
+    description: Send a campaign to its recipients immediately. This cannot be taken back.
+    method: POST
+    path: /emailCampaigns/{campaignId}/sendNow
+    destructive: true
+    params:
+      - {name: campaignId, type: integer, required: true}

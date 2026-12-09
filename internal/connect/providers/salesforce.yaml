@@ -1,0 +1,98 @@
+name: salesforce
+title: Salesforce
+docs: https://developer.salesforce.com/docs/atlas.en-us.api_rest.meta/api_rest/intro_rest.htm
+base_url: https://{instance}/services/data/v60.0
+vars:
+  - {name: instance, description: "Your org's My Domain host, e.g. mycompany.my.salesforce.com"}
+auth:
+  type: bearer
+  help: An OAuth access token for the org, or sign in with the consumer key and secret of a Connected App (Setup, App Manager).
+oauth:
+  authorize_url: https://login.salesforce.com/services/oauth2/authorize
+  token_url: https://login.salesforce.com/services/oauth2/token
+  scopes: [api, refresh_token]
+test: /
+operations:
+  - name: query
+    description: Run a SOQL query. When the answer has nextRecordsUrl, fetch the rest with query_more.
+    path: /query
+    pick: [totalSize, done, nextRecordsUrl, records]
+    params:
+      - {name: q, required: true, description: "SOQL, e.g. \"SELECT Id, Name FROM Account WHERE Industry = 'Media' LIMIT 20\"."}
+  - name: query_more
+    description: The next batch of a SOQL query's records.
+    path: /query/{locator}
+    pick: [totalSize, done, nextRecordsUrl, records]
+    params:
+      - {name: locator, required: true, description: "The last part of nextRecordsUrl from the previous answer, e.g. 01gxx0000000001AAA-2000."}
+  - name: search
+    description: Full-text search over several objects with SOSL.
+    path: /search
+    items: searchRecords
+    params:
+      - {name: q, required: true, description: "SOSL, e.g. \"FIND {Acme} IN NAME FIELDS RETURNING Account(Id, Name), Contact(Id, Name)\"."}
+  - name: list_sobjects
+    description: The object types of the org.
+    path: /sobjects
+    items: sobjects
+    pick: [name, label, keyPrefix, custom, queryable, createable]
+  - name: describe_sobject
+    description: The fields of an object type. Field names, labels and types come as lists in the same order.
+    path: /sobjects/{sobject}/describe
+    pick: [name, label, keyPrefix, custom, fields.name, fields.label, fields.type]
+    params:
+      - {name: sobject, required: true, description: "API name of the object, e.g. Account or Invoice__c."}
+  - name: get_record
+    description: One record by ID.
+    path: /sobjects/{sobject}/{id}
+    params:
+      - {name: sobject, required: true, description: "API name of the object, e.g. Contact."}
+      - {name: id, required: true}
+      - {name: fields, description: "Comma-separated field names; all fields when left out."}
+  - name: get_record_by_external_id
+    description: One record by the value of an external ID field.
+    path: /sobjects/{sobject}/{field}/{value}
+    params:
+      - {name: sobject, required: true}
+      - {name: field, required: true, description: API name of the external ID field.}
+      - {name: value, required: true}
+  - name: create_records
+    description: Create up to 200 records, of one or several object types.
+    method: POST
+    path: /composite/sobjects
+    params:
+      - {name: records, type: array, required: true, description: "Records with their type and field values: [{\"attributes\": {\"type\": \"Account\"}, \"Name\": \"Acme\"}]."}
+      - {name: allOrNone, type: boolean, description: Roll everything back when one record fails.}
+  - name: update_records
+    description: Change fields of up to 200 records.
+    method: PATCH
+    path: /composite/sobjects
+    params:
+      - {name: records, type: array, required: true, description: "Records with type, id and the fields to change: [{\"attributes\": {\"type\": \"Account\"}, \"id\": \"001...\", \"Phone\": \"555 0100\"}]."}
+      - {name: allOrNone, type: boolean, description: Roll everything back when one record fails.}
+  - name: delete_record
+    description: Delete one record (it goes to the Recycle Bin).
+    method: DELETE
+    path: /sobjects/{sobject}/{id}
+    destructive: true
+    params:
+      - {name: sobject, required: true}
+      - {name: id, required: true}
+  - name: delete_records
+    description: Delete up to 200 records by ID.
+    method: DELETE
+    path: /composite/sobjects
+    destructive: true
+    params:
+      - {name: ids, required: true, description: Comma-separated record IDs.}
+      - {name: allOrNone, type: boolean, description: Roll everything back when one record fails.}
+  - name: list_recent
+    description: Records the user viewed or changed recently.
+    path: /recent
+    pick: [Id, Name, attributes.type]
+    params:
+      - {name: limit, type: integer, default: 20}
+  - name: get_limits
+    description: The org's API and storage limits with what is left of each.
+    path: /limits
+    pick: [DailyApiRequests, DataStorageMB, FileStorageMB, DailyBulkApiBatches, SingleEmail]

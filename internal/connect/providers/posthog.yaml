@@ -1,0 +1,228 @@
+name: posthog
+title: PostHog
+docs: https://posthog.com/docs/api
+base_url: https://{host}/api
+vars:
+  - {name: host, default: app.posthog.com, description: "Your PostHog host: us.posthog.com, eu.posthog.com or a self-hosted address"}
+auth:
+  type: bearer
+  help: A personal API key from your PostHog account settings (Personal API keys), with the scopes you need.
+test: /users/@me/
+pagination:
+  type: cursor
+  cursor_path: next
+operations:
+  - name: get_me
+    description: The user the key belongs to, with their organization and current project.
+    path: /users/@me/
+    pick: [uuid, email, first_name, organization.id, organization.name, team.id, team.name]
+  - name: list_projects
+    description: Projects the key can access.
+    path: /projects/
+    paginate: true
+    items: results
+    pick: [id, name, organization, timezone]
+    params:
+      - {name: limit, type: integer, default: 50}
+  - name: get_project
+    description: One project.
+    path: /projects/{project_id}/
+    pick: [id, name, organization, api_token, timezone, created_at]
+    params:
+      - {name: project_id, required: true}
+  - name: run_query
+    description: Run a HogQL (SQL) query over the project's events and persons. This is the way to analyse events.
+    method: POST
+    path: /projects/{project_id}/query/
+    read_only: true
+    pick: [columns, results, hasMore]
+    params:
+      - {name: project_id, required: true}
+      - {name: hogql, as: query.query, required: true, description: "HogQL, e.g. \"select event, count() from events where timestamp > now() - interval 7 day group by event order by 2 desc limit 20\"."}
+      - {name: kind, as: query.kind, default: HogQLQuery, enum: [HogQLQuery], description: Leave as it is.}
+  - name: list_events
+    description: Recent raw events, newest first. For anything beyond a small lookup use run_query.
+    path: /projects/{project_id}/events/
+    paginate: true
+    items: results
+    pick: [id, event, distinct_id, timestamp, properties]
+    params:
+      - {name: project_id, required: true}
+      - {name: event, description: Only events with this name.}
+      - {name: distinct_id}
+      - {name: person_id}
+      - {name: after, description: Only events after this ISO 8601 time.}
+      - {name: before, description: Only events before this ISO 8601 time.}
+      - {name: limit, type: integer, default: 50}
+  - name: list_event_definitions
+    description: The event names the project has seen.
+    path: /projects/{project_id}/event_definitions/
+    paginate: true
+    items: results
+    pick: [id, name, last_seen_at]
+    params:
+      - {name: project_id, required: true}
+      - {name: search}
+      - {name: limit, type: integer, default: 100}
+  - name: list_property_definitions
+    description: The property names the project has seen.
+    path: /projects/{project_id}/property_definitions/
+    paginate: true
+    items: results
+    pick: [id, name, property_type, is_numerical]
+    params:
+      - {name: project_id, required: true}
+      - {name: search}
+      - {name: type, enum: [event, person, group, session]}
+      - {name: limit, type: integer, default: 100}
+  - name: list_feature_flags
+    description: Feature flags of a project.
+    path: /projects/{project_id}/feature_flags/
+    paginate: true
+    items: results
+    pick: [id, key, name, active, deleted, created_at]
+    params:
+      - {name: project_id, required: true}
+      - {name: search}
+      - {name: limit, type: integer, default: 100}
+  - name: get_feature_flag
+    description: One feature flag with its release conditions.
+    path: /projects/{project_id}/feature_flags/{id}/
+    pick: [id, key, name, active, deleted, filters, ensure_experience_continuity, created_at, created_by.email]
+    params:
+      - {name: project_id, required: true}
+      - {name: id, type: integer, required: true}
+  - name: create_feature_flag
+    description: Create a feature flag.
+    method: POST
+    path: /projects/{project_id}/feature_flags/
+    pick: [id, key, active]
+    params:
+      - {name: project_id, required: true}
+      - {name: key, required: true, description: The name code checks for.}
+      - {name: name, description: Human description of the flag.}
+      - {name: active, type: boolean}
+      - {name: filters, type: object, description: "Release conditions, e.g. {\"groups\": [{\"properties\": [], \"rollout_percentage\": 50}]}."}
+  - name: update_feature_flag
+    description: Change a feature flag, for example switch it on or off or change its rollout.
+    method: PATCH
+    path: /projects/{project_id}/feature_flags/{id}/
+    pick: [id, key, active, filters]
+    params:
+      - {name: project_id, required: true}
+      - {name: id, type: integer, required: true}
+      - {name: name}
+      - {name: active, type: boolean}
+      - {name: filters, type: object, description: "Release conditions; replaces the existing ones."}
+  - name: delete_feature_flag
+    description: Delete a feature flag (PostHog marks it deleted).
+    method: PATCH
+    path: /projects/{project_id}/feature_flags/{id}/
+    destructive: true
+    pick: [id, key, deleted]
+    params:
+      - {name: project_id, required: true}
+      - {name: id, type: integer, required: true}
+      - {name: deleted, type: boolean, default: true, description: Leave as it is.}
+  - name: list_insights
+    description: Saved insights of a project.
+    path: /projects/{project_id}/insights/
+    paginate: true
+    items: results
+    pick: [id, short_id, name, description, last_modified_at]
+    params:
+      - {name: project_id, required: true}
+      - {name: short_id, description: "Only the insight with this short ID (the one in its address)."}
+      - {name: search}
+      - {name: limit, type: integer, default: 50}
+  - name: get_insight
+    description: One insight with its query and latest result.
+    path: /projects/{project_id}/insights/{id}/
+    pick: [id, short_id, name, description, query, result, last_refresh, dashboards]
+    params:
+      - {name: project_id, required: true}
+      - {name: id, type: integer, required: true}
+  - name: create_insight
+    description: Save a new insight.
+    method: POST
+    path: /projects/{project_id}/insights/
+    pick: [id, short_id, name]
+    params:
+      - {name: project_id, required: true}
+      - {name: name}
+      - {name: description}
+      - {name: query, type: object, description: "The query, e.g. {\"kind\": \"InsightVizNode\", \"source\": {\"kind\": \"TrendsQuery\", \"series\": [{\"kind\": \"EventsNode\", \"event\": \"$pageview\"}]}}."}
+      - {name: dashboards, type: array, description: IDs of dashboards to put it on.}
+  - name: update_insight
+    description: Change an insight's name, description or query.
+    method: PATCH
+    path: /projects/{project_id}/insights/{id}/
+    pick: [id, short_id, name]
+    params:
+      - {name: project_id, required: true}
+      - {name: id, type: integer, required: true}
+      - {name: name}
+      - {name: description}
+      - {name: query, type: object}
+  - name: list_dashboards
+    description: Dashboards of a project.
+    path: /projects/{project_id}/dashboards/
+    paginate: true
+    items: results
+    pick: [id, name, description, pinned, created_at]
+    params:
+      - {name: project_id, required: true}
+      - {name: limit, type: integer, default: 50}
+  - name: get_dashboard
+    description: One dashboard with the insights on it.
+    path: /projects/{project_id}/dashboards/{id}/
+    pick: [id, name, description, tiles.insight.id, tiles.insight.short_id, tiles.insight.name]
+    params:
+      - {name: project_id, required: true}
+      - {name: id, type: integer, required: true}
+  - name: list_persons
+    description: Persons of a project.
+    path: /projects/{project_id}/persons/
+    paginate: true
+    items: results
+    pick: [id, uuid, name, distinct_ids, properties, created_at]
+    params:
+      - {name: project_id, required: true}
+      - {name: search, description: "Text to find in the email, name or distinct IDs."}
+      - {name: distinct_id}
+      - {name: email}
+      - {name: limit, type: integer, default: 50}
+  - name: get_person
+    description: One person with their properties.
+    path: /projects/{project_id}/persons/{id}/
+    pick: [id, uuid, name, distinct_ids, properties, created_at]
+    params:
+      - {name: project_id, required: true}
+      - {name: id, required: true, description: The person's numeric ID or UUID.}
+  - name: delete_person
+    description: Delete a person. Their events stay.
+    method: DELETE
+    path: /projects/{project_id}/persons/{id}/
+    destructive: true
+    params:
+      - {name: project_id, required: true}
+      - {name: id, required: true}
+  - name: list_cohorts
+    description: Cohorts of a project.
+    path: /projects/{project_id}/cohorts/
+    paginate: true
+    items: results
+    pick: [id, name, description, count, is_static, created_at]
+    params:
+      - {name: project_id, required: true}
+      - {name: limit, type: integer, default: 50}
+  - name: create_annotation
+    description: Mark a moment (a release, a campaign) on the project's charts.
+    method: POST
+    path: /projects/{project_id}/annotations/
+    pick: [id, content, date_marker]
+    params:
+      - {name: project_id, required: true}
+      - {name: content, required: true}
+      - {name: date_marker, required: true, description: ISO 8601 time the note belongs to.}
+      - {name: scope, enum: [project, organization, dashboard_item]}

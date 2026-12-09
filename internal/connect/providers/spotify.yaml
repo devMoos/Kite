@@ -1,0 +1,200 @@
+name: spotify
+title: Spotify
+docs: https://developer.spotify.com/documentation/web-api
+base_url: https://api.spotify.com/v1
+auth:
+  type: bearer
+  help: Sign in with the client ID of an app from the Spotify Developer Dashboard; a user access token also works but lasts one hour.
+oauth:
+  authorize_url: https://accounts.spotify.com/authorize
+  token_url: https://accounts.spotify.com/api/token
+  scopes: [user-read-private, user-read-email, playlist-read-private, playlist-read-collaborative, playlist-modify-private, playlist-modify-public, user-library-read, user-library-modify, user-read-playback-state, user-modify-playback-state, user-read-currently-playing, user-read-recently-played, user-top-read]
+test: /me
+pagination:
+  type: offset
+  offset_param: offset
+  limit_param: limit
+operations:
+  - name: get_me
+    description: The signed-in user's profile.
+    path: /me
+    pick: [id, display_name, email, country, product, uri]
+  - name: search
+    description: Search the catalog. Results come per type (tracks, artists, albums, playlists), each with its own items.
+    path: /search
+    pick: [tracks.items.name, tracks.items.uri, tracks.items.artists.name, tracks.items.album.name, artists.items.name, artists.items.uri, albums.items.name, albums.items.uri, albums.items.artists.name, playlists.items.name, playlists.items.uri, playlists.items.owner.display_name]
+    params:
+      - {name: q, required: true, description: "Search text; filters such as \"artist:Queen track:Under Pressure\" are accepted."}
+      - {name: type, required: true, default: track, description: "Comma-separated: album, artist, playlist, track, show, episode."}
+      - {name: market, description: Two-letter country code.}
+      - {name: limit, type: integer, default: 10}
+      - {name: offset, type: integer}
+  - name: get_track
+    description: One track.
+    path: /tracks/{id}
+    pick: [id, name, uri, duration_ms, explicit, popularity, artists.name, artists.id, album.name, album.id, album.release_date, external_urls.spotify]
+    params:
+      - {name: id, required: true}
+      - {name: market}
+  - name: get_album
+    description: One album with its tracks.
+    path: /albums/{id}
+    pick: [id, name, uri, album_type, release_date, total_tracks, artists.name, tracks.items.name, tracks.items.uri, tracks.items.duration_ms, external_urls.spotify]
+    params:
+      - {name: id, required: true}
+      - {name: market}
+  - name: get_artist
+    description: One artist.
+    path: /artists/{id}
+    pick: [id, name, uri, genres, popularity, followers.total, external_urls.spotify]
+    params:
+      - {name: id, required: true}
+  - name: list_artist_albums
+    description: Albums of an artist.
+    path: /artists/{id}/albums
+    paginate: true
+    items: items
+    pick: [id, name, uri, album_type, release_date, total_tracks]
+    params:
+      - {name: id, required: true}
+      - {name: include_groups, description: "Comma-separated: album, single, appears_on, compilation."}
+      - {name: market}
+      - {name: limit, type: integer, default: 20}
+  - name: list_my_playlists
+    description: Playlists the user owns or follows.
+    path: /me/playlists
+    paginate: true
+    items: items
+    pick: [id, name, uri, description, public, collaborative, owner.display_name, tracks.total]
+    params:
+      - {name: limit, type: integer, default: 20}
+  - name: get_playlist
+    description: One playlist's details.
+    path: /playlists/{playlist_id}
+    pick: [id, name, uri, description, public, collaborative, owner.id, owner.display_name, followers.total, tracks.total, snapshot_id, external_urls.spotify]
+    params:
+      - {name: playlist_id, required: true}
+      - {name: market}
+  - name: list_playlist_tracks
+    description: The tracks of a playlist.
+    path: /playlists/{playlist_id}/tracks
+    paginate: true
+    items: items
+    pick: [added_at, added_by.id, track.id, track.name, track.uri, track.duration_ms, track.artists.name, track.album.name]
+    params:
+      - {name: playlist_id, required: true}
+      - {name: market}
+      - {name: limit, type: integer, default: 50}
+  - name: create_playlist
+    description: Create an empty playlist for a user.
+    method: POST
+    path: /users/{user_id}/playlists
+    pick: [id, name, uri, external_urls.spotify]
+    params:
+      - {name: user_id, required: true, description: "The user's Spotify ID, from get_me."}
+      - {name: name, required: true}
+      - {name: description}
+      - {name: public, type: boolean}
+  - name: update_playlist
+    description: Change a playlist's name, description or visibility.
+    method: PUT
+    path: /playlists/{playlist_id}
+    params:
+      - {name: playlist_id, required: true}
+      - {name: name}
+      - {name: description}
+      - {name: public, type: boolean}
+  - name: add_playlist_tracks
+    description: Add tracks to a playlist.
+    method: POST
+    path: /playlists/{playlist_id}/tracks
+    params:
+      - {name: playlist_id, required: true}
+      - {name: uris, type: array, required: true, description: "Track URIs such as spotify:track:4iV5W9uYEdYUVa79Axb7Rh; at most 100."}
+      - {name: position, type: integer, description: "Where to insert, counted from 0; at the end when left out."}
+  - name: remove_playlist_tracks
+    description: Remove tracks from a playlist.
+    method: DELETE
+    path: /playlists/{playlist_id}/tracks
+    destructive: true
+    params:
+      - {name: playlist_id, required: true}
+      - {name: tracks, type: array, in: body, required: true, description: "Tracks to remove: [{\"uri\": \"spotify:track:...\"}]."}
+  - name: list_saved_tracks
+    description: Tracks in the user's library (Liked Songs).
+    path: /me/tracks
+    paginate: true
+    items: items
+    pick: [added_at, track.id, track.name, track.uri, track.artists.name, track.album.name]
+    params:
+      - {name: market}
+      - {name: limit, type: integer, default: 20}
+  - name: save_tracks
+    description: Add tracks to the user's library.
+    method: PUT
+    path: /me/tracks
+    params:
+      - {name: ids, in: query, required: true, description: "Comma-separated track IDs, at most 50."}
+  - name: remove_saved_tracks
+    description: Remove tracks from the user's library.
+    method: DELETE
+    path: /me/tracks
+    destructive: true
+    params:
+      - {name: ids, required: true, description: "Comma-separated track IDs, at most 50."}
+  - name: list_top_items
+    description: The user's most played artists or tracks.
+    path: /me/top/{type}
+    paginate: true
+    items: items
+    pick: [id, name, uri, artists.name, genres, popularity]
+    params:
+      - {name: type, required: true, enum: [artists, tracks]}
+      - {name: time_range, enum: [short_term, medium_term, long_term]}
+      - {name: limit, type: integer, default: 20}
+  - name: list_recently_played
+    description: Tracks the user played recently.
+    path: /me/player/recently-played
+    items: items
+    pick: [played_at, track.id, track.name, track.uri, track.artists.name]
+    params:
+      - {name: limit, type: integer, default: 20, description: At most 50.}
+      - {name: after, type: integer, description: Only plays after this time in Unix milliseconds.}
+      - {name: before, type: integer, description: Only plays before this time in Unix milliseconds.}
+  - name: get_playback_state
+    description: What is playing, on which device, and the shuffle and repeat settings. Empty when nothing is active.
+    path: /me/player
+    pick: [is_playing, progress_ms, shuffle_state, repeat_state, device.id, device.name, device.type, device.volume_percent, item.name, item.uri, item.artists.name, context.uri]
+  - name: list_devices
+    description: The user's available playback devices.
+    path: /me/player/devices
+    items: devices
+    pick: [id, name, type, is_active, volume_percent]
+  - name: start_playback
+    description: Start or resume playback (Spotify Premium). Without a context or URIs it resumes.
+    method: PUT
+    path: /me/player/play
+    params:
+      - {name: device_id, in: query, description: The active device when left out.}
+      - {name: context_uri, description: "URI of an album, artist or playlist to play."}
+      - {name: uris, type: array, description: Track URIs to play.}
+      - {name: position_ms, type: integer}
+  - name: pause_playback
+    description: Pause playback (Spotify Premium).
+    method: PUT
+    path: /me/player/pause
+    params:
+      - {name: device_id, in: query}
+  - name: skip_to_next
+    description: Skip to the next track (Spotify Premium).
+    method: POST
+    path: /me/player/next
+    params:
+      - {name: device_id, in: query}
+  - name: add_to_queue
+    description: Add a track or episode to the end of the playback queue (Spotify Premium).
+    method: POST
+    path: /me/player/queue
+    params:
+      - {name: uri, in: query, required: true, description: "URI of the track or episode."}
+      - {name: device_id, in: query}
