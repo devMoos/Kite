@@ -2,10 +2,17 @@ name: release
 on:
   push:
     tags: ["v*"]
+  # publish the container image again for an existing tag (Actions → release → Run workflow)
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: existing release tag, e.g. v0.2.0
+        required: true
 permissions:
   contents: read
 jobs:
   release:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -30,22 +37,27 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
       - name: build and push (linux/amd64, linux/arm64)
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           set -eu
+          case "$TAG" in v[0-9]*) ;; *) echo "not a release tag: $TAG"; exit 1 ;; esac
           echo "$TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
           # arm64 emulation for the few package installs in the final stage; Go cross-compiles
-          sudo apt-get update -qq && sudo apt-get install -y -qq qemu-user-static
+          docker run --privileged --rm tonistiigi/binfmt --install arm64
           docker buildx create --use
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
-          v="${GITHUB_REF_NAME#v}"
+          v="${TAG#v}"
           docker buildx build --platform linux/amd64,linux/arm64 \
-            --build-arg VERSION="$GITHUB_REF_NAME" --build-arg COMMIT="$GITHUB_SHA" \
+            --build-arg VERSION="$TAG" --build-arg COMMIT="$(git rev-parse HEAD)" \
             -t "$image:$v" -t "$image:${v%.*}" -t "$image:latest" --push .
   # TypeScript SDK on GitHub Packages: @devmoos/kite-sdk
   npm:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: read
