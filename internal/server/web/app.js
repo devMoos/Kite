@@ -283,7 +283,7 @@ function startNotifs() {
 }
 function stopNotifs() { if (notif.es) { notif.es.close(); notif.es = null; } notif.items = []; notif.unread = 0; paintBell(); closeNotifs(); }
 
-const NAV_ICONS = { home: "list", stats: "activity", audit: "shieldCheck", models: "cpu", plugins: "box", keys: "key", secrets: "shield", skills: "spark" };
+const NAV_ICONS = { home: "list", stats: "activity", audit: "shieldCheck", models: "cpu", plugins: "box", connections: "plug", keys: "key", secrets: "shield", skills: "spark" };
 document.querySelectorAll("#nav a").forEach(a => a.prepend(icon(NAV_ICONS[a.dataset.view] || "spark")));
 $("#new-task").append(icon("plus"), "New task");
 
@@ -345,7 +345,7 @@ async function route() {
   document.querySelectorAll("#nav a").forEach(a => a.classList.toggle("active", a.dataset.view === navName));
   moveIndicator();
   paintRecent(name === "session" ? parts[1] : "");
-  const views = { home: renderHome, sessions: renderHome, new: renderHome, session: renderSession, cost: renderCost, stats: renderCost, audit: renderAudit, models: renderModels, plugins: renderPlugins, keys: renderKeys, secrets: renderSecrets, skills: renderSkills };
+  const views = { home: renderHome, sessions: renderHome, new: renderHome, session: renderSession, cost: renderCost, stats: renderCost, audit: renderAudit, models: renderModels, plugins: renderPlugins, connections: renderConnections, keys: renderKeys, secrets: renderSecrets, skills: renderSkills };
   try {
     await (views[name] || renderHome)(parts[1]);
     scrollTo({ top: 0 });
@@ -2192,6 +2192,149 @@ async function renderPlugins() {
           return h("button", { class: "cat" + (have.has(n) ? " have" : ""), disabled: have.has(n), title: info.setup || ("kite plugin add " + n), onclick: () => install(n) },
             h("span", { class: "app-tile" }, logo(n, 18)), h("span", {}, n, have.has(n) ? h("em", {}, "connected") : null), h("code", {}, info.description || ("kite plugin add " + n)));
         }))));
+  };
+  await paint();
+}
+
+// ---------- connections ----------
+async function renderConnections() {
+  const tested = new Map();
+  let chosen = null, filter = "", waiting = null;
+  const stopWaiting = () => { if (waiting) { clearInterval(waiting.timer); waiting = null; } };
+  const paint = async () => {
+    const d = await api("/connections");
+    const byName = new Map(d.providers.map(p => [p.name, p]));
+    const act = (promise, msg) => promise.then(() => { if (msg) toast(msg); return paint(); }).catch(ex => toast(ex.message, true));
+    const test = (c) => {
+      tested.set(c.name, { busy: true });
+      paint();
+      api(`/connections/${encodeURIComponent(c.name)}/test`, { method: "POST" }).then(r => tested.set(c.name, r)).catch(ex => tested.set(c.name, { ok: false, checked: true, error: ex.message })).then(paint);
+    };
+    const result = (c) => {
+      const r = tested.get(c.name);
+      if (!r) return null;
+      if (r.busy) return h("div", { class: "app-test" }, h("span", { class: "spin-dot" }), "Asking the service…");
+      if (!r.ok) return h("div", { class: "app-test bad" }, h("b", {}, "Does not work. "), r.error || "");
+      if (!r.checked) return h("div", { class: "app-test" }, "This service has no request that only checks the credentials.");
+      return h("div", { class: "app-test ok" }, h("b", {}, `Works. Answered in ${r.ms || 0} ms.`));
+    };
+    const stateOf = (c) => c.missing ? tag("definition missing", "bad") : c.expired ? tag("expired", "bad")
+      : c.auth === "oauth" ? tag(c.renews ? "OAuth, renews itself" : "OAuth", "ok") : tag(c.auth === "user" ? "user " + c.user : "token", "ok");
+    const sub = (c) => [c.title, `${c.tools} tools`, ...Object.entries(c.vars || {}).map(([k, v]) => `${k} ${v}`)].join(" · ");
+
+    const connected = h("div", { class: "card rise", style: "--i:1" },
+      h("div", { class: "card-head" }, h("h3", {}, "Connected"), h("span", { class: "faint" }, String(d.connections.length))),
+      d.connections.length ? h("div", { class: "agents" }, ...d.connections.map((c, i) => h("div", { class: "agent", style: `--i:${i}` },
+        h("div", { class: "agent-row", style: "cursor:default" },
+          h("span", { class: "app-tile" }, logo(c.provider, 18)),
+          h("span", { class: "t" }, h("b", {}, c.name), h("span", {}, sub(c))),
+          h("code", { class: "muted conn-tool" }, `api__${c.name}__…`),
+          stateOf(c),
+          d.local ? h("button", { type: "button", class: "btn small", disabled: !!(tested.get(c.name) || {}).busy, onclick: () => test(c) }, "Test") : null,
+          d.local ? h("button", { class: "icon-btn", "aria-label": "Actions for " + c.name, onclick: (e) => menu(e.currentTarget, [
+            { label: "Remove " + c.name, icon: "x", red: true, desc: "Kite forgets the credentials. Revoke the token at the service too.", pick: () => { tested.delete(c.name); act(api(`/connections/${encodeURIComponent(c.name)}`, { method: "DELETE" }), `Removed ${c.name}`); } }], "right") }, icon("more")) : null),
+        result(c))))
+        : emptyScene(scenePlug(), "Nothing connected yet. Pick a service below."));
+
+    const cards = [connected];
+    if (d.locked) cards.unshift(h("div", { class: "card rise" }, h("p", { class: "muted" }, "The vault is locked, so connections cannot be shown or used. ", h("a", { href: "#/secrets" }, "Unlock it"), ".")));
+    if (d.problems.length) cards.push(h("div", { class: "card rise" }, h("div", { class: "card-head" }, h("h3", {}, "Definitions with mistakes")),
+      ...d.problems.map(x => h("p", { class: "app-test bad", style: "padding-left:0" }, x))));
+
+    const p = chosen && byName.get(chosen);
+    if (p && d.local && !d.locked) cards.push(form(p, d));
+
+    const q = filter.trim().toLowerCase();
+    const shown = d.providers.filter(x => !q || x.name.includes(q) || x.title.toLowerCase().includes(q));
+    const search = h("input", { class: "conn-search", type: "search", placeholder: `Search ${d.providers.length} services`, value: filter, "aria-label": "Search services",
+      oninput: (e) => { filter = e.target.value; grid.replaceChildren(...tiles(d.providers.filter(x => { const s = filter.trim().toLowerCase(); return !s || x.name.includes(s) || x.title.toLowerCase().includes(s); }))); } });
+    const tiles = (list) => list.length ? list.map(x => h("button", { class: "cat" + (x.name === chosen ? " picked" : ""), title: x.help || x.title,
+      onclick: () => {
+        if (!d.local) return navigator.clipboard.writeText("kite connect add " + x.name).then(() => toast("Copied: kite connect add " + x.name));
+        stopWaiting(); chosen = x.name; paint().then(() => { const f = document.querySelector(".conn-form"); if (f) f.scrollIntoView({ block: "nearest", behavior: "smooth" }); });
+      } },
+      h("span", { class: "app-tile" }, logo(x.name, 18)), h("span", {}, x.title, x.built_in ? null : h("em", {}, "yours")),
+      h("code", {}, `${x.operations} operations · ${x.oauth === "browser" ? "token or OAuth" : x.auth === "none" ? "no sign-in" : "token"}`)))
+      : [h("p", { class: "muted" }, "No service matches. Your own definition is one YAML file in ", h("code", {}, d.directory), ".")];
+    const grid = h("div", { class: "catalog" }, ...tiles(shown));
+    cards.push(h("div", { class: "card rise", style: "--i:2" },
+      h("div", { class: "card-head" }, h("h3", {}, "Services"), h("span", { class: "faint conn-hint" }, d.local ? "click to connect" : "click to copy the command"), h("span", { class: "spacer" }), search),
+      grid));
+
+    view().replaceChildren(
+      pageHead("Connections", d.local ? "Service APIs as tools, one per operation. Kite adds the credentials to each request; the model never sees them. Reading is allowed, anything that changes data asks you first."
+        : ["Service APIs as tools, one per operation. Open the dashboard on the machine Kite runs on to change them, or use ", h("code", {}, "kite connect add <service>")]),
+      ...cards);
+  };
+
+  const form = (p, d) => {
+    const field = (label, input, hint) => h("label", { class: "conn-field" }, h("span", {}, label), input, hint ? h("small", { class: "faint" }, hint) : null);
+    const name = h("input", { value: p.name, maxlength: "32", autocomplete: "off", spellcheck: "false" });
+    const vars = p.vars.map(v => [v.name, h("input", { placeholder: v.default || "", autocomplete: "off", spellcheck: "false" }), v]);
+    const user = p.auth === "basic" ? h("input", { autocomplete: "off", spellcheck: "false" }) : null;
+    const token = p.auth === "none" ? null : h("input", { type: "password", autocomplete: "new-password" });
+    const secrets = p.secrets.map(sx => [sx.name, h("input", { type: "password", autocomplete: "new-password" }), sx]);
+    const clientId = h("input", { autocomplete: "off", spellcheck: "false" });
+    const clientSecret = h("input", { type: "password", autocomplete: "new-password" });
+    let viaBrowser = false;
+    const tokenPart = h("div", { class: "conn-grid" },
+      user ? field("User name", user) : null,
+      token ? field(p.auth === "basic" ? "Password or API token" : "Token or key", token) : null,
+      ...secrets.map(([n, input, sx]) => field(n, input, sx.description)));
+    const oauthPart = h("div", { class: "conn-grid", hidden: true },
+      field("Client ID", clientId, "Of the OAuth app you registered at the service"),
+      field("Client secret", clientSecret, p.oauth === "browser" ? "Leave empty when the app has none" : ""));
+    const note = h("p", { class: "faint conn-note" });
+    const sw = p.oauth ? h("button", { type: "button", class: "btn small", onclick: () => {
+      viaBrowser = !viaBrowser;
+      tokenPart.hidden = viaBrowser; oauthPart.hidden = !viaBrowser;
+      sw.textContent = viaBrowser ? "Use a token instead" : (p.oauth === "browser" ? "Sign in through the browser instead" : "Use client credentials instead");
+      note.textContent = viaBrowser && p.oauth === "browser" ? `Register ${location.origin}/oauth/callback as the redirect address of your OAuth app.` : "";
+    } }, p.oauth === "browser" ? "Sign in through the browser instead" : "Use client credentials instead") : null;
+    const ops = h("div", { class: "conn-ops", hidden: true });
+    const showOps = h("button", { type: "button", class: "btn small", onclick: async () => {
+      ops.hidden = !ops.hidden;
+      if (ops.hidden || ops.childElementCount) return;
+      const full = await api("/connections/providers/" + encodeURIComponent(p.name)).catch(ex => { toast(ex.message, true); return null; });
+      if (!full) return;
+      ops.replaceChildren(...full.operations.map(o => h("div", { class: "conn-op" },
+        h("code", {}, o.name), tag(o.kind === "read" ? "reads" : o.kind === "destroy" ? "destroys" : "changes", o.kind === "read" ? "ok" : o.kind === "destroy" ? "bad" : "warn"),
+        h("span", { class: "muted" }, o.description))));
+    } }, `What it can do (${p.operations})`);
+    const go = h("button", { type: "submit", class: "btn primary" }, "Connect");
+    const submit = (e) => {
+      e.preventDefault();
+      const body = { provider: p.name, name: name.value.trim(), vars: Object.fromEntries(vars.map(([n, input]) => [n, input.value.trim()]).filter(([, v]) => v)) };
+      if (viaBrowser) Object.assign(body, { client_id: clientId.value.trim(), client_secret: clientSecret.value });
+      else Object.assign(body, { user: user ? user.value.trim() : "", token: token ? token.value : "", secrets: Object.fromEntries(secrets.map(([n, input]) => [n, input.value])) });
+      go.disabled = true;
+      api("/connections", { method: "POST", body: JSON.stringify(body) }).then(r => {
+        if (r && r.sign_in) {
+          window.open(r.sign_in, "_blank", "noopener");
+          note.replaceChildren("Approve in the window that opened. Its address, if it did not open: ", h("a", { href: r.sign_in, target: "_blank", rel: "noopener" }, "sign in"), ". Waiting…");
+          const began = Date.now();
+          stopWaiting();
+          waiting = { timer: setInterval(async () => {
+            const now = await api("/connections").catch(() => null);
+            if (now && now.connections.some(c => c.name === r.name)) { stopWaiting(); chosen = null; toast("Connected " + r.name); paint(); }
+            else if (Date.now() - began > 10 * 60 * 1000) { stopWaiting(); go.disabled = false; note.textContent = "The sign-in was not finished within ten minutes."; }
+          }, 2000) };
+          return;
+        }
+        chosen = null;
+        toast(`Connected ${r.name}: ${r.tools} tools`);
+        return paint();
+      }).catch(ex => { go.disabled = false; toast(ex.message, true); });
+    };
+    return h("form", { class: "card rise conn-form", onsubmit: submit },
+      h("div", { class: "card-head" }, h("span", { class: "app-tile" }, logo(p.name, 18)), h("h3", {}, "Connect " + p.title),
+        h("span", { class: "spacer" }), p.docs ? h("a", { class: "faint", href: p.docs, target: "_blank", rel: "noopener" }, "API reference") : null),
+      p.help ? h("p", { class: "muted conn-help" }, p.help) : null,
+      h("div", { class: "conn-grid" },
+        field("Name", name, "Part of the tool names; change it for a second account"),
+        ...vars.map(([n, input, v]) => field(n, input, v.description))),
+      tokenPart, oauthPart, note, ops,
+      h("div", { class: "conn-actions" }, go, h("button", { type: "button", class: "btn", onclick: () => { stopWaiting(); chosen = null; paint(); } }, "Cancel"), h("span", { class: "spacer" }), showOps, sw));
   };
   await paint();
 }

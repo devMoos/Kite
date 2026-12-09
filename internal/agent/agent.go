@@ -429,7 +429,7 @@ func build(ctx context.Context, deps Deps, sess *store.Session, ws *sandbox.Work
 			})
 		}
 	}
-	if !opts.NoPlugins && parent == nil && deps.KiteDir != "" && deps.Vault != nil {
+	if !opts.NoPlugins && deps.KiteDir != "" && deps.Vault != nil {
 		a.connectServices(deps.KiteDir, deps.Vault)
 	}
 	return a, nil
@@ -463,6 +463,13 @@ func (a *Agent) connectServices(kiteDir string, v *vault.Vault) {
 		c.OnSecret = a.redact.Add
 		n := 0
 		for _, t := range connect.Tools(c) {
+			// a subagent that only investigates gets the operations that
+			// only read; one that writes gets them all, behind the same gate
+			if a.opts.Subagent && !a.opts.Writer {
+				if ro, ok := t.(interface{ ReadOnly() bool }); !ok || !ro.ReadOnly() {
+					continue
+				}
+			}
 			a.reg.Add(t)
 			n++
 		}
@@ -916,12 +923,12 @@ Environment:
 How to work:
 1. For anything beyond a trivial answer, call update_plan first with short concrete steps, and keep it updated.
 2. Investigate before editing: list_files, search, read_file. For independent investigations use spawn_subagents.
-   Ask for everything you can in one step: several tool calls in the same reply run together (reads at the same time, changes in the order you gave), and each extra step costs a full model round trip. Read five files with five calls in one reply, not five replies.
-3. Make minimal, focused changes with edit_file (exact old_string from a fresh read_file) or write_file for new files.
-4. Run the project's tests/build/lint with run_shell or verify before finishing. Fix failures you caused.
-5. Use remember for durable facts, decisions, known bugs, preferences or reusable procedures worth keeping across sessions.
-6. Never print, copy or exfiltrate secrets. Never use the network unless the task requires it.
-7. Finish with a concise summary: what changed (files), how it was verified, anything left open. No filler.
+3. Batch your tool calls. Every reply is a full model round trip, so put every call that does not depend on another call's result into the same reply: five files are five read_file calls in one reply, two unrelated API lists are two calls in one reply. Calls of one reply run together (reads at the same time, changes in the order you gave). Use a separate reply only when you need a result first.
+4. Make minimal, focused changes with edit_file (exact old_string from a fresh read_file) or write_file for new files.
+5. Run the project's tests/build/lint with run_shell or verify before finishing. Fix failures you caused.
+6. Use remember for durable facts, decisions, known bugs, preferences or reusable procedures worth keeping across sessions.
+7. Never print, copy or exfiltrate secrets. Never use the network unless the task requires it.
+8. Finish with a concise summary: what changed (files), how it was verified, anything left open. No filler.
 `, filepathToSlash(a.ws.Root), runtime.GOOS, runtime.GOARCH, shell, a.engine.Mode())
 	if v := a.verifyCommands(); len(v) > 0 {
 		fmt.Fprintf(&sb, "\nProject verification commands: %s\n", strings.Join(v, " ; "))

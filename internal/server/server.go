@@ -41,6 +41,7 @@ type Server struct {
 	// failed counts requests without a valid key, per client address
 	failed  *limiter
 	streams streamTokens
+	logins  logins
 	mux     *http.ServeMux
 }
 
@@ -80,6 +81,7 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"ok": true, "version": version.Version})
 	})
+	m.HandleFunc("GET /oauth/callback", s.oauthCallback)
 	api := func(pattern string, h http.HandlerFunc) {
 		m.Handle(pattern, s.auth(h))
 	}

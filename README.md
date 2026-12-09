@@ -133,7 +133,7 @@ Tokens live in an encrypted vault in `~/.kite` (optionally behind a passphrase).
 
 Calls of one step run together: everything that only reads at the same time, changes one by one in the order the model gave, also when a step mixes both.
 
-**Connections.** `kite connect add github` gives the agent a service's API as tools, one per operation (`api__github__create_issue`), with the credentials added by Kite and never shown to the model. 55 services are built in, among them GitHub, GitLab, Slack, Discord, Gmail, Google Calendar and Drive, Notion, Linear, Jira, Stripe and Salesforce (`kite connect providers`), and a service of your own is one YAML file. Reading is allowed, anything that changes data asks you first. See [docs/CONNECTIONS.md](docs/CONNECTIONS.md).
+**Connections.** `kite connect add github` gives the agent a service's API as tools, one per operation (`api__github__create_issue`), with the credentials added by Kite and never shown to the model. 59 services are built in, among them GitHub, GitLab, Slack, Discord, Gmail, Google Calendar and Drive, Notion, Linear, Jira, Stripe and Salesforce (`kite connect providers`), and a service of your own is one YAML file. The dashboard has a Connections page and the HTTP API has the same routes. Reading is allowed, anything that changes data asks you first. See [docs/CONNECTIONS.md](docs/CONNECTIONS.md).
 
 **Apps.** The catalog (`kite plugin catalog`) has 23 MCP servers, from GitHub, GitLab, Slack, Notion and Stripe to Postgres, MongoDB, Redis and Kubernetes. They start in the background, so a task never waits for them, and the dashboard can test, turn off or remove each one. With many apps, their tools are looked up on demand instead of filling the prompt.
 

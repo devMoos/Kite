@@ -25,12 +25,21 @@ After `kite connect add github` the agent has tools named `api__github__list_iss
 
 Connection tools pass the same policy gate, audit log and receipts as every other tool.
 
+## Dashboard and HTTP API
+
+The dashboard has a Connections page (`kite serve`, then `#/connections`): the catalog with a search, a form per service (name, account values, token, further keys, or an OAuth client ID), what each service can do, a Test button and removal. A browser sign-in started there comes back to `http://127.0.0.1:<port>/oauth/callback` on the same server, so register that address as the redirect of your OAuth app.
+
+The same over HTTP ([API.md](API.md#connections)): `GET /connections`, `GET /connections/providers/{name}`, `POST /connections`, `POST /connections/{name}/test`, `DELETE /connections/{name}`. No route returns a credential. Adding, testing and removing are accepted only from the machine Kite runs on, like secrets. The Go client (`pkg/client`) and the TypeScript SDK have methods for these routes.
+
+Subagents get the connections too. One that only investigates gets the operations that read; a writer gets all of them, behind the same approval.
+
 ## Credentials
 
 - Stored in the vault's own space (`connections.enc` in the Kite directory), encrypted with the vault's master key. A passphrase on the vault (`kite secrets lock`) covers connections too.
 - Kept apart from secrets: a `{{secret:NAME}}` placeholder cannot reach a connection's token.
 - Sent only to the provider's own host. A redirect to another host is refused, and a "next page" address that names another host is not followed.
-- Added to the redactor, so a service that repeats the token in an answer does not show it to the model.
+- Removed from every answer and error before it is returned, in the agent, the CLI and the API, so a service that repeats a key does not show it. In a successful answer, values under eight characters are left alone.
+- A service with more than one key (Datadog, Trello, Algolia) stores all of them in the connection: `kite connect add datadog --token-env DD_API_KEY --secret-env app_key=DD_APP_KEY`, or answer the prompts.
 - A token given with `--token-env VAR` or typed at the prompt never appears in your shell history. Do not pass tokens as arguments.
 - `kite secrets export` does not include connections. Connect again on the other machine.
 
@@ -75,7 +84,8 @@ Several accounts of one service: `kite connect add github --name work`. The tool
 
 - No webhooks, no background sync, no hosted OAuth apps: Kite does not run a service, so you bring your own token or OAuth client.
 - Built-in definitions were written from the services' public API references. They are checked for form by tests, and the engine is tested against a local stand-in, but most definitions have not been run against the live service. When an operation is wrong, `api__<name>__request` still reaches the API, and a corrected definition in your providers directory replaces the built-in one.
-- Two Kite processes renewing the same token at the same moment can still collide at services that allow a refresh token only once. Kite reads the stored token before renewing, which makes this rare, not impossible.
+- Token renewal is serialised between Kite processes on one machine with a lock file. Two machines sharing one refresh token can still collide at services that allow it only once.
+- A service that needs a request signature (AWS SigV4, OAuth 1) or a token minted per request cannot be described.
 
 ## Writing a provider
 
@@ -89,10 +99,14 @@ base_url: https://{site}.desk.example.com/api/v2   # https only (http for localh
 vars:                            # values that differ per account: --set site=acme
   - {name: site, description: "The part before .desk.example.com"}
 auth:
-  type: bearer                   # bearer | header | query | basic | none
+  type: bearer                   # bearer | header | query | basic | path | none
+                                 # path: the token is part of base_url, written {token}
   help: "Create a token under Settings, API."
   # name: X-Api-Key              # header or query parameter, for header and query
   # prefix: "Token "             # before the token; "Bearer " by default for bearer
+  # also:                        # further secret values, sent with every request
+  #   - {name: app_key, header: X-App-Key, help: "The application key."}
+  #   - {name: api_key, query: key}
 oauth:                           # optional: how to sign in through a browser
   authorize_url: https://desk.example.com/oauth/authorize
   token_url: https://desk.example.com/oauth/token
@@ -105,6 +119,7 @@ oauth:                           # optional: how to sign in through a browser
   # token_path: authed_user.access_token
 headers:
   Accept: application/json
+# query: {api-version: "7.1"}   # sent with every request; an argument cannot replace it
 encoding: json                   # json (default) or form
 ok_field: ok                     # for APIs that answer 200 with {"ok": false}
 error_field: error
@@ -117,6 +132,7 @@ pagination:
   # last_item: id                # instead of cursor_path: continue after the last item's id
   # offset_param: startAt, limit_param: maxResults    (offset)
   # page_param: page, limit_param: per_page           (page)
+  # first_page: 0                # when page numbers start at 0
   # in: body                     # when the parameter goes in the body
 operations:
   - name: list_tickets
@@ -136,6 +152,8 @@ operations:
       - {name: subject, required: true}
       - {name: body, as: comment.body}        # nested in the JSON body
       - {name: tags, type: array}
+    # fixed: {type: incident}    # values sent always, not arguments
+    # a parameter with as: "." is the whole body: {name: doc, in: body, as: ".", type: object}
   - name: delete_ticket
     description: Delete a ticket for good.
     method: DELETE

@@ -128,6 +128,19 @@ Secrets live encrypted on the machine Kite runs on (see [SECRETS.md](SECRETS.md)
 | `DELETE /secrets/{name}` | removes. Local only |
 | `POST /secrets/unlock` | body `{"passphrase": "…"}`: opens a passphrase-locked vault until the server stops. Local only; `403` for a wrong passphrase, `423` from the other routes while locked |
 
+## Connections
+
+Service APIs as agent tools (see [CONNECTIONS.md](CONNECTIONS.md)). **No endpoint returns a credential.** Adding, testing and removing are only accepted from the machine Kite runs on (`403` otherwise, `423` while the vault is locked).
+
+| Endpoint | Does |
+|---|---|
+| `GET /connections` | `local`, `locked`, `connections[{name, provider, title, tools, auth, user, vars, renews, expired, missing, created}]`, `providers[{name, title, docs, auth, help, oauth, scopes, vars, secrets, operations, reads, built_in}]`, `problems` (definitions that failed to load), `directory` (where your own definitions go) |
+| `GET /connections/providers/{name}` | `provider`, `base_url`, `operations[{name, description, kind, method, path, params}]`; `kind` is `read`, `change` or `destroy` |
+| `POST /connections` | body `{"provider", "name", "vars", "user", "token", "secrets", "skip_test"}`: tries the credentials and saves them; answers `{name, tools}`, or `400` with the service's reason and nothing saved. With `client_id` (and `client_secret`, `scopes`) it starts an OAuth sign-in instead: `202 {sign_in, redirect, name}`; open `sign_in` in a browser on that machine. Local only |
+| `POST /connections/{name}/test` | `{ok, checked, ms}` or `{ok: false, checked: true, error}`; `checked` is false when the provider has no test request. Local only |
+| `DELETE /connections/{name}` | forgets the connection and its credentials. Local only |
+| `GET /oauth/callback` | where the service sends the browser back after a sign-in. Needs no API key: it only accepts a loopback request whose `state` matches a sign-in started in the last ten minutes |
+
 ## Apps, skills and background commands
 
 `POST /sessions` returns as soon as the session exists. Its apps start in the background and report through `plugin` events.

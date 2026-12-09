@@ -76,6 +76,7 @@ type request struct {
 	url     *url.URL
 	headers map[string]string
 	body    map[string]any // nil: no body
+	whole   any            // the body as given, when an argument is all of it
 	form    bool
 }
 
@@ -90,6 +91,15 @@ func (c *Client) base() (*url.URL, error) {
 	raw, err := expandVars(c.P, c.Conn, c.P.BaseURL)
 	if err != nil {
 		return nil, err
+	}
+	if c.P.Auth.Type == "path" {
+		c.mu.Lock()
+		token := c.Conn.Token
+		c.mu.Unlock()
+		if token == "" {
+			return nil, errors.New("the connection has no token")
+		}
+		raw = strings.ReplaceAll(raw, "{token}", url.PathEscape(token))
 	}
 	u, err := url.Parse(strings.TrimRight(raw, "/"))
 	if err != nil || u.Host == "" {
@@ -258,6 +268,21 @@ func (c *Client) build(op *Operation, args map[string]any) (*request, error) {
 	body := map[string]any{}
 	hasBody := false
 	path := op.Path
+	bodied := r.method != "GET" && r.method != "HEAD" && r.method != "DELETE"
+	for k, v := range op.Fixed {
+		v = normalise(v)
+		switch {
+		case !bodied:
+			if s, ok := scalar(v); ok {
+				query.Set(k, s)
+			}
+		case op.GraphQL != "" || r.form:
+			body[k], hasBody = v, true
+		default:
+			setNested(body, k, v)
+			hasBody = true
+		}
+	}
 	params := append(append([]Param{}, op.Params...), c.pagingParams(op)...)
 	for _, p := range params {
 		v, given := args[p.Name]
@@ -299,6 +324,10 @@ func (c *Client) build(op *Operation, args map[string]any) (*request, error) {
 				r.headers[p.wire()] = s
 			}
 		case "body":
+			if p.As == "." {
+				r.whole = v
+				continue
+			}
 			hasBody = true
 			if op.GraphQL != "" || r.form {
 				body[p.wire()] = v
@@ -476,6 +505,7 @@ func (c *Client) fresh(ctx context.Context, force bool) error {
 	// another Kite may have renewed it meanwhile: a refresh token is often
 	// good for one use only
 	if c.Store != nil {
+		defer c.Store.lock(ctx)()
 		if stored, err := c.Store.Get(c.Conn.Name); err == nil && stored.Token != "" && stored.Token != c.Conn.Token {
 			c.Conn.Token, c.Conn.Refresh, c.Conn.Expiry = stored.Token, stored.Refresh, stored.Expiry
 			if c.OnSecret != nil {
@@ -514,21 +544,42 @@ func (c *Client) clean(err error) error {
 	if err == nil {
 		return nil
 	}
-	msg := err.Error()
-	for _, s := range c.Conn.Secrets() {
-		msg = strings.ReplaceAll(msg, s, "[REDACTED]")
-		msg = strings.ReplaceAll(msg, url.QueryEscape(s), "[REDACTED]")
-	}
+	msg := c.scrubMin(err.Error(), 1)
 	if msg == err.Error() {
 		return err
 	}
 	return errors.New(msg)
 }
 
+// scrub removes the connection's credentials from a text, also in the forms
+// they take inside an address. A service that echoes a key back, in an error
+// or in an answer, would otherwise hand it to the model. In an answer, values
+// under eight characters are left alone: replacing them would damage
+// ordinary data. An error is always cleaned in full.
+func (c *Client) scrub(text string) string { return c.scrubMin(text, 8) }
+
+func (c *Client) scrubMin(text string, min int) string {
+	for _, s := range c.Conn.Secrets() {
+		if len(s) < min {
+			continue
+		}
+		text = strings.ReplaceAll(text, s, "[REDACTED]")
+		text = strings.ReplaceAll(text, url.QueryEscape(s), "[REDACTED]")
+		text = strings.ReplaceAll(text, url.PathEscape(s), "[REDACTED]")
+	}
+	return text
+}
+
 func (c *Client) once(ctx context.Context, r *request) (*Result, error) {
 	var body io.Reader
 	ctype := ""
-	if r.body != nil {
+	if r.whole != nil {
+		data, err := json.Marshal(r.whole)
+		if err != nil {
+			return nil, err
+		}
+		body, ctype = bytes.NewReader(data), "application/json"
+	} else if r.body != nil {
 		if r.form {
 			vals := url.Values{}
 			for k, v := range r.body {
@@ -557,10 +608,28 @@ func (c *Client) once(ctx context.Context, r *request) (*Result, error) {
 	u := *r.url
 	c.mu.Lock()
 	token, user := c.Conn.Token, c.Conn.User
+	extra := make(map[string]string, len(c.Conn.Extra))
+	for k, v := range c.Conn.Extra {
+		extra[k] = v
+	}
 	c.mu.Unlock()
-	if c.P.Auth.Type == "query" && token != "" {
+	if len(c.P.Query) > 0 || c.P.Auth.Type == "query" || len(c.P.Auth.Also) > 0 {
 		q := u.Query()
-		q.Set(c.P.Auth.Name, token)
+		for k, v := range c.P.Query {
+			ev, err := expandVars(c.P, c.Conn, v)
+			if err != nil {
+				return nil, err
+			}
+			q.Set(k, ev)
+		}
+		if c.P.Auth.Type == "query" && token != "" {
+			q.Set(c.P.Auth.Name, token)
+		}
+		for _, e := range c.P.Auth.Also {
+			if e.Query != "" && extra[e.Name] != "" {
+				q.Set(e.Query, e.Prefix+extra[e.Name])
+			}
+		}
 		u.RawQuery = q.Encode()
 	}
 	req, err := http.NewRequestWithContext(ctx, r.method, u.String(), body)
@@ -599,6 +668,11 @@ func (c *Client) once(ctx context.Context, r *request) (*Result, error) {
 		}
 	case "basic":
 		req.SetBasicAuth(user, token)
+	}
+	for _, e := range c.P.Auth.Also {
+		if e.Header != "" && extra[e.Name] != "" {
+			req.Header.Set(e.Header, e.Prefix+extra[e.Name])
+		}
 	}
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
@@ -664,6 +738,11 @@ func decode(body []byte) any {
 // Call runs an operation. It returns text for the model: JSON, cut down to
 // the fields the operation picks unless all_fields is set.
 func (c *Client) Call(ctx context.Context, op *Operation, args map[string]any) (string, error) {
+	out, err := c.call(ctx, op, args)
+	return c.scrub(out), c.clean(err)
+}
+
+func (c *Client) call(ctx context.Context, op *Operation, args map[string]any) (string, error) {
 	pages := 1
 	if v, ok := args["pages"].(float64); ok && v >= 1 {
 		pages = int(v)
@@ -706,7 +785,11 @@ func (c *Client) Call(ctx context.Context, op *Operation, args map[string]any) (
 	if !op.Paginate || c.P.Pagination == nil {
 		if op.Items != "" {
 			if list, ok := lookup(data, op.Items).([]any); ok {
-				return string(mustJSON(map[string]any{"items": project(list, pick), "count": len(list)})), nil
+				out := map[string]any{"items": project(list, pick), "count": len(list)}
+				if rest := envelope(data, op.Items); len(rest) > 0 {
+					out["rest"] = rest
+				}
+				return string(mustJSON(out)), nil
 			}
 		}
 		return string(mustJSON(project(data, pick))), nil
@@ -740,10 +823,54 @@ func (c *Client) Call(ctx context.Context, op *Operation, args map[string]any) (
 	if next != nil {
 		out["more"] = true
 		if len(next.hint) > 0 {
-			out["next"] = next.hint
+			out["next"] = c.argNames(op, next.hint)
 		}
 	}
+	if rest := envelope(data, op.Items); len(rest) > 0 {
+		out["rest"] = rest
+	}
 	return string(mustJSON(out)), nil
+}
+
+// envelope returns what a list answer carries next to the list itself when
+// it is small: cursors, totals, "has more" flags. Without it a caller could
+// not continue a list the paging rules do not cover.
+func envelope(data any, items string) map[string]any {
+	m, ok := data.(map[string]any)
+	if !ok || items == "" {
+		return nil
+	}
+	head, _, _ := strings.Cut(items, ".")
+	out := map[string]any{}
+	for k, v := range m {
+		if k == head || v == nil {
+			continue
+		}
+		if _, isList := v.([]any); isList {
+			continue
+		}
+		if len(mustJSON(v)) <= 400 {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+// argNames renames a continuation hint from wire names to the names the
+// tool's arguments have, so the model can pass it back as it is.
+func (c *Client) argNames(op *Operation, hint map[string]any) map[string]any {
+	out := make(map[string]any, len(hint))
+	for k, v := range hint {
+		name := k
+		for _, p := range append(append([]Param{}, op.Params...), c.pagingParams(op)...) {
+			if p.wire() == k {
+				name = p.Name
+				break
+			}
+		}
+		out[name] = v
+	}
+	return out
 }
 
 func mustJSON(v any) []byte {
@@ -845,7 +972,7 @@ func (c *Client) next(r *request, res *Result, data any, page []any) *following 
 		if !ok || cur == "" {
 			return nil
 		}
-		if strings.HasPrefix(cur, "http://") || strings.HasPrefix(cur, "https://") {
+		if strings.HasPrefix(cur, "http://") || strings.HasPrefix(cur, "https://") || (strings.HasPrefix(cur, "/") && !strings.HasPrefix(cur, "//")) {
 			return follow(cur)
 		}
 		if pg.CursorParam == "" {
@@ -876,15 +1003,30 @@ func (c *Client) next(r *request, res *Result, data any, page []any) *following 
 				return nil
 			}
 		}
-		page := intOf(r, pg, pg.PageParam)
-		if page < 1 {
-			page = 1
+		first := 1
+		if pg.FirstPage != nil {
+			first = *pg.FirstPage
+		}
+		page := first
+		if has(r, pg, pg.PageParam) {
+			page = intOf(r, pg, pg.PageParam)
+		}
+		if page < first {
+			page = first
 		}
 		n := clone()
 		set(n, pg.PageParam, float64(page+1))
 		return &following{req: n, hint: map[string]any{pg.PageParam: page + 1}}
 	}
 	return nil
+}
+
+func has(r *request, pg *Pagination, key string) bool {
+	if pg.In == "body" {
+		_, ok := r.body[key]
+		return ok
+	}
+	return r.url.Query().Has(key)
 }
 
 func intOf(r *request, pg *Pagination, key string) int {
@@ -956,6 +1098,11 @@ func project(v any, pick []string) any {
 // Raw sends a request the catalog has no operation for. The path is relative
 // to the provider's base address and cannot leave its host.
 func (c *Client) Raw(ctx context.Context, method, path string, query map[string]any, body map[string]any) (string, error) {
+	out, err := c.raw(ctx, method, path, query, body)
+	return c.scrub(out), c.clean(err)
+}
+
+func (c *Client) raw(ctx context.Context, method, path string, query map[string]any, body map[string]any) (string, error) {
 	method = strings.ToUpper(method)
 	switch method {
 	case "GET", "HEAD", "POST", "PUT", "PATCH", "DELETE":
@@ -1024,6 +1171,18 @@ func (c *Client) Test(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	_, err = c.Raw(ctx, "GET", path, nil, nil)
+	var query map[string]any
+	if p, q, ok := strings.Cut(path, "?"); ok {
+		path = p
+		vals, perr := url.ParseQuery(q)
+		if perr != nil {
+			return perr
+		}
+		query = map[string]any{}
+		for k := range vals {
+			query[k] = vals.Get(k)
+		}
+	}
+	_, err = c.Raw(ctx, "GET", path, query, nil)
 	return err
 }

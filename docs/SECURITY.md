@@ -81,7 +81,7 @@ A shell command can also come across a protected file without naming it (`grep -
 
 - Provider and plugin keys live in `secrets.enc`, encrypted with AES-256-GCM using a random 32-byte master key.
 - On Unix the master key is a 0600 file in a 0700 directory. On Windows it is additionally wrapped with DPAPI, so another Windows user cannot decrypt it.
-- Connection tokens (`kite connect`) live in `connections.enc`, a separate store under the same master key and passphrase. A secret's name cannot address them. They are sent only to the provider's own host: redirects and "next page" addresses that name another host are not followed. See [CONNECTIONS.md](CONNECTIONS.md).
+- Connection tokens (`kite connect`) live in `connections.enc`, a separate store under the same master key and passphrase. A secret's name cannot address them. They are sent only to the provider's own host: redirects and "next page" addresses that name another host are not followed. The dashboard and API can add, test and remove connections only from the machine itself and never return a credential; the OAuth callback route needs no API key but accepts only a loopback request with the state of a sign-in started on that server. See [CONNECTIONS.md](CONNECTIONS.md).
 - `kite auth set` reads keys with hidden input. Keys never appear in `config.yaml`.
 - HTTP API keys are stored only as SHA-256 hashes.
 

@@ -69,6 +69,9 @@ func (v *Vault) aad() []byte {
 // Open returns the vault in dir.
 func Open(dir string) *Vault { return &Vault{dir: dir} }
 
+// Dir is the directory the vault lives in.
+func (v *Vault) Dir() string { return v.dir }
+
 // ValidName reports whether name can be used as a secret name.
 func ValidName(name string) bool { return nameRE.MatchString(name) }
 

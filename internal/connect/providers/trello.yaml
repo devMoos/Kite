@@ -1,0 +1,133 @@
+name: trello
+title: Trello
+docs: https://developer.atlassian.com/cloud/trello/rest/
+base_url: https://api.trello.com/1
+vars:
+  - {name: key, description: "Your Trello API key (trello.com/power-ups/admin, API key); it is not secret"}
+auth:
+  type: query
+  name: token
+  help: "A token made for your API key: on the API key page follow the Token link and approve."
+query:
+  key: "{key}"
+test: /members/me
+operations:
+  - name: get_me
+    description: The member the token belongs to.
+    path: /members/me
+    pick: [id, username, fullName, url]
+  - name: list_my_boards
+    description: Boards of the member.
+    path: /members/me/boards
+    pick: [id, name, desc, closed, url]
+    params:
+      - {name: filter, enum: [all, open, closed, starred]}
+  - name: get_board
+    description: One board.
+    path: /boards/{board_id}
+    pick: [id, name, desc, closed, url]
+    params:
+      - {name: board_id, required: true}
+  - name: list_board_lists
+    description: Lists (columns) of a board.
+    path: /boards/{board_id}/lists
+    pick: [id, name, closed, pos]
+    params:
+      - {name: board_id, required: true}
+      - {name: filter, enum: [all, open, closed]}
+  - name: list_board_cards
+    description: Cards of a board.
+    path: /boards/{board_id}/cards
+    pick: [id, name, idList, due, dueComplete, closed, labels.name, idMembers, shortUrl]
+    params:
+      - {name: board_id, required: true}
+      - {name: filter, enum: [all, open, closed, visible]}
+  - name: list_board_members
+    description: Members of a board.
+    path: /boards/{board_id}/members
+    pick: [id, username, fullName]
+    params:
+      - {name: board_id, required: true}
+  - name: list_board_labels
+    description: Labels defined on a board.
+    path: /boards/{board_id}/labels
+    pick: [id, name, color]
+    params:
+      - {name: board_id, required: true}
+  - name: list_cards_in_list
+    description: Cards in one list.
+    path: /lists/{list_id}/cards
+    pick: [id, name, due, dueComplete, labels.name, idMembers, shortUrl]
+    params:
+      - {name: list_id, required: true}
+  - name: get_card
+    description: One card with its description.
+    path: /cards/{card_id}
+    pick: [id, name, desc, idBoard, idList, due, dueComplete, closed, labels.name, idMembers, shortUrl]
+    params:
+      - {name: card_id, required: true}
+  - name: list_card_comments
+    description: Comments on a card.
+    path: /cards/{card_id}/actions
+    pick: [id, date, memberCreator.username, data.text]
+    fixed: {filter: commentCard}
+    params:
+      - {name: card_id, required: true}
+  - name: create_card
+    description: Add a card to a list.
+    method: POST
+    path: /cards
+    pick: [id, name, shortUrl]
+    params:
+      - {name: idList, in: query, required: true, description: The list the card goes in.}
+      - {name: name, in: query, required: true}
+      - {name: desc, in: query}
+      - {name: due, in: query, description: "Due date, ISO 8601."}
+      - {name: pos, in: query, description: "top, bottom or a number."}
+      - {name: idMembers, in: query, description: Comma-separated member IDs.}
+      - {name: idLabels, in: query, description: Comma-separated label IDs.}
+  - name: update_card
+    description: Change a card, move it to another list, or archive it with closed true.
+    method: PUT
+    path: /cards/{card_id}
+    pick: [id, name, idList, closed, shortUrl]
+    params:
+      - {name: card_id, required: true}
+      - {name: name, in: query}
+      - {name: desc, in: query}
+      - {name: idList, in: query}
+      - {name: due, in: query}
+      - {name: dueComplete, in: query, type: boolean}
+      - {name: closed, in: query, type: boolean}
+      - {name: pos, in: query}
+  - name: add_card_comment
+    description: Comment on a card.
+    method: POST
+    path: /cards/{card_id}/actions/comments
+    pick: [id, date]
+    params:
+      - {name: card_id, required: true}
+      - {name: text, in: query, required: true}
+  - name: delete_card
+    description: Delete a card for good.
+    method: DELETE
+    path: /cards/{card_id}
+    destructive: true
+    params:
+      - {name: card_id, required: true}
+  - name: create_list
+    description: Add a list to a board.
+    method: POST
+    path: /lists
+    pick: [id, name]
+    params:
+      - {name: name, in: query, required: true}
+      - {name: idBoard, in: query, required: true}
+      - {name: pos, in: query}
+  - name: search
+    description: Search boards and cards.
+    path: /search
+    params:
+      - {name: query, required: true}
+      - {name: modelTypes, description: "Comma-separated: cards, boards, organizations, members."}
+      - {name: cards_limit, type: integer, default: 20}

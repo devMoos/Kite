@@ -10,15 +10,19 @@ oauth:
   token_url: https://login.microsoftonline.com/common/oauth2/v2.0/token
   scopes: [offline_access, User.Read, Mail.ReadWrite, Mail.Send, Calendars.ReadWrite, Files.Read, Chat.ReadWrite, Team.ReadBasic.All, Channel.ReadBasic.All, ChannelMessage.Send]
 test: /me
+pagination:
+  type: cursor
+  cursor_path: "@odata.nextLink"
 operations:
   - name: get_me
     description: The signed-in user.
     path: /me
     pick: [id, displayName, mail, userPrincipalName, jobTitle]
   - name: list_messages
-    description: Outlook messages across all folders. Continue a long list with a larger skip.
+    description: Outlook messages across all folders.
     path: /me/messages
     items: value
+    paginate: true
     pick: [id, subject, from.emailAddress.address, from.emailAddress.name, receivedDateTime, isRead, hasAttachments, bodyPreview, conversationId, webLink]
     params:
       - {name: top, as: "$top", type: integer, default: 20, description: How many to return.}
@@ -31,6 +35,7 @@ operations:
     description: Messages of one mail folder.
     path: /me/mailFolders/{folder_id}/messages
     items: value
+    paginate: true
     pick: [id, subject, from.emailAddress.address, from.emailAddress.name, receivedDateTime, isRead, hasAttachments, bodyPreview, conversationId, webLink]
     params:
       - {name: folder_id, required: true, description: "A folder ID or a well-known name: inbox, sentitems, drafts, deleteditems, archive, junkemail."}
@@ -96,6 +101,7 @@ operations:
     description: Events of the default calendar; a repeating event appears once, as its series. For what happens in a time range use list_calendar_view.
     path: /me/events
     items: value
+    paginate: true
     pick: [id, subject, start, end, location.displayName, organizer.emailAddress.address, attendees.emailAddress.address, isAllDay, isCancelled, type, webLink]
     params:
       - {name: top, as: "$top", type: integer, default: 20}
@@ -107,6 +113,7 @@ operations:
     description: Everything on the default calendar between two times, with repeating events expanded into occurrences.
     path: /me/calendarView
     items: value
+    paginate: true
     pick: [id, subject, start, end, location.displayName, organizer.emailAddress.address, attendees.emailAddress.address, isAllDay, isCancelled, seriesMasterId, webLink]
     params:
       - {name: startDateTime, required: true, description: "ISO 8601, e.g. 2026-03-01T00:00:00Z."}
@@ -163,6 +170,7 @@ operations:
     description: Files and folders at the top of the user's OneDrive. File content is not covered.
     path: /me/drive/root/children
     items: value
+    paginate: true
     pick: [id, name, size, lastModifiedDateTime, folder.childCount, file.mimeType, webUrl]
     params:
       - {name: top, as: "$top", type: integer, default: 50}
@@ -172,6 +180,7 @@ operations:
     description: Files and folders inside a OneDrive folder.
     path: /me/drive/items/{item_id}/children
     items: value
+    paginate: true
     pick: [id, name, size, lastModifiedDateTime, folder.childCount, file.mimeType, webUrl]
     params:
       - {name: item_id, required: true, description: ID of the folder.}
@@ -188,6 +197,7 @@ operations:
     description: Search the user's OneDrive by file name and content.
     path: /me/drive/root/search(q='{q}')
     items: value
+    paginate: true
     pick: [id, name, size, lastModifiedDateTime, parentReference.path, folder.childCount, file.mimeType, webUrl]
     params:
       - {name: q, required: true, description: Search words; no single quotes.}
@@ -197,6 +207,7 @@ operations:
     description: Teams chats the user is part of.
     path: /me/chats
     items: value
+    paginate: true
     pick: [id, topic, chatType, lastUpdatedDateTime, webUrl]
     params:
       - {name: top, as: "$top", type: integer, default: 20, description: At most 50.}
@@ -205,6 +216,7 @@ operations:
     description: Messages of a Teams chat, newest first.
     path: /chats/{chat_id}/messages
     items: value
+    paginate: true
     pick: [id, createdDateTime, from.user.displayName, body.content, messageType]
     params:
       - {name: chat_id, required: true}
@@ -222,11 +234,13 @@ operations:
     description: Teams the user is a member of.
     path: /me/joinedTeams
     items: value
+    paginate: true
     pick: [id, displayName, description]
   - name: list_channels
     description: Channels of a team.
     path: /teams/{team_id}/channels
     items: value
+    paginate: true
     pick: [id, displayName, description, membershipType, webUrl]
     params:
       - {name: team_id, required: true}

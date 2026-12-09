@@ -287,3 +287,56 @@ operations:
 		t.Fatal("the model was not told the change was refused")
 	}
 }
+
+// A subagent gets the connected services too: one that only investigates
+// gets the operations that read, a writer gets them all.
+func TestSubagentsGetConnectionTools(t *testing.T) {
+	home := t.TempDir()
+	if err := os.MkdirAll(connect.Dir(home), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	def := `name: desk
+title: Desk
+base_url: https://desk.example
+auth: {type: bearer}
+operations:
+  - {name: list_tickets, description: List support tickets., path: /tickets}
+  - {name: create_ticket, description: Open a support ticket., method: POST, path: /tickets}
+`
+	if err := os.WriteFile(filepath.Join(connect.Dir(home), "desk.yaml"), []byte(def), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	vlt := vault.Open(home)
+	if err := connect.NewStore(vlt).Put(&connect.Connection{Name: "desk", Provider: "desk", Token: "tok_live_1234567890"}); err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(filepath.Join(t.TempDir(), "kite.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ws := filepath.Join(t.TempDir(), "project")
+	_ = os.Mkdir(ws, 0o755)
+	ctx := context.Background()
+	for _, tc := range []struct {
+		opts  Options
+		write bool
+	}{
+		{Options{Subagent: true, NoVerify: true, NoCompile: true, Foresight: "off"}, false},
+		{Options{Subagent: true, Writer: true, NoVerify: true, NoCompile: true, Foresight: "off"}, true},
+	} {
+		a, err := New(ctx, Deps{Config: testConfig("http://127.0.0.1:1"), Store: st, KiteDir: home, Vault: vlt}, ws, "workspace-write", tc.opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := a.reg.Get("api__desk__list_tickets"); !ok {
+			t.Errorf("writer=%v: the reading operation is missing", tc.write)
+		}
+		_, create := a.reg.Get("api__desk__create_ticket")
+		_, raw := a.reg.Get("api__desk__request")
+		if create != tc.write || raw != tc.write {
+			t.Errorf("writer=%v: create=%v request=%v", tc.write, create, raw)
+		}
+		a.Close()
+	}
+}

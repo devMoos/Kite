@@ -1,0 +1,81 @@
+name: telegram
+title: Telegram Bot
+docs: https://core.telegram.org/bots/api
+base_url: https://api.telegram.org/bot{token}
+auth:
+  type: path
+  help: A bot token from @BotFather.
+ok_field: ok
+error_field: description
+test: /getMe
+operations:
+  - name: get_me
+    description: The bot itself.
+    path: /getMe
+  - name: get_updates
+    description: Incoming messages and other updates the bot has not confirmed yet.
+    path: /getUpdates
+    items: result
+    params:
+      - {name: offset, type: integer, description: "First update to return: the last update_id seen plus one confirms the earlier ones."}
+      - {name: limit, type: integer, default: 50}
+  - name: get_chat
+    description: Information about a chat.
+    path: /getChat
+    params:
+      - {name: chat_id, required: true, description: "Chat ID or @channelname."}
+  - name: get_chat_member_count
+    description: Number of members in a chat.
+    path: /getChatMemberCount
+    params:
+      - {name: chat_id, required: true}
+  - name: send_message
+    description: Send a text message.
+    method: POST
+    path: /sendMessage
+    params:
+      - {name: chat_id, required: true, description: "Chat ID or @channelname."}
+      - {name: text, required: true}
+      - {name: parse_mode, enum: [MarkdownV2, HTML]}
+      - {name: reply_to_message_id, as: reply_parameters.message_id, type: integer}
+      - {name: disable_notification, type: boolean}
+  - name: edit_message_text
+    description: Change the text of a message the bot sent.
+    method: POST
+    path: /editMessageText
+    params:
+      - {name: chat_id, required: true}
+      - {name: message_id, type: integer, required: true}
+      - {name: text, required: true}
+      - {name: parse_mode, enum: [MarkdownV2, HTML]}
+  - name: delete_message
+    description: Delete a message.
+    method: POST
+    path: /deleteMessage
+    destructive: true
+    params:
+      - {name: chat_id, required: true}
+      - {name: message_id, type: integer, required: true}
+  - name: forward_message
+    description: Forward a message to another chat.
+    method: POST
+    path: /forwardMessage
+    params:
+      - {name: chat_id, required: true}
+      - {name: from_chat_id, required: true}
+      - {name: message_id, type: integer, required: true}
+  - name: send_photo
+    description: Send a photo by its web address.
+    method: POST
+    path: /sendPhoto
+    params:
+      - {name: chat_id, required: true}
+      - {name: photo, required: true, description: An https address of the image.}
+      - {name: caption}
+  - name: pin_message
+    description: Pin a message in a chat.
+    method: POST
+    path: /pinChatMessage
+    params:
+      - {name: chat_id, required: true}
+      - {name: message_id, type: integer, required: true}

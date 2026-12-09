@@ -20,7 +20,7 @@ import (
 
 func init() {
 	register(command{name: "connect", summary: "connect outside services (GitHub, Slack, Jira, ...) the agent can then use",
-		usage: "connect [list] | providers [word] | show <provider> | add <provider> [--name n] [--set key=value] [--token-env VAR] [--user u] [--client-id id --client-secret-env VAR --scopes a,b --port N --redirect url] | test <name> | call <name> <operation> [json] | remove <name>",
+		usage: "connect [list] | providers [word] | show <provider> | add <provider> [--name n] [--set key=value] [--token-env VAR] [--secret-env name=VAR] [--user u] [--client-id id --client-secret-env VAR --scopes a,b --port N --redirect url] | test <name> | call <name> <operation> [json] | remove <name>",
 		run:   cmdConnect})
 }
 
@@ -83,6 +83,9 @@ func cmdConnect(ctx context.Context, app *App, args []string) error {
 		}
 		if p.Auth.Help != "" {
 			fmt.Println("  credential:", p.Auth.Help)
+		}
+		for _, e := range p.Auth.Also {
+			fmt.Printf("  --secret-env %s=VAR  %s\n", e.Name, e.Help)
 		}
 		for _, v := range p.Vars {
 			def := ""
@@ -230,6 +233,8 @@ func connectAdd(ctx context.Context, app *App, catalog *connect.Catalog, store *
 	vars := kvFlag{}
 	fs.Var(vars, "set", "per-account setting, key=value (repeatable)")
 	tokenEnv := fs.String("token-env", "", "environment variable that holds the token or key (otherwise it is asked for)")
+	secretEnvs := kvFlag{}
+	fs.Var(secretEnvs, "secret-env", "environment variable for a further secret the service needs, name=VAR (repeatable; otherwise it is asked for)")
 	user := fs.String("user", "", "user name, for services that use a user name and password or token")
 	clientID := fs.String("client-id", "", "OAuth client ID: sign in through the browser instead of a token")
 	secretEnv := fs.String("client-secret-env", "", "environment variable that holds the OAuth client secret")
@@ -240,17 +245,53 @@ func connectAdd(ctx context.Context, app *App, catalog *connect.Catalog, store *
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
 	}
-	if !connect.ValidName(*name) {
-		return fmt.Errorf("name %q: use lower-case letters, digits, - and _", *name)
+	// fill in what was not given on the command line
+	token := ""
+	extra := map[string]string{}
+	for k, env := range secretEnvs {
+		if extra[k] = os.Getenv(env); extra[k] == "" {
+			return fmt.Errorf("%s is empty", env)
+		}
 	}
-	if err := connect.CheckVars(p, vars); err != nil {
+	oauth := *clientID != ""
+	if !oauth && p.Auth.Type != "none" {
+		if *tokenEnv != "" {
+			if token = os.Getenv(*tokenEnv); token == "" {
+				return fmt.Errorf("%s is empty", *tokenEnv)
+			}
+		} else {
+			if p.Auth.Help != "" {
+				fmt.Fprintln(app.Err, p.Auth.Help)
+			}
+			var err error
+			if token, err = readSecret(fmt.Sprintf("token or key for %s: ", p.Title)); err != nil {
+				return err
+			}
+		}
+	}
+	for _, e := range p.Auth.Also {
+		if extra[e.Name] != "" {
+			continue
+		}
+		if e.Help != "" {
+			fmt.Fprintln(app.Err, e.Help)
+		}
+		v, err := readSecret(fmt.Sprintf("%s for %s: ", e.Name, p.Title))
+		if err != nil {
+			return err
+		}
+		extra[e.Name] = v
+	}
+	if oauth {
+		token = "pending" // replaced by the sign-in below
+	}
+	conn, err := connect.NewConnection(p, connect.Credentials{Name: *name, Vars: vars, User: *user, Token: token, Extra: extra})
+	if err != nil {
 		return err
 	}
-	conn := &connect.Connection{Name: *name, Provider: p.Name, Vars: vars, User: *user, Created: time.Now().UTC()}
 	hc := &http.Client{Timeout: 60 * time.Second}
-
-	switch {
-	case *clientID != "":
+	if oauth {
+		conn.Token = ""
 		if p.OAuth == nil {
 			return fmt.Errorf("%s has no OAuth sign-in; connect it with a token", p.Name)
 		}
@@ -268,37 +309,13 @@ func connectAdd(ctx context.Context, app *App, catalog *connect.Catalog, store *
 			if err := connect.ClientCredentials(ctx, hc, p, conn); err != nil {
 				return err
 			}
-			break
-		}
-		if err := browserLogin(ctx, app, hc, p, conn, *port, *redirect); err != nil {
+		} else if err := browserLogin(ctx, app, hc, p, conn, *port, *redirect); err != nil {
 			return err
-		}
-	case p.Auth.Type == "none":
-	default:
-		if p.Auth.Type == "basic" && conn.User == "" {
-			return errors.New("this service needs --user <name>")
-		}
-		if *tokenEnv != "" {
-			if conn.Token = os.Getenv(*tokenEnv); conn.Token == "" {
-				return fmt.Errorf("%s is empty", *tokenEnv)
-			}
-		} else {
-			if p.Auth.Help != "" {
-				fmt.Fprintln(app.Err, p.Auth.Help)
-			}
-			tok, err := readSecret(fmt.Sprintf("token or key for %s: ", p.Title))
-			if err != nil {
-				return err
-			}
-			conn.Token = tok
 		}
 	}
 
-	if !*noTest && p.Test != "" {
-		tctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-		err := connect.NewClient(p, conn, nil).Test(tctx)
-		cancel()
-		if err != nil {
+	if !*noTest {
+		if err := connect.Verify(ctx, p, conn); err != nil {
 			return fmt.Errorf("the credentials were not accepted, nothing was saved: %w\n(save them anyway with --no-test)", err)
 		}
 	}

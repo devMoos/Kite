@@ -2,6 +2,11 @@ import { KiteError } from "./error.js";
 import type { KiteEvent } from "./events.js";
 import { parseSSE, type SSEMessage } from "./sse.js";
 import type {
+  AddConnectionRequest,
+  AddConnectionResponse,
+  ConnectionProviderDetail,
+  ConnectionsResponse,
+  ConnectionTest,
   Forecast,
   Guard,
   NotificationsResponse,
@@ -232,6 +237,31 @@ export class KiteClient {
   /** `GET /forecast`: what similar finished runs cost and took. */
   forecast(workspace: string, mode?: string): Promise<Forecast> {
     return this.request("GET", "/forecast", { query: { workspace, mode } });
+  }
+
+  /** `GET /connections`: connected services and the catalog. Never a credential. */
+  connections(): Promise<ConnectionsResponse> {
+    return this.request("GET", "/connections");
+  }
+
+  /** `GET /connections/providers/{name}`: a provider's operations. */
+  connectionProvider(name: string): Promise<ConnectionProviderDetail> {
+    return this.request("GET", `/connections/providers/${encodeURIComponent(name)}`);
+  }
+
+  /** `POST /connections`: connect a service. Only accepted from the Kite machine itself. */
+  addConnection(req: AddConnectionRequest): Promise<AddConnectionResponse> {
+    return this.request("POST", "/connections", { body: req });
+  }
+
+  /** `POST /connections/{name}/test`: try the stored credentials. Local only. */
+  testConnection(name: string): Promise<ConnectionTest> {
+    return this.request("POST", `/connections/${encodeURIComponent(name)}/test`);
+  }
+
+  /** `DELETE /connections/{name}`. Local only. */
+  removeConnection(name: string): Promise<{ ok: boolean }> {
+    return this.request("DELETE", `/connections/${encodeURIComponent(name)}`);
   }
 
   /** Invariants every new run in `workspace` gets. */

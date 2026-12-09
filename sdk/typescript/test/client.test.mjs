@@ -328,3 +328,24 @@ test("apps, skills and processes use the documented routes", async () => {
     ["POST", "/sessions/ses_1/processes/p1/stop", undefined],
   ]);
 });
+
+test("connections use the documented routes", async () => {
+  const seen = [];
+  const fetchFn = async (url, init) => {
+    seen.push([init.method, new URL(url).pathname, init.body ? JSON.parse(init.body) : undefined]);
+    return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  const c = new KiteClient({ baseUrl: "http://kite.test", apiKey: "kite_x", fetch: fetchFn });
+  await c.connections();
+  await c.connectionProvider("github");
+  await c.addConnection({ provider: "github", token: "t", name: "work" });
+  await c.testConnection("work");
+  await c.removeConnection("work");
+  assert.deepEqual(seen, [
+    ["GET", "/connections", undefined],
+    ["GET", "/connections/providers/github", undefined],
+    ["POST", "/connections", { provider: "github", token: "t", name: "work" }],
+    ["POST", "/connections/work/test", undefined],
+    ["DELETE", "/connections/work", undefined],
+  ]);
+});

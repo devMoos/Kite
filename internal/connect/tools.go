@@ -48,6 +48,9 @@ type opTool struct {
 
 func (t *opTool) Name() string { return ToolName(t.c.Conn.Name, t.op.Name) }
 
+// ReadOnly reports whether the tool can only read, whatever its arguments.
+func (t *opTool) ReadOnly() bool { return t.op.IsReadOnly() }
+
 func title(p *Provider) string {
 	if p.Title != "" {
 		return p.Title

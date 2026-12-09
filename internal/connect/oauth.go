@@ -148,6 +148,12 @@ func StartLogin(p *Provider, conn *Connection, redirect string) (*Login, error) 
 	return l, nil
 }
 
+// State is the value the service must send back; it identifies this sign-in.
+func (l *Login) State() string { return l.state }
+
+// Connection is the connection being signed in.
+func (l *Login) Connection() *Connection { return l.conn }
+
 // Finish takes the address the browser was sent back to (or just its query)
 // and trades the code in it for tokens, which it writes into the connection.
 func (l *Login) Finish(ctx context.Context, hc *http.Client, returned string) error {

@@ -1,0 +1,72 @@
+name: algolia
+title: Algolia
+docs: https://www.algolia.com/doc/rest-api/search/
+base_url: https://{app_id}.algolia.net
+vars:
+  - {name: app_id, description: Your Algolia application ID}
+auth:
+  type: header
+  name: X-Algolia-API-Key
+  help: An API key from the Algolia dashboard (Settings, API Keys). Reading needs the search and browse rights, changing records needs addObject and deleteObject.
+headers:
+  X-Algolia-Application-Id: "{app_id}"
+test: /1/indexes
+operations:
+  - name: list_indices
+    description: Indices of the application.
+    path: /1/indexes
+    items: items
+    pick: [name, entries, dataSize, updatedAt]
+  - name: search
+    description: Search one index.
+    method: POST
+    read_only: true
+    path: /1/indexes/{index}/query
+    params:
+      - {name: index, required: true}
+      - {name: query, description: Search text.}
+      - {name: filters, description: "Filter expression, e.g. \"category:book AND price < 20\"."}
+      - {name: hitsPerPage, type: integer, default: 20}
+      - {name: page, type: integer}
+      - {name: attributesToRetrieve, type: array}
+  - name: get_object
+    description: One record by its object ID.
+    path: /1/indexes/{index}/{object_id}
+    params:
+      - {name: index, required: true}
+      - {name: object_id, required: true}
+  - name: save_object
+    description: Add a record or replace the one with this object ID.
+    method: PUT
+    path: /1/indexes/{index}/{object_id}
+    params:
+      - {name: index, required: true}
+      - {name: object_id, required: true}
+      - {name: record, type: object, as: ".", required: true, description: The whole record.}
+  - name: partial_update_object
+    description: Change some attributes of a record.
+    method: POST
+    path: /1/indexes/{index}/{object_id}/partial
+    params:
+      - {name: index, required: true}
+      - {name: object_id, required: true}
+      - {name: attributes, type: object, as: ".", required: true, description: The attributes to change.}
+  - name: delete_object
+    description: Delete a record.
+    method: DELETE
+    path: /1/indexes/{index}/{object_id}
+    destructive: true
+    params:
+      - {name: index, required: true}
+      - {name: object_id, required: true}
+  - name: get_settings
+    description: Settings of an index.
+    path: /1/indexes/{index}/settings
+    params:
+      - {name: index, required: true}
+  - name: get_task
+    description: Status of an indexing task.
+    path: /1/indexes/{index}/task/{task_id}
+    params:
+      - {name: index, required: true}
+      - {name: task_id, type: integer, required: true}

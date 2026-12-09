@@ -1,0 +1,122 @@
+name: datadog
+title: Datadog
+docs: https://docs.datadoghq.com/api/latest/
+base_url: https://api.{site}
+vars:
+  - {name: site, description: "Your Datadog site, e.g. datadoghq.com, datadoghq.eu, us5.datadoghq.com", default: datadoghq.com}
+auth:
+  type: header
+  name: DD-API-KEY
+  help: An API key (Organization Settings, API Keys) and an application key (Organization Settings, Application Keys).
+  also:
+    - {name: app_key, header: DD-APPLICATION-KEY, help: "The application key."}
+test: /api/v1/validate
+operations:
+  - name: list_monitors
+    description: Monitors, optionally filtered by name or tags.
+    path: /api/v1/monitor
+    pick: [id, name, type, overall_state, query, tags]
+    params:
+      - {name: name, description: Part of the monitor name.}
+      - {name: tags, description: "Comma-separated scope tags, e.g. \"host:web1\"."}
+      - {name: monitor_tags, description: Comma-separated monitor tags.}
+      - {name: page, type: integer, description: "Page number, starting at 0."}
+      - {name: page_size, type: integer, default: 50}
+  - name: get_monitor
+    description: One monitor with its query and options.
+    path: /api/v1/monitor/{monitor_id}
+    params:
+      - {name: monitor_id, type: integer, required: true}
+  - name: mute_monitor
+    description: Silence a monitor.
+    method: POST
+    path: /api/v1/monitor/{monitor_id}/mute
+    params:
+      - {name: monitor_id, type: integer, required: true}
+      - {name: scope, description: "Scope to mute, e.g. \"host:web1\"."}
+      - {name: end, type: integer, description: Unix time when the mute ends.}
+  - name: unmute_monitor
+    description: Stop silencing a monitor.
+    method: POST
+    path: /api/v1/monitor/{monitor_id}/unmute
+    params:
+      - {name: monitor_id, type: integer, required: true}
+      - {name: scope}
+  - name: query_metrics
+    description: Query time series points for a metric query.
+    path: /api/v1/query
+    params:
+      - {name: query, required: true, description: "Metric query, e.g. \"avg:system.cpu.user{*} by {host}\"."}
+      - {name: from, type: integer, required: true, description: "Start, Unix seconds."}
+      - {name: to, type: integer, required: true, description: "End, Unix seconds."}
+  - name: list_metrics
+    description: Names of metrics that reported since a time.
+    path: /api/v1/metrics
+    params:
+      - {name: from, type: integer, required: true, description: Unix seconds.}
+      - {name: host}
+  - name: search_logs
+    description: Search log events.
+    method: POST
+    read_only: true
+    path: /api/v2/logs/events/search
+    items: data
+    pick: [id, attributes.timestamp, attributes.status, attributes.service, attributes.host, attributes.message]
+    params:
+      - {name: query, as: filter.query, description: "Log search query, e.g. \"service:web status:error\"."}
+      - {name: from, as: filter.from, default: now-15m, description: "Start, e.g. now-1h or an ISO 8601 time."}
+      - {name: to, as: filter.to, default: now}
+      - {name: limit, as: page.limit, type: integer, default: 50}
+      - {name: cursor, as: page.cursor, description: Value of rest.meta.page.after from the previous call.}
+      - {name: sort, enum: [timestamp, "-timestamp"]}
+  - name: list_events
+    description: Events from the event stream in a time range.
+    path: /api/v1/events
+    items: events
+    pick: [id, title, text, date_happened, alert_type, priority, tags, url]
+    params:
+      - {name: start, type: integer, required: true, description: Unix seconds.}
+      - {name: end, type: integer, required: true, description: Unix seconds.}
+      - {name: tags, description: Comma-separated tags.}
+  - name: post_event
+    description: Post an event to the event stream.
+    method: POST
+    path: /api/v1/events
+    params:
+      - {name: title, required: true}
+      - {name: text, required: true}
+      - {name: tags, type: array}
+      - {name: alert_type, enum: [error, warning, info, success]}
+  - name: list_dashboards
+    description: All dashboards.
+    path: /api/v1/dashboard
+    items: dashboards
+    pick: [id, title, description, url, modified_at]
+  - name: get_dashboard
+    description: One dashboard with its widgets.
+    path: /api/v1/dashboard/{dashboard_id}
+    params:
+      - {name: dashboard_id, required: true}
+  - name: list_hosts
+    description: Hosts reporting to Datadog.
+    path: /api/v1/hosts
+    items: host_list
+    pick: [name, up, last_reported_time, apps, sources]
+    params:
+      - {name: filter, description: "Search string, e.g. a host name or tag."}
+      - {name: count, type: integer, default: 100}
+      - {name: start, type: integer}
+  - name: list_incidents
+    description: Incidents of the organization.
+    path: /api/v2/incidents
+    items: data
+    pick: [id, attributes.title, attributes.state, attributes.severity, attributes.created, attributes.resolved]
+    params:
+      - {name: page_size, as: "page[size]", type: integer, default: 25}
+      - {name: page_offset, as: "page[offset]", type: integer}
+  - name: list_downtimes
+    description: Scheduled downtimes.
+    path: /api/v2/downtime
+    items: data
+    params:
+      - {name: current_only, type: boolean}

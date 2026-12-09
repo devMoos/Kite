@@ -315,7 +315,7 @@ operations:
 	if out, err := call(t, client(p, "k"), "customers", `{}`); err != nil || !strings.Contains(out, `"next":{"starting_after":"cus_2"}`) {
 		t.Fatalf("continue after the last item: %s %v", out, err)
 	}
-	if out, err := call(t, client(p, "k"), "customers", `{"pages":3}`); err != nil || !strings.Contains(out, `"count":3`) || strings.Contains(out, "more") {
+	if out, err := call(t, client(p, "k"), "customers", `{"pages":3}`); err != nil || !strings.Contains(out, `"count":3`) || strings.Contains(out, `"more":true`) {
 		t.Fatalf("continue after the last item, all pages: %s %v", out, err)
 	}
 }

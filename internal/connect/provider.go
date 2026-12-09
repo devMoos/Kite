@@ -39,6 +39,9 @@ type Provider struct {
 	// supplies a token or key.
 	OAuth   *OAuth            `yaml:"oauth,omitempty"`
 	Headers map[string]string `yaml:"headers,omitempty"`
+	// Query parameters sent with every request, for values that are not
+	// secret (Trello's application key). Vars are filled in.
+	Query map[string]string `yaml:"query,omitempty"`
 	// Encoding of request bodies: "json" (default) or "form".
 	Encoding string `yaml:"encoding,omitempty"`
 	// OKField names a boolean in the response that is false on failure, for
@@ -65,7 +68,8 @@ type Var struct {
 // Auth says how a credential is put on a request.
 type Auth struct {
 	// Type is "bearer" (Authorization: Bearer <token>), "header" (a named
-	// header), "query" (a query parameter), "basic" (user and password) or
+	// header), "query" (a query parameter), "basic" (user and password),
+	// "path" (the token is part of the address: base_url has {token}) or
 	// "none".
 	Type string `yaml:"type"`
 	// Name is the header or query parameter for "header" and "query".
@@ -75,6 +79,20 @@ type Auth struct {
 	Prefix string `yaml:"prefix,omitempty"`
 	// Help tells the user where to get the credential.
 	Help string `yaml:"help,omitempty"`
+	// Also lists further secret values the service wants on every request
+	// next to the main credential (Datadog's application key).
+	Also []Extra `yaml:"also,omitempty"`
+}
+
+// Extra is a second secret value sent with every request.
+type Extra struct {
+	// Name is what the user calls it: --secret-env name=VAR.
+	Name string `yaml:"name"`
+	// Header or Query is where it goes; exactly one is set.
+	Header string `yaml:"header,omitempty"`
+	Query  string `yaml:"query,omitempty"`
+	Prefix string `yaml:"prefix,omitempty"`
+	Help   string `yaml:"help,omitempty"`
 }
 
 // OAuth describes an OAuth 2.0 authorization server.
@@ -117,6 +135,9 @@ type Pagination struct {
 	OffsetParam string `yaml:"offset_param,omitempty"`
 	LimitParam  string `yaml:"limit_param,omitempty"`
 	PageParam   string `yaml:"page_param,omitempty"`
+	// FirstPage is the number of the first page for "page": 1 unless the API
+	// counts from 0.
+	FirstPage *int `yaml:"first_page,omitempty"`
 	// In is where the parameter goes: "query" (default) or "body".
 	In string `yaml:"in,omitempty"`
 }
@@ -136,6 +157,10 @@ type Operation struct {
 	// Destructive marks deletes and the like in the description for the user.
 	Destructive bool    `yaml:"destructive,omitempty"`
 	Params      []Param `yaml:"params,omitempty"`
+	// Fixed values are sent with every call of the operation: in the body
+	// where the method has one, otherwise in the query. A dotted name in a
+	// JSON body makes nested objects. An argument of the same name wins.
+	Fixed map[string]any `yaml:"fixed,omitempty"`
 	// Paginate: the list continues the way the provider's pagination says.
 	Paginate bool `yaml:"paginate,omitempty"`
 	// Items is where the list is in the response ("" when the response is the
@@ -164,7 +189,8 @@ type Param struct {
 	// Default is sent when the caller leaves the argument out.
 	Default any `yaml:"default,omitempty"`
 	// As is the name on the wire when it differs ("labels[]", "fields.summary").
-	// A dotted name in a JSON body makes nested objects.
+	// A dotted name in a JSON body makes nested objects. A single dot means
+	// the argument is the whole body.
 	As string `yaml:"as,omitempty"`
 	// Slashes keeps the / of a path value as they are (a file path inside a
 	// repository). Otherwise a slash is escaped, as an ID with one needs.
@@ -269,17 +295,42 @@ func (p *Provider) Validate() error {
 	if err := checkURL("base_url", p.BaseURL, true); err != nil {
 		return err
 	}
-	if err := checkHoles("base_url", p.BaseURL, nil); err != nil {
+	baseHoles := map[string]bool{}
+	if p.Auth.Type == "path" {
+		baseHoles["token"] = true
+		if !strings.Contains(p.BaseURL, "{token}") {
+			return errors.New("auth: type path needs {token} in base_url")
+		}
+		if u, err := url.Parse(strings.ReplaceAll(p.BaseURL, "{token}", "KITETOKEN")); err != nil || strings.Contains(u.Host, "KITETOKEN") {
+			return errors.New("auth: {token} belongs in the path of base_url, not in the host")
+		}
+	}
+	if err := checkHoles("base_url", p.BaseURL, baseHoles); err != nil {
 		return err
 	}
+	also := map[string]bool{}
+	for _, e := range p.Auth.Also {
+		if !paramRE.MatchString(e.Name) || also[e.Name] || e.Name == "token" {
+			return fmt.Errorf("auth.also: bad or repeated name %q", e.Name)
+		}
+		also[e.Name] = true
+		if (e.Header == "") == (e.Query == "") {
+			return fmt.Errorf("auth.also %s: give header or query, one of them", e.Name)
+		}
+	}
+	for k, v := range p.Query {
+		if err := checkHoles("query "+k, v, nil); err != nil {
+			return err
+		}
+	}
 	switch p.Auth.Type {
-	case "bearer", "basic", "none":
+	case "bearer", "basic", "none", "path":
 	case "header", "query":
 		if p.Auth.Name == "" {
 			return fmt.Errorf("auth: type %s needs a name", p.Auth.Type)
 		}
 	default:
-		return fmt.Errorf("auth: unknown type %q (bearer, header, query, basic, none)", p.Auth.Type)
+		return fmt.Errorf("auth: unknown type %q (bearer, header, query, basic, path, none)", p.Auth.Type)
 	}
 	if o := p.OAuth; o != nil {
 		switch o.Grant {
@@ -303,7 +354,7 @@ func (p *Provider) Validate() error {
 		if o.ClientAuth != "" && o.ClientAuth != "body" && o.ClientAuth != "basic" {
 			return fmt.Errorf("oauth: client_auth is body or basic, not %q", o.ClientAuth)
 		}
-		if p.Auth.Type == "basic" || p.Auth.Type == "none" {
+		if p.Auth.Type == "basic" || p.Auth.Type == "none" || p.Auth.Type == "path" {
 			return fmt.Errorf("oauth: a token cannot be sent with auth type %s", p.Auth.Type)
 		}
 	}
@@ -339,6 +390,9 @@ func (p *Provider) Validate() error {
 		if pg.In != "" && pg.In != "query" && pg.In != "body" {
 			return fmt.Errorf("pagination: in is query or body, not %q", pg.In)
 		}
+	}
+	if strings.Contains(p.Test, "#") {
+		return fmt.Errorf("test %q: no fragment", p.Test)
 	}
 	if p.Test != "" && !strings.HasPrefix(p.Test, "/") {
 		return fmt.Errorf("test %q: a path starting with /", p.Test)
@@ -422,6 +476,19 @@ func (p *Provider) Validate() error {
 			case "body":
 				if m := o.method(); m == "GET" || m == "HEAD" {
 					return fail("param %s: %s has no body", prm.Name, m)
+				}
+				if prm.As == "." {
+					if prm.Type != "object" && prm.Type != "array" {
+						return fail("param %s: the whole body must be an object or an array", prm.Name)
+					}
+					for _, other := range o.Params {
+						if other.Name != prm.Name && o.where(other) == "body" {
+							return fail("param %s is the whole body, so %s cannot be in it too", prm.Name, other.Name)
+						}
+					}
+					if len(o.Fixed) > 0 || o.GraphQL != "" {
+						return fail("param %s is the whole body: no fixed values or graphql next to it", prm.Name)
+					}
 				}
 			default:
 				return fail("param %s: in %q (path, query, body, header)", prm.Name, prm.In)

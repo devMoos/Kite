@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -178,4 +179,74 @@ func (c *Client) Stream(ctx context.Context, sessionID string, after int64, fn f
 		}
 	}
 	return sc.Err()
+}
+
+// Connection is a connected service account. It never carries a credential.
+type Connection struct {
+	Name     string `json:"name"`
+	Provider string `json:"provider"`
+	Title    string `json:"title"`
+	Tools    int    `json:"tools"`
+	Auth     string `json:"auth"`
+	Expired  bool   `json:"expired"`
+	Missing  bool   `json:"missing"`
+}
+
+// AddConnection is the body of POST /connections. With ClientID set the
+// server answers with a sign-in address instead of a finished connection.
+type AddConnection struct {
+	Provider     string            `json:"provider"`
+	Name         string            `json:"name,omitempty"`
+	Vars         map[string]string `json:"vars,omitempty"`
+	User         string            `json:"user,omitempty"`
+	Token        string            `json:"token,omitempty"`
+	Secrets      map[string]string `json:"secrets,omitempty"`
+	ClientID     string            `json:"client_id,omitempty"`
+	ClientSecret string            `json:"client_secret,omitempty"`
+	Scopes       []string          `json:"scopes,omitempty"`
+	SkipTest     bool              `json:"skip_test,omitempty"`
+}
+
+// AddedConnection is the answer to AddConnection.
+type AddedConnection struct {
+	Name   string `json:"name"`
+	Tools  int    `json:"tools"`
+	SignIn string `json:"sign_in,omitempty"`
+}
+
+// Connections lists the connected services.
+func (c *Client) Connections(ctx context.Context) ([]Connection, error) {
+	var out struct {
+		Connections []Connection `json:"connections"`
+	}
+	err := c.do(ctx, http.MethodGet, "/connections", nil, &out)
+	return out.Connections, err
+}
+
+// AddConnection connects a service. The server accepts it only from the
+// machine it runs on.
+func (c *Client) AddConnection(ctx context.Context, req AddConnection) (*AddedConnection, error) {
+	var out AddedConnection
+	return &out, c.do(ctx, http.MethodPost, "/connections", req, &out)
+}
+
+// TestConnection tries a connection's stored credentials. A provider without
+// a test request passes.
+func (c *Client) TestConnection(ctx context.Context, name string) error {
+	var out struct {
+		OK    bool   `json:"ok"`
+		Error string `json:"error"`
+	}
+	if err := c.do(ctx, http.MethodPost, "/connections/"+url.PathEscape(name)+"/test", nil, &out); err != nil {
+		return err
+	}
+	if !out.OK {
+		return &Error{Status: 200, Message: out.Error}
+	}
+	return nil
+}
+
+// RemoveConnection forgets a connection and its credentials.
+func (c *Client) RemoveConnection(ctx context.Context, name string) error {
+	return c.do(ctx, http.MethodDelete, "/connections/"+url.PathEscape(name), nil, nil)
 }

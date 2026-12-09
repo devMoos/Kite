@@ -487,3 +487,93 @@ export interface SkillsResponse {
   project_dir?: string;
   local: boolean;
 }
+
+/** A connected service account. No credential is ever part of it. */
+export interface Connection {
+  name: string;
+  provider: string;
+  title: string;
+  /** How many tools the agent gets from it. */
+  tools: number;
+  auth: "token" | "user" | "oauth";
+  user?: string;
+  vars?: Record<string, string>;
+  renews: boolean;
+  expired: boolean;
+  /** The provider definition is gone. */
+  missing: boolean;
+  created?: string;
+}
+
+export interface ConnectionProvider {
+  name: string;
+  title: string;
+  docs?: string;
+  auth: string;
+  help?: string;
+  oauth?: "browser" | "client_credentials";
+  scopes?: string[];
+  vars: { name: string; description?: string; default?: string }[];
+  /** Further secret values the service needs next to the token. */
+  secrets: { name: string; description?: string }[];
+  operations: number;
+  reads: number;
+  built_in: boolean;
+}
+
+/** `GET /connections`. */
+export interface ConnectionsResponse {
+  local: boolean;
+  locked: boolean;
+  connections: Connection[];
+  providers: ConnectionProvider[];
+  problems: string[];
+  directory: string;
+}
+
+export interface ConnectionOperation {
+  name: string;
+  description: string;
+  kind: "read" | "change" | "destroy";
+  method: string;
+  path: string;
+  params: { name: string; type: string; required: boolean; description?: string }[];
+}
+
+/** `GET /connections/providers/{name}`. */
+export interface ConnectionProviderDetail {
+  provider: ConnectionProvider;
+  base_url: string;
+  operations: ConnectionOperation[];
+}
+
+/** Body of `POST /connections`. Accepted only from the Kite machine itself. */
+export interface AddConnectionRequest {
+  provider: string;
+  name?: string;
+  vars?: Record<string, string>;
+  user?: string;
+  token?: string;
+  secrets?: Record<string, string>;
+  /** With a client ID the answer carries `sign_in` instead of a finished connection. */
+  client_id?: string;
+  client_secret?: string;
+  scopes?: string[];
+  skip_test?: boolean;
+}
+
+export interface AddConnectionResponse {
+  name: string;
+  tools?: number;
+  /** Open this address in a browser on the Kite machine to finish an OAuth sign-in. */
+  sign_in?: string;
+  redirect?: string;
+}
+
+export interface ConnectionTest {
+  ok: boolean;
+  /** False when the provider has no test request. */
+  checked: boolean;
+  ms?: number;
+  error?: string;
+}

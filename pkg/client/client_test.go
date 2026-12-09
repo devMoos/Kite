@@ -49,3 +49,44 @@ func TestClient(t *testing.T) {
 		t.Fatalf("events: %v", types)
 	}
 }
+
+func TestConnections(t *testing.T) {
+	var seen []string
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		seen = append(seen, r.Method+" "+r.URL.Path)
+		switch r.Method + " " + r.URL.Path {
+		case "GET /connections":
+			fmt.Fprint(w, `{"connections":[{"name":"work","provider":"github","tools":32,"auth":"token"}]}`)
+		case "POST /connections":
+			var req AddConnection
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			fmt.Fprintf(w, `{"name":%q,"tools":32}`, req.Name)
+		case "POST /connections/work/test":
+			fmt.Fprint(w, `{"ok":false,"checked":true,"error":"HTTP 401"}`)
+		default:
+			fmt.Fprint(w, `{"ok":true}`)
+		}
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	ctx := context.Background()
+	c := New(srv.URL, "k")
+	list, err := c.Connections(ctx)
+	if err != nil || len(list) != 1 || list[0].Name != "work" || list[0].Tools != 32 {
+		t.Fatalf("list: %v %v", list, err)
+	}
+	added, err := c.AddConnection(ctx, AddConnection{Provider: "github", Name: "work", Token: "t"})
+	if err != nil || added.Name != "work" {
+		t.Fatalf("add: %v %v", added, err)
+	}
+	if err := c.TestConnection(ctx, "work"); err == nil || err.Error() == "" {
+		t.Fatalf("a failed test must be an error, got %v", err)
+	}
+	if err := c.RemoveConnection(ctx, "work"); err != nil {
+		t.Fatal(err)
+	}
+	if got := fmt.Sprint(seen); got != "[GET /connections POST /connections POST /connections/work/test DELETE /connections/work]" {
+		t.Fatalf("routes: %s", got)
+	}
+}
