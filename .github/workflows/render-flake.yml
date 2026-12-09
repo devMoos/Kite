@@ -43,8 +43,10 @@ jobs:
       - name: repeat the CI test step
         shell: bash
         run: |
+          order="before after"; [ $(( ${{ matrix.shard }} % 2 )) = 1 ] && order="after before"
+          echo "fontconfig cache: $(ls ~/.cache/fontconfig 2>/dev/null | wc -l) files"
           for i in 1 2 3 4 5; do
-            for side in before after; do
+            for side in $order; do
               dir=$PWD; [ $side = before ] && dir=$PWD/../before
               ( cd $dir && go test -race -count=1 -json ./... 2>/dev/null ) > run.json || true
               r=$(grep '"Test":"TestRenderPage"' run.json | grep -E '"Action":"(pass|fail|skip)"' | sed -E 's/.*"Action":"([a-z]+)".*"Elapsed":([0-9.]+).*/\1 \2s/')
@@ -53,7 +55,8 @@ jobs:
             done
           done
           echo "---"; grep RESULT results.txt
-          ls hangs; for f in hangs/*; do echo "== $f"; cat $f; done
+          echo "fontconfig cache: $(ls ~/.cache/fontconfig 2>/dev/null | wc -l) files"
+          for f in hangs/*.txt; do [ -e "$f" ] && { echo "== $f"; cat "$f"; }; done; true
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -61,3 +64,34 @@ jobs:
           path: |
             results.txt
             hangs/
+  cold:
+    # where a cold Chrome start spends its time on a fresh runner
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    runs-on: ubuntu-latest
+    steps:
+      - name: first and second Chrome start, traced
+        shell: bash
+        run: |
+          sudo apt-get install -y -qq strace >/dev/null 2>&1 || true
+          mkdir -p www out
+          echo '<html><body><div id="app">loading</div><script>setTimeout(()=>{document.getElementById("app").textContent="rendered by "+(6*7)},50)</script></body></html>' > www/index.html
+          python3 -m http.server 8765 --directory www >/dev/null 2>&1 & sleep 1
+          echo "fontconfig cache before: $(ls ~/.cache/fontconfig 2>/dev/null | wc -l)"
+          for n in 1 2 3; do
+            s=$(date +%s.%N)
+            strace -f -tt -e trace=openat,execve,connect -o out/trace$n.txt google-chrome --headless=new --disable-gpu --no-first-run --no-default-browser-check --disable-extensions --user-data-dir=$(mktemp -d) --virtual-time-budget=1500 --dump-dom --enable-logging=stderr --v=0 http://127.0.0.1:8765/ > out/dom$n.html 2> out/err$n.txt
+            echo "START $n: $(echo "$(date +%s.%N)-$s" | bc)s rendered=$(grep -c 'rendered by 42' out/dom$n.html)"
+          done
+          echo "fontconfig cache after: $(ls ~/.cache/fontconfig 2>/dev/null | wc -l)"
+          # the biggest gaps between syscalls in the first start, with what came before
+          awk '{split($2,t,":"); s=t[1]*3600+t[2]*60+t[3]; if (p!="" && s-p>0.5) printf "GAP %.2fs before: %s\nafter: %s\n", s-p, prev, substr($0,1,220); p=s; prev=substr($0,1,220)}' out/trace1.txt | head -40
+          echo "files opened, first start: $(grep -c openat out/trace1.txt); third: $(grep -c openat out/trace3.txt)"
+          grep -o 'openat([^"]*"[^"]*' out/trace1.txt | sed 's/.*"//' | awk -F/ '{print "/"$2"/"$3"/"$4}' | sort | uniq -c | sort -rn | head -12
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: cold-${{ matrix.shard }}
+          path: out/
