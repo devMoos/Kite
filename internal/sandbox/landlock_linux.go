@@ -92,12 +92,12 @@ func landlockChild(encoded string, argv []string) error {
 	if abi == 0 {
 		return errors.New("this kernel has no Landlock")
 	}
-	attr := unix.LandlockRulesetAttr{Access_fs: llAll(abi)}
-	size := unsafe.Sizeof(attr.Access_fs)
+	attr := unix.LandlockRulesetAttr{Handled_access_fs: llAll(abi)}
+	size := unsafe.Sizeof(attr.Handled_access_fs)
 	if abi >= 4 {
-		size = unsafe.Offsetof(attr.Access_net) + unsafe.Sizeof(attr.Access_net)
+		size = unsafe.Offsetof(attr.Handled_access_net) + unsafe.Sizeof(attr.Handled_access_net)
 		if rules.NoNet {
-			attr.Access_net = unix.LANDLOCK_ACCESS_NET_BIND_TCP | unix.LANDLOCK_ACCESS_NET_CONNECT_TCP
+			attr.Handled_access_net = unix.LANDLOCK_ACCESS_NET_BIND_TCP | unix.LANDLOCK_ACCESS_NET_CONNECT_TCP
 		}
 	}
 	fd, _, errno := unix.Syscall(unix.SYS_LANDLOCK_CREATE_RULESET, uintptr(unsafe.Pointer(&attr)), size, 0)

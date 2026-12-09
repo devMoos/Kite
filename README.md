@@ -33,11 +33,11 @@ You see every step, cost and permission decision in the CLI, the web dashboard o
 | Windows (ARM) | [kite-windows-arm64.exe](https://github.com/devmoos/kite/releases/latest/download/kite-windows-arm64.exe) |
 | Linux, macOS | on the [latest release](https://github.com/devmoos/kite/releases/latest) page, or the install script below |
 
-`kite.exe` is a single file: put it in a folder on your `PATH` (or let the PowerShell script below do it) and run `kite` in a terminal. Check the download against `checksums.txt` of the release (`Get-FileHash kite-windows-amd64.exe`). The file is not code-signed, so Windows SmartScreen may warn the first time: *More info*, then *Run anyway*.
+`kite.exe` is a single file: put it in a folder on your `PATH` (or let the PowerShell script below do it) and run `kite` in a terminal. Check the download against `checksums.txt` of the release (`Get-FileHash kite-windows-amd64.exe`). The file is not code-signed, so Windows SmartScreen may warn the first time: *More info*, then *Run anyway*. On Windows 11 with **Smart App Control** turned on, an unsigned program is blocked with no way to run it. Use Kite in WSL instead (`wsl --install`, then the Linux install script below), or turn Smart App Control off under *Windows Security → App & browser control*. On older Windows 11 builds, turning it back on requires reinstalling Windows.
 
 ## Install
 
-**From source (any OS, Go 1.24+):**
+**From source (any OS, Go 1.26+):**
 
 ```bash
 go install github.com/devmoos/kite/cmd/kite@latest
