@@ -81,6 +81,7 @@ A shell command can also come across a protected file without naming it (`grep -
 
 - Provider and plugin keys live in `secrets.enc`, encrypted with AES-256-GCM using a random 32-byte master key.
 - On Unix the master key is a 0600 file in a 0700 directory. On Windows it is additionally wrapped with DPAPI, so another Windows user cannot decrypt it.
+- Connection tokens (`kite connect`) live in `connections.enc`, a separate store under the same master key and passphrase. A secret's name cannot address them. They are sent only to the provider's own host: redirects and "next page" addresses that name another host are not followed. See [CONNECTIONS.md](CONNECTIONS.md).
 - `kite auth set` reads keys with hidden input. Keys never appear in `config.yaml`.
 - HTTP API keys are stored only as SHA-256 hashes.
 
@@ -104,6 +105,7 @@ A shell command can also come across a protected file without naming it (`grep -
 - The isolation code is exercised in CI on all three systems: tests start real commands under bubblewrap, Landlock, `sandbox-exec` and the Windows job object with a low-integrity token, and check that a write outside the workspace fails, hidden credentials cannot be read, read-only paths stay unchanged (bubblewrap, `sandbox-exec`) and the network is closed unless allowed (not on Windows). The agent's own tests run under the runner's isolation too, and on Linux once more with bubblewrap taken away, under Landlock. That is a runner, not your machine: `kite doctor` reports what is active for you. The AppArmor restriction of Ubuntu 23.10 and later itself is not reproduced in CI; the fallback is tested by removing bubblewrap.
 - On Windows a path that starts at the drive root without naming the drive (`/tmp/out`, `\Windows\x`) is treated as outside the workspace. A single `/name` among a command's arguments is read as a switch, not a path.
 - The shell parser is conservative but it is not a full POSIX or PowerShell parser. Anything it cannot understand is escalated to ask, never allowed.
+- A connected service is as trustworthy as its answers: text that comes back from an API is untrusted input to the model like a fetched page. Reads through a connection are allowed without asking, so a connection can be used to read whatever its token can read; give tokens the narrowest scopes that do the job.
 - Prompt injection can still make the model *propose* harmful actions. Kite's job is to make sure those proposals are visible, gated and logged.
 
 Report security issues privately to the repository owner.

@@ -1,0 +1,348 @@
+name: github
+title: GitHub
+docs: https://docs.github.com/en/rest
+base_url: https://api.github.com
+auth:
+  type: bearer
+  help: A personal access token (Settings, Developer settings, Personal access tokens) or an OAuth app's client ID.
+oauth:
+  authorize_url: https://github.com/login/oauth/authorize
+  token_url: https://github.com/login/oauth/access_token
+  scopes: [repo, read:org]
+headers:
+  Accept: application/vnd.github+json
+  X-GitHub-Api-Version: "2022-11-28"
+test: /user
+pagination:
+  type: link
+operations:
+  - name: get_me
+    description: The account the connection belongs to.
+    path: /user
+    pick: [login, name, email, html_url]
+  - name: list_my_repos
+    description: Repositories the account can access.
+    path: /user/repos
+    paginate: true
+    pick: [full_name, private, description, default_branch, updated_at, html_url]
+    params:
+      - {name: sort, enum: [created, updated, pushed, full_name]}
+      - {name: per_page, type: integer, default: 30, description: "Results per page, at most 100."}
+      - {name: page, type: integer}
+  - name: get_repo
+    description: One repository.
+    path: /repos/{owner}/{repo}
+    pick: [full_name, private, description, default_branch, open_issues_count, stargazers_count, language, pushed_at, html_url]
+    params:
+      - {name: owner, required: true}
+      - {name: repo, required: true}
+  - name: search_repos
+    description: Search repositories with GitHub's search syntax.
+    path: /search/repositories
+    paginate: true
+    items: items
+    pick: [full_name, description, stargazers_count, language, html_url]
+    params:
+      - {name: q, required: true, description: "Search query, e.g. \"topic:cli language:go\"."}
+      - {name: sort, enum: [stars, forks, updated]}
+      - {name: per_page, type: integer, default: 20}
+      - {name: page, type: integer}
+  - name: search_code
+    description: Search code with GitHub's search syntax.
+    path: /search/code
+    paginate: true
+    items: items
+    pick: [path, repository.full_name, html_url]
+    params:
+      - {name: q, required: true, description: "Search query, e.g. \"addEventListener repo:owner/name\"."}
+      - {name: per_page, type: integer, default: 20}
+      - {name: page, type: integer}
+  - name: search_issues
+    description: Search issues and pull requests with GitHub's search syntax.
+    path: /search/issues
+    paginate: true
+    items: items
+    pick: [number, title, state, user.login, repository_url, html_url, updated_at]
+    params:
+      - {name: q, required: true, description: "Search query, e.g. \"is:open is:pr author:name repo:owner/name\"."}
+      - {name: sort, enum: [comments, created, updated]}
+      - {name: per_page, type: integer, default: 20}
+      - {name: page, type: integer}
+  - name: get_file
+    description: A file or directory listing from a repository. File content comes base64-encoded in "content".
+    path: /repos/{owner}/{repo}/contents/{path}
+    params:
+      - {name: owner, required: true}
+      - {name: repo, required: true}
+      - {name: path, required: true, slashes: true, description: Path inside the repository.}
+      - {name: ref, description: "Branch, tag or commit; the default branch when left out."}
+  - name: put_file
+    description: Create or replace a file in a repository with one commit.
+    method: PUT
+    path: /repos/{owner}/{repo}/contents/{path}
+    params:
+      - {name: owner, required: true}
+      - {name: repo, required: true}
+      - {name: path, required: true, slashes: true}
+      - {name: message, required: true, description: Commit message.}
+      - {name: content, required: true, description: "New file content, base64-encoded."}
+      - {name: sha, description: Blob SHA of the file being replaced; required when the file exists.}
+      - {name: branch}
+  - name: list_branches
+    description: Branches of a repository.
+    path: /repos/{owner}/{repo}/branches
+    paginate: true
+    pick: [name, protected, commit.sha]
+    params:
+      - {name: owner, required: true}
+      - {name: repo, required: true}
+      - {name: per_page, type: integer, default: 30}
+      - {name: page, type: integer}
+  - name: list_commits
+    description: Commits of a repository, newest first.
+    path: /repos/{owner}/{repo}/commits
+    paginate: true
+    pick: [sha, commit.message, commit.author.name, commit.author.date, html_url]
+    params:
+      - {name: owner, required: true}
+      - {name: repo, required: true}
+      - {name: sha, description: Branch or commit to start from.}
+      - {name: path, description: Only commits touching this path.}
+      - {name: author}
+      - {name: since, description: ISO 8601 time.}
+      - {name: per_page, type: integer, default: 30}
+      - {name: page, type: integer}
+  - name: get_commit
+    description: One commit with its changed files.
+    path: /repos/{owner}/{repo}/commits/{ref}
+    pick: [sha, commit.message, commit.author.name, commit.author.date, stats, files.filename, files.status, html_url]
+    params:
+      - {name: owner, required: true}
+      - {name: repo, required: true}
+      - {name: ref, required: true}
+  - name: list_issues
+    description: Issues of a repository. Pull requests are included; they carry a pull_request field.
+    path: /repos/{owner}/{repo}/issues
+    paginate: true
+    pick: [number, title, state, user.login, labels.name, assignees.login, comments, created_at, updated_at, html_url, pull_request.html_url]
+    params:
+      - {name: owner, required: true}
+      - {name: repo, required: true}
+      - {name: state, enum: [open, closed, all]}
+      - {name: labels, description: Comma-separated label names.}
+      - {name: assignee}
+      - {name: since, description: ISO 8601 time.}
+      - {name: per_page, type: integer, default: 30}
+      - {name: page, type: integer}
+  - name: get_issue
+    description: One issue with its text.
+    path: /repos/{owner}/{repo}/issues/{number}
+    pick: [number, title, state, body, user.login, labels.name, assignees.login, milestone.title, comments, created_at, updated_at, closed_at, html_url]
+    params:
+      - {name: owner, required: true}
+      - {name: repo, required: true}
+      - {name: number, type: integer, required: true}
+  - name: create_issue
+    description: Open a new issue.
+    method: POST
+    path: /repos/{owner}/{repo}/issues
+    pick: [number, title, html_url]
+    params:
+      - {name: owner, required: true}
+      - {name: repo, required: true}
+      - {name: title, required: true}
+      - {name: body}
+      - {name: labels, type: array}
+      - {name: assignees, type: array}
+  - name: update_issue
+    description: Change an issue's title, text, state, labels or assignees.
+    method: PATCH
+    path: /repos/{owner}/{repo}/issues/{number}
+    pick: [number, title, state, html_url]
+    params:
+      - {name: owner, required: true}
+      - {name: repo, required: true}
+      - {name: number, type: integer, required: true}
+      - {name: title}
+      - {name: body}
+      - {name: state, enum: [open, closed]}
+      - {name: state_reason, enum: [completed, not_planned, reopened]}
+      - {name: labels, type: array}
+      - {name: assignees, type: array}
+  - name: list_issue_comments
+    description: Comments on an issue or pull request.
+    path: /repos/{owner}/{repo}/issues/{number}/comments
+    paginate: true
+    pick: [id, user.login, body, created_at, html_url]
+    params:
+      - {name: owner, required: true}
+      - {name: repo, required: true}
+      - {name: number, type: integer, required: true}
+      - {name: per_page, type: integer, default: 30}
+      - {name: page, type: integer}
+  - name: add_issue_comment
+    description: Comment on an issue or pull request.
+    method: POST
+    path: /repos/{owner}/{repo}/issues/{number}/comments
+    pick: [id, html_url]
+    params:
+      - {name: owner, required: true}
+      - {name: repo, required: true}
+      - {name: number, type: integer, required: true}
+      - {name: body, required: true}
+  - name: list_pull_requests
+    description: Pull requests of a repository.
+    path: /repos/{owner}/{repo}/pulls
+    paginate: true
+    pick: [number, title, state, draft, user.login, head.ref, base.ref, created_at, updated_at, html_url]
+    params:
+      - {name: owner, required: true}
+      - {name: repo, required: true}
+      - {name: state, enum: [open, closed, all]}
+      - {name: head, description: "Filter by head, as user:branch."}
+      - {name: base}
+      - {name: per_page, type: integer, default: 30}
+      - {name: page, type: integer}
+  - name: get_pull_request
+    description: One pull request with its text and merge state.
+    path: /repos/{owner}/{repo}/pulls/{number}
+    pick: [number, title, state, draft, body, user.login, head.ref, head.sha, base.ref, mergeable, mergeable_state, merged, additions, deletions, changed_files, html_url]
+    params:
+      - {name: owner, required: true}
+      - {name: repo, required: true}
+      - {name: number, type: integer, required: true}
+  - name: list_pull_request_files
+    description: Files a pull request changes, with their patches.
+    path: /repos/{owner}/{repo}/pulls/{number}/files
+    paginate: true
+    pick: [filename, status, additions, deletions, patch]
+    params:
+      - {name: owner, required: true}
+      - {name: repo, required: true}
+      - {name: number, type: integer, required: true}
+      - {name: per_page, type: integer, default: 30}
+      - {name: page, type: integer}
+  - name: create_pull_request
+    description: Open a pull request.
+    method: POST
+    path: /repos/{owner}/{repo}/pulls
+    pick: [number, title, html_url]
+    params:
+      - {name: owner, required: true}
+      - {name: repo, required: true}
+      - {name: title, required: true}
+      - {name: head, required: true, description: "Branch with the changes (user:branch across forks)."}
+      - {name: base, required: true, description: Branch to merge into.}
+      - {name: body}
+      - {name: draft, type: boolean}
+  - name: update_pull_request
+    description: Change a pull request's title, text, base or state.
+    method: PATCH
+    path: /repos/{owner}/{repo}/pulls/{number}
+    pick: [number, title, state, html_url]
+    params:
+      - {name: owner, required: true}
+      - {name: repo, required: true}
+      - {name: number, type: integer, required: true}
+      - {name: title}
+      - {name: body}
+      - {name: state, enum: [open, closed]}
+      - {name: base}
+  - name: merge_pull_request
+    description: Merge a pull request.
+    method: PUT
+    path: /repos/{owner}/{repo}/pulls/{number}/merge
+    destructive: true
+    params:
+      - {name: owner, required: true}
+      - {name: repo, required: true}
+      - {name: number, type: integer, required: true}
+      - {name: merge_method, enum: [merge, squash, rebase]}
+      - {name: commit_title}
+      - {name: commit_message}
+  - name: create_review
+    description: Review a pull request (approve, request changes or comment).
+    method: POST
+    path: /repos/{owner}/{repo}/pulls/{number}/reviews
+    pick: [id, state, html_url]
+    params:
+      - {name: owner, required: true}
+      - {name: repo, required: true}
+      - {name: number, type: integer, required: true}
+      - {name: event, required: true, enum: [APPROVE, REQUEST_CHANGES, COMMENT]}
+      - {name: body}
+  - name: list_check_runs
+    description: Check runs (CI results) for a commit, branch or tag.
+    path: /repos/{owner}/{repo}/commits/{ref}/check-runs
+    paginate: true
+    items: check_runs
+    pick: [id, name, status, conclusion, started_at, completed_at, html_url]
+    params:
+      - {name: owner, required: true}
+      - {name: repo, required: true}
+      - {name: ref, required: true}
+      - {name: per_page, type: integer, default: 30}
+      - {name: page, type: integer}
+  - name: list_workflow_runs
+    description: GitHub Actions workflow runs of a repository.
+    path: /repos/{owner}/{repo}/actions/runs
+    paginate: true
+    items: workflow_runs
+    pick: [id, name, head_branch, head_sha, status, conclusion, event, created_at, html_url]
+    params:
+      - {name: owner, required: true}
+      - {name: repo, required: true}
+      - {name: branch}
+      - {name: status}
+      - {name: per_page, type: integer, default: 20}
+      - {name: page, type: integer}
+  - name: rerun_failed_jobs
+    description: Run the failed jobs of a workflow run again.
+    method: POST
+    path: /repos/{owner}/{repo}/actions/runs/{run_id}/rerun-failed-jobs
+    params:
+      - {name: owner, required: true}
+      - {name: repo, required: true}
+      - {name: run_id, type: integer, required: true}
+  - name: list_releases
+    description: Releases of a repository.
+    path: /repos/{owner}/{repo}/releases
+    paginate: true
+    pick: [id, tag_name, name, draft, prerelease, published_at, html_url]
+    params:
+      - {name: owner, required: true}
+      - {name: repo, required: true}
+      - {name: per_page, type: integer, default: 30}
+      - {name: page, type: integer}
+  - name: create_release
+    description: Publish a release for a tag.
+    method: POST
+    path: /repos/{owner}/{repo}/releases
+    pick: [id, tag_name, html_url]
+    params:
+      - {name: owner, required: true}
+      - {name: repo, required: true}
+      - {name: tag_name, required: true}
+      - {name: name}
+      - {name: body}
+      - {name: target_commitish, description: Branch or commit the tag is made from when it does not exist.}
+      - {name: draft, type: boolean}
+      - {name: prerelease, type: boolean}
+  - name: create_branch
+    description: Create a branch at a commit.
+    method: POST
+    path: /repos/{owner}/{repo}/git/refs
+    params:
+      - {name: owner, required: true}
+      - {name: repo, required: true}
+      - {name: ref, required: true, description: "Full ref name: refs/heads/<branch>."}
+      - {name: sha, required: true, description: Commit the branch starts at.}
+  - name: list_notifications
+    description: The account's notifications.
+    path: /notifications
+    paginate: true
+    pick: [id, reason, unread, subject.title, subject.type, repository.full_name, updated_at]
+    params:
+      - {name: all, type: boolean, description: Include read ones.}
+      - {name: per_page, type: integer, default: 30}
+      - {name: page, type: integer}

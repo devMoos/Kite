@@ -1,0 +1,157 @@
+# Connections
+
+A connection gives the agent a service's API as tools: one tool per operation, with its own argument schema. Kite adds the credentials to each request; the model never sees them.
+
+```
+kite connect providers            # what can be connected
+kite connect show github          # its operations
+kite connect add github           # asks for a token, tries it, saves it encrypted
+kite connect                      # what is connected
+kite connect test github
+kite connect call github list_issues '{"owner":"cli","repo":"cli"}'
+kite connect remove github
+```
+
+After `kite connect add github` the agent has tools named `api__github__list_issues`, `api__github__create_issue` and so on, plus `api__github__request` for anything the definition has no operation for.
+
+## What the agent may do
+
+| Call | Without asking |
+|---|---|
+| An operation that only reads (`GET`, a GraphQL query) | yes, when the network is enabled |
+| An operation that changes data | no: you are asked, once or for the session |
+| Any connection tool while `policy.network` is off | no: you are asked |
+| Any change in read-only mode | refused |
+
+Connection tools pass the same policy gate, audit log and receipts as every other tool.
+
+## Credentials
+
+- Stored in the vault's own space (`connections.enc` in the Kite directory), encrypted with the vault's master key. A passphrase on the vault (`kite secrets lock`) covers connections too.
+- Kept apart from secrets: a `{{secret:NAME}}` placeholder cannot reach a connection's token.
+- Sent only to the provider's own host. A redirect to another host is refused, and a "next page" address that names another host is not followed.
+- Added to the redactor, so a service that repeats the token in an answer does not show it to the model.
+- A token given with `--token-env VAR` or typed at the prompt never appears in your shell history. Do not pass tokens as arguments.
+- `kite secrets export` does not include connections. Connect again on the other machine.
+
+## Signing in
+
+**A token or key** (works for every provider):
+
+```
+kite connect add slack                       # asks for the token
+kite connect add linear --token-env LINEAR_KEY
+kite connect add jira --set site=acme --user me@example.com --token-env JIRA_TOKEN
+```
+
+**OAuth in the browser**, with an OAuth app you registered at the service:
+
+```
+kite connect add github --client-id Iv1.abc --client-secret-env GH_SECRET
+```
+
+Kite prints an address, you approve in a browser, and the browser is sent back to `http://127.0.0.1:8737/callback` (change the port with `--port`). That address must be registered as the redirect address of your OAuth app. Kite uses PKCE, checks the `state` value, and renews the token itself when the service issues a refresh token.
+
+A service that only accepts an `https` redirect address: register any page you control, pass it as `--redirect https://...`, and paste the address the browser ends on.
+
+**Client credentials** (machine-to-machine), where the provider defines it: `--client-id` and `--client-secret-env`.
+
+Several accounts of one service: `kite connect add github --name work`. The tools are then `api__work__...`.
+
+## Fewer model round trips
+
+- Several tool calls in one reply run together. Calls that only read run at the same time (eight at once); calls that change something run alone, in the order the model gave. A reply with three reads, a write and two more reads runs the three reads together, then the write, then the two reads.
+- A list operation takes `pages`: up to 20 pages are fetched and merged in one call.
+- Answers are cut down to the fields the operation picks. `all_fields: true` returns everything.
+- With many tools connected, their schemas are not sent on every request. The model finds what it needs with `find_tools` (one search can name everything the task needs) and only those are sent afterwards. The threshold is `plugins.defer_above` (default 25 app tools).
+
+## Limits and retries
+
+- `429`, and `502`/`503`/`504` on a read, are retried up to three times. `Retry-After` and GitHub-style reset headers are honoured up to 30 seconds; a longer wait is reported to the model instead of slept.
+- A change that fails with a server error is not repeated: it may have happened.
+- Answers over 8 MB are refused.
+
+## What is not there
+
+- No webhooks, no background sync, no hosted OAuth apps: Kite does not run a service, so you bring your own token or OAuth client.
+- Built-in definitions were written from the services' public API references. They are checked for form by tests, and the engine is tested against a local stand-in, but most definitions have not been run against the live service. When an operation is wrong, `api__<name>__request` still reaches the API, and a corrected definition in your providers directory replaces the built-in one.
+- Two Kite processes renewing the same token at the same moment can still collide at services that allow a refresh token only once. Kite reads the stored token before renewing, which makes this rare, not impossible.
+
+## Writing a provider
+
+A provider is one YAML file. Put yours in `<kite dir>/providers/<name>.yaml` (`kite connect providers` prints the directory). A file with the name of a built-in provider replaces it. Unknown fields and inconsistent definitions are rejected when the file is loaded, with the reason.
+
+```yaml
+name: desk                       # lower-case; part of every tool name
+title: Desk
+docs: https://desk.example.com/api
+base_url: https://{site}.desk.example.com/api/v2   # https only (http for localhost)
+vars:                            # values that differ per account: --set site=acme
+  - {name: site, description: "The part before .desk.example.com"}
+auth:
+  type: bearer                   # bearer | header | query | basic | none
+  help: "Create a token under Settings, API."
+  # name: X-Api-Key              # header or query parameter, for header and query
+  # prefix: "Token "             # before the token; "Bearer " by default for bearer
+oauth:                           # optional: how to sign in through a browser
+  authorize_url: https://desk.example.com/oauth/authorize
+  token_url: https://desk.example.com/oauth/token
+  scopes: [tickets.read, tickets.write]
+  # grant: client_credentials   # instead of the browser
+  # pkce: false                  # for servers that reject PKCE
+  # client_auth: basic           # client ID and secret in a Basic header
+  # scope_separator: ","
+  # params: {access_type: offline}
+  # token_path: authed_user.access_token
+headers:
+  Accept: application/json
+encoding: json                   # json (default) or form
+ok_field: ok                     # for APIs that answer 200 with {"ok": false}
+error_field: error
+test: /me                        # harmless GET that proves the credentials
+pagination:
+  type: cursor                   # link | cursor | offset | page
+  cursor_path: meta.next         # where the next cursor is in the answer
+  cursor_param: cursor           # the parameter that takes it
+  # more_path: has_more          # boolean that is false on the last page
+  # last_item: id                # instead of cursor_path: continue after the last item's id
+  # offset_param: startAt, limit_param: maxResults    (offset)
+  # page_param: page, limit_param: per_page           (page)
+  # in: body                     # when the parameter goes in the body
+operations:
+  - name: list_tickets
+    description: Open tickets, newest first.
+    path: /tickets               # method defaults to GET
+    paginate: true
+    items: tickets               # where the list is; leave out when the answer is the list
+    pick: [id, subject, status, requester.email]
+    params:
+      - {name: status, enum: [open, pending, solved]}
+      - {name: per_page, type: integer, default: 50}
+  - name: create_ticket
+    description: Open a ticket.
+    method: POST
+    path: /tickets
+    params:
+      - {name: subject, required: true}
+      - {name: body, as: comment.body}        # nested in the JSON body
+      - {name: tags, type: array}
+  - name: delete_ticket
+    description: Delete a ticket for good.
+    method: DELETE
+    path: /tickets/{id}
+    destructive: true
+    params:
+      - {name: id, type: integer, required: true}
+```
+
+Rules worth knowing:
+
+- A parameter goes where it fits: into the path when the path names it, otherwise the query for `GET`, `HEAD` and `DELETE`, otherwise the body. `in: query|body|header|path` overrides.
+- A path value is escaped, slashes included (`group/project` becomes `group%2Fproject`). `slashes: true` keeps them, for a file path. `.` and `..` are refused.
+- `as:` is the name on the wire. In a JSON body a dotted name builds nested objects.
+- An operation is read-only when it is a `GET` or `HEAD`, or a GraphQL query. `read_only: true` marks a `POST` that only searches. `destructive: true` is shown to the user when asked.
+- GraphQL: give the document in `graphql:` and the path of the endpoint; the parameters become its variables, and `errors` in the answer fail the call.
+- `pick` paths go through lists: `labels.name` gives the names of all labels.
+- With `cursor`, `offset` and `page` paging the paging parameter is added to list operations by itself. With `link` paging declare `page` yourself when the API has it.
+- In a `{...}` mapping, quote any text that contains a comma or a colon.

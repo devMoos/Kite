@@ -1,0 +1,80 @@
+name: supabase
+title: Supabase
+docs: https://supabase.com/docs/reference/api/introduction
+base_url: https://api.supabase.com
+auth:
+  type: bearer
+  help: A personal access token from the Supabase dashboard (Account, Access Tokens). This is the Management API, not a project's own data API.
+test: /v1/projects
+operations:
+  - name: list_organizations
+    description: Organizations the account belongs to.
+    path: /v1/organizations
+  - name: list_projects
+    description: All projects of the account.
+    path: /v1/projects
+    pick: [id, name, organization_id, region, status, created_at]
+  - name: get_project
+    description: One project.
+    path: /v1/projects/{ref}
+    pick: [id, name, organization_id, region, status, database.host, database.version, created_at]
+    params:
+      - {name: ref, required: true, description: Project reference ID.}
+  - name: get_project_health
+    description: Health of a project's services.
+    path: /v1/projects/{ref}/health
+    params:
+      - {name: ref, required: true}
+      - {name: services, type: array, required: true, description: "Any of: auth, db, pooler, realtime, rest, storage."}
+  - name: list_functions
+    description: Edge functions of a project.
+    path: /v1/projects/{ref}/functions
+    pick: [id, slug, name, status, version, updated_at]
+    params:
+      - {name: ref, required: true}
+  - name: get_function
+    description: One edge function.
+    path: /v1/projects/{ref}/functions/{slug}
+    params:
+      - {name: ref, required: true}
+      - {name: slug, required: true}
+  - name: list_branches
+    description: Database branches of a project.
+    path: /v1/projects/{ref}/branches
+    params:
+      - {name: ref, required: true}
+  - name: list_buckets
+    description: Storage buckets of a project.
+    path: /v1/projects/{ref}/storage/buckets
+    params:
+      - {name: ref, required: true}
+  - name: run_query
+    description: Run SQL against a project's database. It can change or delete data.
+    method: POST
+    path: /v1/projects/{ref}/database/query
+    destructive: true
+    params:
+      - {name: ref, required: true}
+      - {name: query, required: true, description: SQL to run.}
+  - name: run_readonly_query
+    description: Run SQL against a project's database in a read-only transaction.
+    method: POST
+    path: /v1/projects/{ref}/database/query
+    read_only: true
+    params:
+      - {name: ref, required: true}
+      - {name: query, required: true, description: SQL to run.}
+      - {name: read_only, type: boolean, default: true, description: Leave as it is.}
+  - name: pause_project
+    description: Pause a project. Its services stop until it is restored.
+    method: POST
+    path: /v1/projects/{ref}/pause
+    destructive: true
+    params:
+      - {name: ref, required: true}
+  - name: restore_project
+    description: Restore a paused project.
+    method: POST
+    path: /v1/projects/{ref}/restore
+    params:
+      - {name: ref, required: true}

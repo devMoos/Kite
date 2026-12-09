@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/devmoos/kite/internal/connect"
 	"github.com/devmoos/kite/internal/llm"
 	"github.com/devmoos/kite/internal/policy"
 	"github.com/devmoos/kite/internal/skills"
@@ -26,6 +27,12 @@ import (
 
 const pluginPrefix = "mcp__"
 
+// appTool reports whether name belongs to a plugin or a connected service,
+// as opposed to Kite's own tools.
+func appTool(name string) bool {
+	return strings.HasPrefix(name, pluginPrefix) || strings.HasPrefix(name, connect.ToolPrefix)
+}
+
 func (a *Agent) deferLimit() int {
 	if n := a.cfg.Plugins.DeferAbove; n > 0 {
 		return n
@@ -38,7 +45,7 @@ func (a *Agent) toolDefs() []llm.ToolDef {
 	all := a.reg.Defs()
 	apps := 0
 	for _, d := range all {
-		if strings.HasPrefix(d.Function.Name, pluginPrefix) {
+		if appTool(d.Function.Name) {
 			apps++
 		}
 	}
@@ -50,7 +57,7 @@ func (a *Agent) toolDefs() []llm.ToolDef {
 		name := d.Function.Name
 		switch {
 		case name == "find_tools" && !deferred:
-		case deferred && strings.HasPrefix(name, pluginPrefix) && !a.activeTools[name]:
+		case deferred && appTool(name) && !a.activeTools[name]:
 		default:
 			out = append(out, d)
 		}
@@ -63,8 +70,8 @@ type findTools struct{ a *Agent }
 func (findTools) Name() string { return "find_tools" }
 func (findTools) Def() llm.ToolDef {
 	return llm.ToolDef{Type: "function", Function: llm.FunctionDef{Name: "find_tools",
-		Description: "Many connected apps offer tools that are not listed here to save space. Describe what you need (e.g. \"create github issue\", \"query postgres\") and the matching app tools become available from your next step.",
-		Parameters:  json.RawMessage(`{"type":"object","properties":{"query":{"type":"string"},"limit":{"type":"integer","description":"default 5, max 10"}},"required":["query"]}`)}}
+		Description: "Many connected apps offer tools that are not listed here to save space. Describe what you need (e.g. \"create github issue\", \"query postgres\") and the matching app tools become available from your next step. Name everything the task needs in one query (\"github list issues create comment slack post message\") instead of searching once per tool.",
+		Parameters:  json.RawMessage(`{"type":"object","properties":{"query":{"type":"string"},"limit":{"type":"integer","description":"default 8, max 20"}},"required":["query"]}`)}}
 }
 
 type findArgs struct {
@@ -85,8 +92,11 @@ func (f findTools) Run(ctx context.Context, env *tools.Env, raw json.RawMessage)
 	if err := json.Unmarshal(raw, &args); err != nil {
 		return "", err
 	}
-	if args.Limit <= 0 || args.Limit > 10 {
-		args.Limit = 5
+	if args.Limit <= 0 {
+		args.Limit = 8
+	}
+	if args.Limit > 20 {
+		args.Limit = 20
 	}
 	words := strings.Fields(strings.ToLower(strings.NewReplacer("_", " ", "-", " ", ",", " ").Replace(args.Query)))
 	type hit struct {
@@ -95,7 +105,7 @@ func (f findTools) Run(ctx context.Context, env *tools.Env, raw json.RawMessage)
 	}
 	var hits []hit
 	for _, d := range f.a.reg.Defs() {
-		if !strings.HasPrefix(d.Function.Name, pluginPrefix) {
+		if !appTool(d.Function.Name) {
 			continue
 		}
 		name := strings.ToLower(strings.ReplaceAll(d.Function.Name, "_", " "))

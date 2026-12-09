@@ -131,7 +131,9 @@ Tokens live in an encrypted vault in `~/.kite` (optionally behind a passphrase).
 - **Web:** `fetch`, `http_request`, `web_search`, `render_page` (through a local Chrome).
 - **Method:** plan, `checkpoint` and `restore_checkpoint`, `calc`, memory, subagents, and `ask_user` when a decision is yours.
 
-Read-only calls of one step run in parallel.
+Calls of one step run together: everything that only reads at the same time, changes one by one in the order the model gave, also when a step mixes both.
+
+**Connections.** `kite connect add github` gives the agent a service's API as tools, one per operation (`api__github__create_issue`), with the credentials added by Kite and never shown to the model. Definitions for common services are built in (`kite connect providers`), and a service of your own is one YAML file. Reading is allowed, anything that changes data asks you first. See [docs/CONNECTIONS.md](docs/CONNECTIONS.md).
 
 **Apps.** The catalog (`kite plugin catalog`) has 23 MCP servers, from GitHub, GitLab, Slack, Notion and Stripe to Postgres, MongoDB, Redis and Kubernetes. They start in the background, so a task never waits for them, and the dashboard can test, turn off or remove each one. With many apps, their tools are looked up on demand instead of filling the prompt.
 
@@ -153,6 +155,7 @@ kite eval <suite.yaml>    run a task suite: pass rate, cost per solved task, tim
 kite auth set|list|remove <provider>
 kite models [--check]     models, prices, tiers, availability
 kite plugin add github    MCP plugins: add | list | catalog | remove | permissions | tools | enable | disable
+kite connect add github   service APIs as tools: providers | show | add | list | test | call | remove
 kite secrets              local vault: set | list | remove | lock | unlock | passwd | export | import
 kite skills               instructions loaded on demand: list | new <name> | show <name>
 kite receipt <session>    signed summary of a run (--verify <file> [--pubkey <hex>], checkable on any machine)
@@ -189,6 +192,7 @@ A TypeScript SDK (no dependencies, Node 18+ and browsers) is in [`sdk/typescript
 - [docs/API.md](docs/API.md): HTTP API
 - [docs/TOOLS.md](docs/TOOLS.md): every tool with its permission kind, plus skills, hooks and apps
 - [docs/SECURITYBOT.md](docs/SECURITYBOT.md): the built-in security-review agent and `kite security`
+- [docs/CONNECTIONS.md](docs/CONNECTIONS.md): connecting service APIs (tokens, OAuth), what the agent may do with them, writing a provider
 - [docs/SECRETS.md](docs/SECRETS.md): the local vault and how tasks use a secret without the model seeing it
 - [docs/AGENT-OS.md](docs/AGENT-OS.md): the "Agent OS" vision, item by item, and what is implemented
 

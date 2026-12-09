@@ -139,3 +139,11 @@ A hook passes the policy gate like any command, so in a strict mode it can be re
 With many apps, only the built-in tools are sent to the model, plus `find_tools`. That keeps the prompt small; the threshold is `plugins.defer_above` (25 app tools).
 
 The dashboard shows each catalog app with its service's logo, from [svg-logos](https://github.com/gilbarbara/logos) (CC0), [Simple Icons](https://simpleicons.org) (CC0) and [LobeHub Icons](https://github.com/lobehub/lobe-icons) (MIT). The logos are trademarks of their owners and only identify the service an app connects to. The MCP project's own reference servers (filesystem, fetch, memory, thinking, time) show the MCP logo; Context7 shows the logo of Upstash, which makes it.
+
+## Connections
+
+`kite connect add <provider>` turns a service's HTTP API into tools named `api__<connection>__<operation>`, one per operation, plus `api__<connection>__request` for anything else on that API. Their permission kind is `plugin`: an operation that only reads is allowed while the network is enabled, one that changes data asks. They count as app tools for `plugins.defer_above` and are found with `find_tools`. Details, the list of built-in providers and how to write one: [CONNECTIONS.md](CONNECTIONS.md).
+
+## Several calls in one step
+
+A reply may carry any number of tool calls. Reads, read-only app tools and stateless meta tools run at the same time, at most eight at once. Writes, commands, network requests and tools that change the run's own state (plan, memory, checkpoints, questions) run alone and in order. Results go back to the model in the order it asked.

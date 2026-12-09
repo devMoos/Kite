@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/devmoos/kite/internal/config"
+	"github.com/devmoos/kite/internal/connect"
 	"github.com/devmoos/kite/internal/cost"
 	"github.com/devmoos/kite/internal/llm"
 	"github.com/devmoos/kite/internal/mcp"
@@ -169,6 +170,8 @@ type Agent struct {
 	env      *tools.Env
 	mem      *memory.Memory
 	plugins  *mcp.Manager
+	// services lists the connected services for the system prompt.
+	services []string
 	redact   *vault.Redactor
 	// activeTools are the app tools the model asked for with find_tools (used
 	// only while there are too many app tools to send every schema).
@@ -426,7 +429,49 @@ func build(ctx context.Context, deps Deps, sess *store.Session, ws *sandbox.Work
 			})
 		}
 	}
+	if !opts.NoPlugins && parent == nil && deps.KiteDir != "" && deps.Vault != nil {
+		a.connectServices(deps.KiteDir, deps.Vault)
+	}
 	return a, nil
+}
+
+// connectServices gives the agent one tool per operation of every service
+// the user connected with "kite connect". The credentials stay in the
+// client; the redactor learns them so that an API that echoes a token back
+// cannot show it to the model.
+func (a *Agent) connectServices(kiteDir string, v *vault.Vault) {
+	store := connect.NewStore(v)
+	conns, err := store.List()
+	if err != nil {
+		a.emit("warning", map[string]any{"message": "connections: " + err.Error()})
+		return
+	}
+	if len(conns) == 0 {
+		return
+	}
+	catalog := connect.LoadCatalog(kiteDir)
+	for _, conn := range conns {
+		p, ok := catalog.Get(conn.Provider)
+		if !ok {
+			a.emit("warning", map[string]any{"message": fmt.Sprintf("connection %s: no provider called %s", conn.Name, conn.Provider)})
+			continue
+		}
+		for _, s := range conn.Secrets() {
+			a.redact.Add(s)
+		}
+		c := connect.NewClient(p, conn, store)
+		c.OnSecret = a.redact.Add
+		n := 0
+		for _, t := range connect.Tools(c) {
+			a.reg.Add(t)
+			n++
+		}
+		title := p.Title
+		if title == "" {
+			title = p.Name
+		}
+		a.services = append(a.services, fmt.Sprintf("%s (%s, %d tools)", conn.Name, title, n))
+	}
 }
 
 // Plugins reports the state of the session's apps.
@@ -871,6 +916,7 @@ Environment:
 How to work:
 1. For anything beyond a trivial answer, call update_plan first with short concrete steps, and keep it updated.
 2. Investigate before editing: list_files, search, read_file. For independent investigations use spawn_subagents.
+   Ask for everything you can in one step: several tool calls in the same reply run together (reads at the same time, changes in the order you gave), and each extra step costs a full model round trip. Read five files with five calls in one reply, not five replies.
 3. Make minimal, focused changes with edit_file (exact old_string from a fresh read_file) or write_file for new files.
 4. Run the project's tests/build/lint with run_shell or verify before finishing. Fix failures you caused.
 5. Use remember for durable facts, decisions, known bugs, preferences or reusable procedures worth keeping across sessions.
@@ -891,6 +937,9 @@ How to work:
 		for _, s := range list {
 			fmt.Fprintf(&sb, "- %s: %s\n", s.Name, s.Description)
 		}
+	}
+	if len(a.services) > 0 {
+		fmt.Fprintf(&sb, "\nConnected services: %s. Their tools are named api__<connection>__<operation>; when they are not listed among your tools, find them with find_tools. Authentication is added for you: never ask for or handle their credentials.\n", strings.Join(a.services, ", "))
 	}
 	if notes := memory.ProjectNotes(a.ws.Root); notes != "" {
 		fmt.Fprintf(&sb, "\nProject notes:\n%s", notes)

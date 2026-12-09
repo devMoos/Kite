@@ -25,46 +25,60 @@ type callOutcome struct {
 	toolErr string
 }
 
-// execToolCalls runs one assistant turn's tool calls. Read-only and meta calls
-// run in parallel; anything that writes, executes or talks to the outside world
-// runs sequentially in the order the model asked for.
+// maxParallelCalls bounds how many calls of one turn run at the same time,
+// so that a reply with fifty reads does not open fifty connections at once.
+const maxParallelCalls = 8
+
+// execToolCalls runs one assistant turn's tool calls. Calls that change
+// nothing (reads, meta calls, read-only app tools) run at the same time;
+// anything that writes, executes or changes the outside world runs alone, in
+// the order the model asked for. A turn that mixes both keeps that order: the
+// reads before a write finish before it starts, the reads after it see its
+// effect.
 func (a *Agent) execToolCalls(ctx context.Context, calls []llm.ToolCall) {
 	outcomes := make([]callOutcome, len(calls))
-	parallel := len(calls) > 1
-	kinds := make([]policy.Kind, len(calls))
+	safe := make([]bool, len(calls))
 	for i, c := range calls {
 		t, ok := a.reg.Get(c.Function.Name)
-		if !ok {
-			parallel = false
+		if !ok || !json.Valid([]byte(c.Function.Arguments)) {
 			continue
 		}
 		act, err := t.Action(a.env, json.RawMessage(c.Function.Arguments))
 		if err != nil {
 			continue
 		}
-		kinds[i] = act.Kind
-		if !parallelSafe(c.Function.Name, act) {
-			parallel = false
-		}
+		safe[i] = parallelSafe(c.Function.Name, act)
 	}
-	if parallel {
+	for i := 0; i < len(calls); {
+		if ctx.Err() != nil {
+			outcomes[i] = callOutcome{content: "cancelled", failed: true}
+			i++
+			continue
+		}
+		j := i + 1
+		if safe[i] {
+			for j < len(calls) && safe[j] {
+				j++
+			}
+		}
+		if j-i == 1 {
+			outcomes[i] = a.execOne(ctx, calls[i])
+			i = j
+			continue
+		}
 		var wg sync.WaitGroup
-		for i, c := range calls {
+		slots := make(chan struct{}, maxParallelCalls)
+		for k := i; k < j; k++ {
 			wg.Add(1)
-			go func(i int, c llm.ToolCall) {
+			slots <- struct{}{}
+			go func(k int) {
 				defer wg.Done()
-				outcomes[i] = a.execOne(ctx, c)
-			}(i, c)
+				defer func() { <-slots }()
+				outcomes[k] = a.execOne(ctx, calls[k])
+			}(k)
 		}
 		wg.Wait()
-	} else {
-		for i, c := range calls {
-			if ctx.Err() != nil {
-				outcomes[i] = callOutcome{content: "cancelled", failed: true}
-				continue
-			}
-			outcomes[i] = a.execOne(ctx, c)
-		}
+		i = j
 	}
 	failed := 0
 	msgs := make([]llm.Message, len(calls))

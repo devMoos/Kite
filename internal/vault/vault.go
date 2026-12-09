@@ -37,6 +37,33 @@ type Vault struct {
 	dir    string
 	mu     sync.Mutex
 	opened []byte // master key of a passphrase-locked vault, once unlocked
+	// A space is a second store under the same master key: root is the vault
+	// it belongs to and space its name. Both are empty for the vault itself.
+	root  *Vault
+	space string
+}
+
+// Space returns a separate store that shares this vault's master key, and
+// with it the passphrase lock, but none of its names: what is kept in a
+// space cannot be reached by a secret's name.
+func (v *Vault) Space(name string) *Vault {
+	return &Vault{dir: v.dir, root: v, space: name}
+}
+
+func (v *Vault) dataFile() string {
+	if v.space != "" {
+		return filepath.Join(v.dir, v.space+".enc")
+	}
+	return filepath.Join(v.dir, secretsFile)
+}
+
+// aad binds a ciphertext to the store it was written for, so a file of one
+// space cannot be passed off as another's.
+func (v *Vault) aad() []byte {
+	if v.space != "" {
+		return []byte("kite-vault-v1:" + v.space)
+	}
+	return []byte("kite-vault-v1")
 }
 
 // Open returns the vault in dir.
@@ -151,6 +178,11 @@ func (v *Vault) Values() []string {
 }
 
 func (v *Vault) masterKey(create bool) ([]byte, error) {
+	if v.root != nil {
+		v.root.mu.Lock()
+		defer v.root.mu.Unlock()
+		return v.root.masterKey(create)
+	}
 	path := filepath.Join(v.dir, keyFile)
 	data, err := os.ReadFile(path)
 	if err == nil && bytes.HasPrefix(data, []byte(lockMagic)) {
@@ -204,7 +236,7 @@ func (v *Vault) masterKey(create bool) ([]byte, error) {
 
 func (v *Vault) load() (map[string]string, error) {
 	m := map[string]string{}
-	data, err := os.ReadFile(filepath.Join(v.dir, secretsFile))
+	data, err := os.ReadFile(v.dataFile())
 	if errors.Is(err, os.ErrNotExist) {
 		return m, nil
 	}
@@ -222,7 +254,7 @@ func (v *Vault) load() (map[string]string, error) {
 	if len(data) < gcm.NonceSize() {
 		return nil, errors.New("secrets file is corrupt")
 	}
-	plain, err := gcm.Open(nil, data[:gcm.NonceSize()], data[gcm.NonceSize():], []byte("kite-vault-v1"))
+	plain, err := gcm.Open(nil, data[:gcm.NonceSize()], data[gcm.NonceSize():], v.aad())
 	if err != nil {
 		return nil, errors.New("cannot decrypt secrets (wrong master key or corrupt file)")
 	}
@@ -249,8 +281,8 @@ func (v *Vault) save(m map[string]string) error {
 	if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
 		return err
 	}
-	out := gcm.Seal(nonce, nonce, plain, []byte("kite-vault-v1"))
-	return writeAtomic(filepath.Join(v.dir, secretsFile), out)
+	out := gcm.Seal(nonce, nonce, plain, v.aad())
+	return writeAtomic(v.dataFile(), out)
 }
 
 func newGCM(key []byte) (cipher.AEAD, error) {
