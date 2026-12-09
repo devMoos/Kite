@@ -271,6 +271,23 @@ func TestGrantsAreScoped(t *testing.T) {
 			t.Errorf("%q rode on the pytest grant: %s", cmd, d)
 		}
 	}
+	// code given on the command line is approved as that line, not as the
+	// program: one approved "sh -c" is not a shell for the rest of the session
+	for _, pair := range [][2]string{
+		{"sh -c 'echo hi'", "sh -c 'cat ~/.bashrc; id'"},
+		{"python3 -c 'print(1)'", "python3 -c 'import os; os.system(\"id\")'"},
+		{"node -e '1'", "node -e 'process.exit()'"},
+		{"bash -lc 'make'", "bash -lc 'rm -r build'"},
+	} {
+		first := Action{Kind: KindExec, Command: pair[0]}
+		e.Grant(first)
+		if ask(first) != Allow {
+			t.Errorf("%q: the approved line itself is not covered", pair[0])
+		}
+		if d := ask(Action{Kind: KindExec, Command: pair[1]}); d != Ask {
+			t.Errorf("%q rode on the approval of %q: %s", pair[1], pair[0], d)
+		}
+	}
 	// a command Kite cannot read fully is granted as exactly that text
 	odd := Action{Kind: KindExec, Command: "cat $CONFIG"}
 	e.Grant(odd)
@@ -313,5 +330,46 @@ func TestDriveRootedWords(t *testing.T) {
 	}
 	if driveRooted("linux", "/tmp/out", true) {
 		t.Error("only Windows has drive-rooted paths")
+	}
+}
+
+// "Network on" is the internet. This machine, its local network and metadata
+// services are asked about unless they are on the allow list.
+func TestNetworkOnDoesNotCoverLocalTargets(t *testing.T) {
+	dir := t.TempDir()
+	ws, err := sandbox.NewWorkspace(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.Default().Policy
+	cfg.Network = true
+	e, err := New("workspace-write", cfg, ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fetch := func(e *Engine, u string) Decision { return e.Evaluate(Action{Kind: KindNetwork, URL: u}).Decision }
+	if d := fetch(e, "https://example.com/page"); d != Allow {
+		t.Fatalf("a public address with the network on: %s", d)
+	}
+	for _, u := range []string{
+		"http://127.0.0.1:7878/secrets", "http://localhost:3000/", "http://[::1]:8080/", "http://169.254.169.254/latest/meta-data/",
+		"http://metadata.google.internal/computeMetadata/v1/", "http://10.0.0.5/admin", "http://192.168.1.1/", "http://172.16.4.4/", "http://0.0.0.0:9000/",
+		"http://printer.local/", "http://intranet/", "http://[fe80::1]/",
+	} {
+		if d := fetch(e, u); d != Ask {
+			t.Errorf("%s was fetched without asking: %s", u, d)
+		}
+	}
+	// an allow list is the user's word: what is on it is fetched
+	cfg.NetworkAllow = []string{"localhost", "example.com"}
+	listed, err := New("workspace-write", cfg, ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := fetch(listed, "http://localhost:3000/"); d != Allow {
+		t.Errorf("localhost on the allow list: %s", d)
+	}
+	if d := fetch(listed, "http://127.0.0.1:3000/"); d != Ask {
+		t.Errorf("an address that is not on the allow list: %s", d)
 	}
 }

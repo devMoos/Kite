@@ -5,6 +5,7 @@ package policy
 
 import (
 	"fmt"
+	"net"
 	"net/url"
 	"path/filepath"
 	"regexp"
@@ -167,6 +168,11 @@ func (e *Engine) grantKeys(a Action) []string {
 			key := CommandName(seg.Words[0])
 			if len(seg.Words) > 1 && !strings.HasPrefix(seg.Words[1], "-") {
 				key += " " + seg.Words[1]
+			} else if runsCode[strings.TrimSuffix(strings.ToLower(key), ".exe")] {
+				// "sh -c …", "python -c …", "node -e …": the code is in the
+				// arguments, so the program's name says nothing about what runs.
+				// Approving one such line approves that line only.
+				return exact
 			}
 			keys = append(keys, "exec:"+key)
 		}
@@ -194,6 +200,15 @@ func (e *Engine) grantKeys(a Action) []string {
 	default:
 		return []string{string(a.Kind) + ":" + strings.Join(a.Paths, ",")}
 	}
+}
+
+// runsCode are programs that run code or another command given on their
+// command line.
+var runsCode = map[string]bool{
+	"sh": true, "bash": true, "zsh": true, "dash": true, "ksh": true, "fish": true, "cmd": true, "powershell": true, "pwsh": true,
+	"python": true, "python2": true, "python3": true, "node": true, "deno": true, "bun": true, "perl": true, "ruby": true, "php": true, "lua": true,
+	"awk": true, "gawk": true, "env": true, "xargs": true, "nohup": true, "timeout": true, "time": true, "nice": true, "watch": true,
+	"sudo": true, "doas": true, "su": true, "ssh": true, "docker": true, "podman": true, "kubectl": true, "osascript": true, "wsl": true,
 }
 
 // buildScripts run scripts that live in the project.
@@ -425,10 +440,36 @@ func (e *Engine) evalNetwork(a Action) Verdict {
 	if !e.cfg.Network {
 		return ask("network access is disabled; fetch " + u.Hostname() + "?")
 	}
-	if len(e.cfg.NetworkAllow) > 0 && !hostAllowed(u.Hostname(), e.cfg.NetworkAllow) {
-		return ask(u.Hostname() + " is not on the network allow list")
+	if len(e.cfg.NetworkAllow) > 0 {
+		if !hostAllowed(u.Hostname(), e.cfg.NetworkAllow) {
+			return ask(u.Hostname() + " is not on the network allow list")
+		}
+		return allow("on the network allow list")
+	}
+	// "The network is on" means the internet. An address on this machine or
+	// its own network (a dev server, an admin panel, a cloud metadata
+	// service) is a different thing to reach, and is asked about unless it
+	// was put on the allow list.
+	if localTarget(u.Hostname()) {
+		return ask(u.Hostname() + " is on this machine or its local network")
 	}
 	return allow("network enabled")
+}
+
+// localTarget reports whether host names this machine, its local network or
+// a metadata service: a literal loopback, private, link-local or unspecified
+// address, or a name that resolves only locally. A public name that resolves
+// to such an address is not caught here.
+func localTarget(host string) bool {
+	h := strings.ToLower(strings.TrimSuffix(host, "."))
+	if h == "" || h == "localhost" || strings.HasSuffix(h, ".localhost") || strings.HasSuffix(h, ".local") || strings.HasSuffix(h, ".internal") || !strings.Contains(h, ".") && net.ParseIP(h) == nil {
+		return true
+	}
+	ip := net.ParseIP(h)
+	if ip == nil {
+		return false
+	}
+	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified()
 }
 
 func (e *Engine) evalPlugin(a Action) Verdict {

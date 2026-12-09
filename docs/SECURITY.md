@@ -45,6 +45,8 @@ A shell command can also come across a protected file without naming it (`grep -
 
 **Approvals and grants.**
 - "Always allow" lasts for the session and covers only what was approved. A command is covered part by part (program and its first word), so approving `pytest` does not approve `pytest ; sh -c id`. A command with a variable, a path outside the workspace, a protected file or network use is covered only as exactly the same text. A write is covered for its directory; a protected file or a file outside the workspace only as that one file.
+- Code given on a command line (`sh -c …`, `python -c …`, `node -e …`, and the same for `env`, `xargs`, `ssh`, `docker` and other programs that run what they are handed) is approved as that exact line. Approving one `sh -c` does not approve the next.
+- With `policy.network: true`, requests to the internet are allowed; a target on this machine or its local network (`localhost`, loopback, private and link-local addresses such as the cloud metadata service at `169.254.169.254`, names ending in `.local` or `.internal`, single-label names) is still asked about, unless it is on `policy.network_allow`. The check reads the URL: a public name that resolves to a local address is not caught.
 - A grant can only turn *ask* into *allow*. It can never override *deny*.
 - Without a TTY and without `--yes`, `ask` becomes deny.
 - Subagents are read-only and can never ask.
@@ -64,7 +66,7 @@ A shell command can also come across a protected file without naming it (`grep -
   | Platform | `auto` uses | What it enforces |
   |---|---|---|
   | Linux | bubblewrap, if installed and usable | filesystem read-only outside the workspace, `/tmp` and build caches; `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.kube`, `~/.docker`, `~/.config/gcloud`, `~/.netrc`, `~/.npmrc`, Kite's own data and similar are replaced by empty mounts; the workspace's protected files are hidden; no network unless the policy allows it |
-  | Linux without usable bubblewrap | Landlock (kernel 5.13 or later) | writes only in the workspace, temp and build caches; the same credential places cannot be read; TCP is refused unless the policy allows the network (kernel 6.7 or later; UDP is not restricted). It cannot make a path inside the workspace read-only or hide a file inside it; forbidden changes are put back and protected values are hidden from output instead. Listing the home directory itself fails, files in it stay readable |
+  | Linux without usable bubblewrap | Landlock (kernel 5.13 or later) | writes only in the workspace, temp and build caches; the same credential places cannot be read; TCP is refused unless the policy allows the network (kernel 6.7 or later; UDP is not restricted). It cannot make a path inside the workspace read-only or hide a file inside it; forbidden changes are put back and protected values are hidden from output instead. Listing the home directory itself fails, files in it stay readable; if Kite's own directory lies inside a writable tree (`KITE_HOME` under `/tmp`), new entries cannot be created at the top of that tree |
   | macOS | `sandbox-exec` | writes only in the workspace, temp and build caches; the same credential places and the workspace's protected files cannot be read; no network unless allowed |
   | Windows | `strict`: a job object and a low-integrity token | every process a command starts ends with it; commands write only in the workspace, their own temp directory and existing build caches; the credential places are labelled unreadable for them. The network is not restricted |
 
