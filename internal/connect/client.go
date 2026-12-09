@@ -579,7 +579,8 @@ func (c *Client) once(ctx context.Context, r *request) (*Result, error) {
 	for k, v := range r.headers {
 		req.Header.Set(k, v)
 	}
-	if ctype != "" {
+	// a definition may name its own JSON media type (application/vnd.api+json)
+	if ctype != "" && (req.Header.Get("Content-Type") == "" || r.form) {
 		req.Header.Set("Content-Type", ctype)
 	}
 	// authentication goes on last: no definition and no argument can replace it

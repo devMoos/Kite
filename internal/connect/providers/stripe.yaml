@@ -9,6 +9,11 @@ encoding: form
 test: /balance
 # Lists answer {data: [...], has_more} and continue with starting_after = the
 # ID of the last item, so every list declares limit and starting_after itself.
+pagination:
+  type: cursor
+  last_item: id
+  cursor_param: starting_after
+  more_path: has_more
 operations:
   - name: get_balance
     description: The account's balance, available and pending, per currency.
@@ -17,6 +22,7 @@ operations:
   - name: list_customers
     description: Customers, newest first. For the next page pass the last ID as starting_after.
     path: /customers
+    paginate: true
     items: data
     pick: [id, email, name, description, created, currency, balance, delinquent]
     params:
@@ -61,6 +67,7 @@ operations:
   - name: list_payment_intents
     description: Payment intents, newest first.
     path: /payment_intents
+    paginate: true
     items: data
     pick: [id, amount, currency, status, customer, description, created, latest_charge]
     params:
@@ -99,6 +106,7 @@ operations:
   - name: list_charges
     description: Charges, newest first.
     path: /charges
+    paginate: true
     items: data
     pick: [id, amount, amount_refunded, currency, status, paid, refunded, customer, description, created, payment_intent, receipt_url]
     params:
@@ -115,6 +123,7 @@ operations:
   - name: list_invoices
     description: Invoices, newest first.
     path: /invoices
+    paginate: true
     items: data
     pick: [id, number, customer, status, currency, total, amount_due, amount_paid, created, due_date, hosted_invoice_url]
     params:
@@ -140,6 +149,7 @@ operations:
   - name: list_subscriptions
     description: Subscriptions. Canceled ones are left out unless status says otherwise.
     path: /subscriptions
+    paginate: true
     items: data
     pick: [id, customer, status, created, cancel_at_period_end, canceled_at, items.data.price.id, items.data.price.product, items.data.quantity]
     params:
@@ -165,6 +175,7 @@ operations:
   - name: list_products
     description: Products, newest first.
     path: /products
+    paginate: true
     items: data
     pick: [id, name, description, active, default_price, created]
     params:
@@ -183,6 +194,7 @@ operations:
   - name: list_prices
     description: Prices, newest first.
     path: /prices
+    paginate: true
     items: data
     pick: [id, product, active, currency, unit_amount, type, recurring.interval, recurring.interval_count, nickname]
     params:
@@ -204,6 +216,7 @@ operations:
   - name: list_refunds
     description: Refunds, newest first.
     path: /refunds
+    paginate: true
     items: data
     pick: [id, amount, currency, status, reason, charge, payment_intent, created]
     params:
