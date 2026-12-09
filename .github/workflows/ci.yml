@@ -34,6 +34,23 @@ jobs:
         if: runner.os != 'Windows'
       - run: go test ./...
         if: runner.os == 'Windows'
+      # the isolation tests once more by name, so the log shows that each ran
+      - name: isolation tests
+        shell: bash
+        run: go test -count=1 -v -run 'Isolation|WindowsJob|PutBack|HiddenFromCommandOutput|ShellWritesAreTracked|HiddenInside' ./internal/sandbox ./internal/agent | grep -E '^(=== RUN|--- |\s+--- |ok|FAIL|PASS)' ; exit ${PIPESTATUS[0]}
+      # Ubuntu as it ships: user namespaces restricted, bubblewrap cannot
+      # start, and auto has to fall back to Landlock
+      - name: Landlock fallback
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+          go build -o kite-bin ./cmd/kite
+          ./kite-bin doctor > doctor.txt || true
+          grep -i 'isolation' doctor.txt
+          grep -q 'OS isolation: landlock' doctor.txt
+          go test -count=1 -v -run 'PutBack|HiddenFromCommandOutput|ShellWritesAreTracked' ./internal/agent | grep -E '^(--- |\s+--- |ok|FAIL)'
+          go test -count=1 -run 'TestPosixIsolationHoldsForARealCommand/landlock' ./internal/sandbox
       - run: go build -o kite-bin ./cmd/kite
   cross:
     runs-on: ubuntu-latest

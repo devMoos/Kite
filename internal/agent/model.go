@@ -30,7 +30,13 @@ func (a *Agent) client(provider string) (ModelClient, error) {
 		return nil, fmt.Errorf("no API key for %s: run `kite auth set %s`", provider, provider)
 	}
 	timeout := time.Duration(p.TimeoutSec) * time.Second
-	c := llm.NewClient(p.BaseURL, key, p.Headers, timeout)
+	// a header value may carry the session ("{session}"): some providers route
+	// and cache by conversation
+	headers := make(map[string]string, len(p.Headers))
+	for k, v := range p.Headers {
+		headers[k] = strings.ReplaceAll(v, "{session}", a.sess.ID)
+	}
+	c := llm.NewClient(p.BaseURL, key, headers, timeout)
 	a.clients[provider] = c
 	return c, nil
 }

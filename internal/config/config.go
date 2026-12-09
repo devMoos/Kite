@@ -27,7 +27,9 @@ type Provider struct {
 	// KeyEnv lists environment variables checked for an API key before the vault.
 	KeyEnv []string `yaml:"key_env,omitempty"`
 	// Local providers (Ollama, vLLM) need no API key and never leave the machine.
-	Local   bool              `yaml:"local,omitempty"`
+	Local bool `yaml:"local,omitempty"`
+	// Headers are sent with every request. "{session}" in a value becomes the
+	// session's ID.
 	Headers map[string]string `yaml:"headers,omitempty"`
 	// TimeoutSec bounds a single model request (default 300).
 	TimeoutSec int `yaml:"timeout_sec,omitempty"`
