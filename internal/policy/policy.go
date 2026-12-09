@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 
@@ -474,7 +475,7 @@ func (e *Engine) protected(abs string) bool {
 
 // outsidePath returns the first path-like argument or redirect target outside the workspace.
 func (e *Engine) outsidePath(seg Segment) string {
-	check := func(w string) string {
+	check := func(w string, redirect bool) string {
 		if w == "" || strings.Contains(w, "://") {
 			return ""
 		}
@@ -485,7 +486,7 @@ func (e *Engine) outsidePath(seg Segment) string {
 		case "/dev/null", "/dev/stdout", "/dev/stderr", "NUL", "nul", "$null":
 			return ""
 		}
-		if !(filepath.IsAbs(w) || strings.HasPrefix(w, "~") || strings.Contains(w, "..")) {
+		if !(filepath.IsAbs(w) || driveRooted(runtime.GOOS, w, redirect) || strings.HasPrefix(w, "~") || strings.Contains(w, "..")) {
 			return ""
 		}
 		abs, inside, err := e.ws.Resolve(w)
@@ -498,16 +499,34 @@ func (e *Engine) outsidePath(seg Segment) string {
 		return ""
 	}
 	for _, w := range seg.Words[1:] {
-		if p := check(w); p != "" {
+		if p := check(w, false); p != "" {
 			return p
 		}
 	}
 	for _, r := range seg.Redirects {
-		if p := check(r); p != "" {
+		if p := check(r, true); p != "" {
 			return p
 		}
 	}
 	return ""
+}
+
+// driveRooted reports whether a word is a Windows path that starts at the
+// root of the current drive ("/tmp/out", "\\Windows\\x"). Windows does not call
+// such a path absolute, but it leaves the workspace all the same. A lone
+// "/name" among the arguments is taken for a switch ("dir /b"), not a path;
+// a redirect target never is one.
+func driveRooted(goos, w string, redirect bool) bool {
+	if goos != "windows" || len(w) < 2 {
+		return false
+	}
+	switch w[0] {
+	case '\\':
+		return true
+	case '/':
+		return redirect || strings.ContainsAny(w[1:], `/\`)
+	}
+	return false
 }
 
 // protectedArg returns the first argument or redirect target that names a

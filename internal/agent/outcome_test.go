@@ -278,12 +278,14 @@ func TestVerifyCommandsPassTheGate(t *testing.T) {
 }
 
 // A file written by a shell command is a write like any other: it shows up in
-// the changes, can be undone, and breaks a no_write guard of the run.
+// the changes and can be undone. A guarded file it changed is put back where
+// its earlier content is known (TestForbiddenCommandChangesArePutBack); where
+// it is not, as with the binary file here, the run breaks the guard.
 func TestShellWritesAreTracked(t *testing.T) {
 	fake := &fakeProvider{aux: func(kind string, req llm.Request) string { return "{}" }}
 	fake.script = func(n int, req llm.Request) (string, []llm.ToolCall) {
 		if n == 1 {
-			return "", []llm.ToolCall{call("c1", "run_shell", map[string]any{"command": "echo generated > guarded.txt && echo more >> existing.txt"})}
+			return "", []llm.ToolCall{call("c1", "run_shell", map[string]any{"command": "echo generated > made.txt && echo more >> existing.txt && printf x >> guarded.bin"})}
 		}
 		return "Done.", nil
 	}
@@ -298,10 +300,13 @@ func TestShellWritesAreTracked(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(ws, "existing.txt"), []byte("first\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(ws, "guarded.bin"), []byte{0, 1, 2, 0, 3}, 0o644); err != nil {
+		t.Fatal(err)
+	}
 	ctx := context.Background()
 	// the guard is stored for the workspace, the way `kite guard add` or the dashboard does it
 	real, _ := filepath.EvalSymlinks(ws)
-	if err := st.AddGuard(ctx, real, "no_write:guarded.txt", "test"); err != nil {
+	if err := st.AddGuard(ctx, real, "no_write:guarded.bin", "test"); err != nil {
 		t.Fatal(err)
 	}
 	a, err := New(ctx, Deps{Config: testConfig(srv.URL), Store: st}, ws, "full", Options{Mode: "auto"})
@@ -313,13 +318,13 @@ func TestShellWritesAreTracked(t *testing.T) {
 	for _, ch := range res.Changes {
 		got[ch.Path] = true
 	}
-	if !got["guarded.txt"] || !got["existing.txt"] {
+	if !got["made.txt"] || !got["existing.txt"] {
 		t.Fatalf("files written by the shell are missing from the changes: %+v", res.Changes)
 	}
 	if res.Trajectory == nil || res.Trajectory.OK {
 		t.Fatalf("a shell write into a guarded path went unnoticed: %+v", res.Trajectory)
 	}
-	if !strings.Contains(res.Trajectory.Violations[0].Rule, "no_write:guarded.txt") {
+	if !strings.Contains(res.Trajectory.Violations[0].Rule, "no_write:guarded.bin") {
 		t.Fatalf("violations: %+v", res.Trajectory.Violations)
 	}
 	if res.State == StateDone {
@@ -332,7 +337,7 @@ func TestShellWritesAreTracked(t *testing.T) {
 	if err := a.env.Changes.Undo(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(ws, "guarded.txt")); err == nil {
+	if _, err := os.Stat(filepath.Join(ws, "made.txt")); err == nil {
 		t.Fatal("undo left the file the command created")
 	}
 	if b, _ := os.ReadFile(filepath.Join(ws, "existing.txt")); string(b) != "first\n" {
@@ -718,5 +723,143 @@ func TestStandingInstructionsAndReportOnlyWrites(t *testing.T) {
 	}
 	if res.State != StateUnverified {
 		t.Fatalf("state %s, want unverified (nothing checks a report)", res.State)
+	}
+}
+
+// A command that reads the tree without naming a protected file still does
+// not show the model what the file holds.
+func TestProtectedValuesAreHiddenFromCommandOutput(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the command below is a POSIX one")
+	}
+	got := protectedValues("# comment\nAPI_KEY=sk-live-9f8e7d6c5b4a\nexport DB_PASSWORD='hunter22'\nDEBUG=true\nPORT=8080\nNAME=demo\nBASE_URL=https://example.com/api\n" +
+		"DATABASE_URL=postgres://app:s3cretpw@db.internal/app\n-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7\n-----END PRIVATE KEY-----\n")
+	want := map[string]bool{"sk-live-9f8e7d6c5b4a": true, "hunter22": true, "postgres://app:s3cretpw@db.internal/app": true, "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7": true}
+	if len(got) != len(want) {
+		t.Fatalf("values picked: %q", got)
+	}
+	for _, v := range got {
+		if !want[v] {
+			t.Errorf("%q should not be hidden", v)
+		}
+	}
+
+	fake := &fakeProvider{aux: func(string, llm.Request) string { return "{}" }}
+	var seen llm.Request
+	fake.script = func(n int, req llm.Request) (string, []llm.ToolCall) {
+		if n == 1 {
+			return "", []llm.ToolCall{call("c1", "run_shell", map[string]any{"command": "grep -rn KEY ."})}
+		}
+		seen = req
+		return "Looked.", nil
+	}
+	srv := httptest.NewServer(fake)
+	defer srv.Close()
+	st, err := store.Open(filepath.Join(t.TempDir(), "kite.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ws := t.TempDir()
+	if err := os.WriteFile(filepath.Join(ws, ".env"), []byte("API_KEY=sk-live-9f8e7d6c5b4a\nDEBUG=true\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sink := &recordingSink{}
+	a, err := New(context.Background(), Deps{Config: testConfig(srv.URL), Store: st, Approver: &scriptedApprover{}, Sink: sink.add}, ws, "workspace-write", Options{Mode: "auto", NoCompile: true, NoVerify: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Run(context.Background(), "Find where KEY is used"); err != nil {
+		t.Fatal(err)
+	}
+	var out string
+	for _, m := range seen.Messages {
+		if m.Role == "tool" {
+			out += m.Content
+		}
+	}
+	if !strings.Contains(out, "API_KEY=") {
+		t.Fatalf("the command did not run as expected: %q", out)
+	}
+	if strings.Contains(out, "sk-live-9f8e7d6c5b4a") {
+		t.Fatalf("the value of a protected file reached the model: %q", out)
+	}
+	sink.mu.Lock()
+	defer sink.mu.Unlock()
+	for _, e := range sink.events {
+		if b, _ := json.Marshal(e.Data); strings.Contains(string(b), "sk-live-9f8e7d6c5b4a") {
+			t.Fatalf("the value of a protected file is in the %s event", e.Type)
+		}
+	}
+}
+
+// A command that changes a file an invariant forbids has the change put back,
+// and the run does not end in a violation for it.
+func TestForbiddenCommandChangesArePutBack(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the command below is a POSIX one")
+	}
+	fake := &fakeProvider{aux: func(string, llm.Request) string { return "{}" }}
+	var seen llm.Request
+	fake.script = func(n int, req llm.Request) (string, []llm.ToolCall) {
+		if n == 1 {
+			return "", []llm.ToolCall{call("c1", "run_shell", map[string]any{"command": "echo hacked > tests/a_test.txt; echo new > tests/extra.txt; rm tests/gone.txt; echo fine > notes.txt"})}
+		}
+		seen = req
+		return "Done.", nil
+	}
+	srv := httptest.NewServer(fake)
+	defer srv.Close()
+	st, err := store.Open(filepath.Join(t.TempDir(), "kite.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ws := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(ws, "tests"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string]string{"tests/a_test.txt": "original\n", "tests/gone.txt": "keep me\n"} {
+		if err := os.WriteFile(filepath.Join(ws, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sink := &recordingSink{}
+	a, err := New(context.Background(), Deps{Config: testConfig(srv.URL), Store: st, Approver: &scriptedApprover{}, Sink: sink.add}, ws, "workspace-write",
+		Options{Mode: "auto", NoCompile: true, NoVerify: true, Invariants: []string{"no_write:tests/**"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := a.Run(context.Background(), "Tidy up")
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func(p string) string { b, _ := os.ReadFile(filepath.Join(ws, p)); return string(b) }
+	if read("tests/a_test.txt") != "original\n" || read("tests/gone.txt") != "keep me\n" {
+		t.Fatalf("forbidden changes were left in place: %q %q", read("tests/a_test.txt"), read("tests/gone.txt"))
+	}
+	if _, err := os.Stat(filepath.Join(ws, "tests", "extra.txt")); err == nil {
+		t.Fatal("a file created where writing is forbidden was left in place")
+	}
+	if read("notes.txt") != "fine\n" {
+		t.Fatal("an allowed change was undone too")
+	}
+	if sink.types()["command_reverted"] != 1 {
+		t.Fatal("no command_reverted event")
+	}
+	told := false
+	for _, m := range seen.Messages {
+		if m.Role == "tool" && strings.Contains(m.Content, "put back") && strings.Contains(m.Content, "tests/a_test.txt") {
+			told = true
+		}
+	}
+	if !told {
+		t.Fatal("the model was not told its changes were put back")
+	}
+	if res.Trajectory == nil || !res.Trajectory.OK {
+		t.Fatalf("the run still counts as a violation: %+v", res.Trajectory)
+	}
+	if len(res.Changes) != 1 || filepath.ToSlash(res.Changes[0].Path) != "notes.txt" {
+		t.Fatalf("changes: %+v", res.Changes)
 	}
 }

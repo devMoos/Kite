@@ -303,11 +303,18 @@ func (e *Executor) seatbeltProfile() string {
 		sb.WriteString("(allow file-write* (subpath " + q(w) + "))\n")
 	}
 	dirs, files := e.hidden()
+	said := map[string]bool{} // a path and its resolved form name one place
 	for _, d := range dirs {
-		sb.WriteString("(deny file-read* file-write* (subpath " + q(d) + "))\n")
+		if rule := "(deny file-read* file-write* (subpath " + q(d) + "))\n"; !said[rule] {
+			said[rule] = true
+			sb.WriteString(rule)
+		}
 	}
 	for _, f := range files {
-		sb.WriteString("(deny file-read* file-write* (literal " + q(f) + "))\n")
+		if rule := "(deny file-read* file-write* (literal " + q(f) + "))\n"; !said[rule] {
+			said[rule] = true
+			sb.WriteString(rule)
+		}
 	}
 	for _, p := range e.readOnly() {
 		kind := "literal"

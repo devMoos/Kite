@@ -66,15 +66,9 @@ func walkTree(root string, fn func(abs string, info fs.FileInfo) bool) {
 }
 
 // SnapshotTree records the workspace's files. Content is kept, within a
-// budget, for files not yet tracked, so that a change can be undone.
+// budget, so that a change can be undone or put back.
 func (c *ChangeTracker) SnapshotTree() *TreeSnap {
 	snap := &TreeSnap{files: map[string]treeEntry{}}
-	c.mu.Lock()
-	tracked := make(map[string]bool, len(c.orig))
-	for abs := range c.orig {
-		tracked[abs] = true
-	}
-	c.mu.Unlock()
 	budget := treeMaxContent
 	walkTree(c.ws.Root, func(abs string, info fs.FileInfo) bool {
 		if len(snap.files) >= treeMaxFiles {
@@ -82,7 +76,7 @@ func (c *ChangeTracker) SnapshotTree() *TreeSnap {
 			return false
 		}
 		e := treeEntry{size: info.Size(), mod: info.ModTime()}
-		if !tracked[abs] && info.Size() <= treeMaxFile && int(info.Size()) <= budget {
+		if info.Size() <= treeMaxFile && int(info.Size()) <= budget {
 			if data, err := os.ReadFile(abs); err == nil && bytes.IndexByte(data[:min(len(data), 8000)], 0) < 0 {
 				s := string(data)
 				e.content = &s
@@ -95,21 +89,17 @@ func (c *ChangeTracker) SnapshotTree() *TreeSnap {
 	return snap
 }
 
-// AdoptTree compares the workspace with an earlier snapshot. Files that were
-// created, changed or deleted since become tracked changes. unkept lists
-// changed files whose earlier content was not kept: they are reported, but
-// cannot be shown as a diff or undone. Paths are relative to the workspace.
-func (c *ChangeTracker) AdoptTree(before *TreeSnap) (changed, unkept []string) {
-	if before == nil || before.TooLarge {
-		return nil, nil
-	}
+type treeHit struct {
+	abs  string
+	orig *string // content before; nil for a created file or one not kept
+	kept bool    // the earlier state is known, so the change can be undone
+	made bool    // the file did not exist before
+}
+
+// treeHits lists the files that differ from an earlier snapshot.
+func (c *ChangeTracker) treeHits(before *TreeSnap) []treeHit {
 	seen := map[string]bool{}
-	type hit struct {
-		abs  string
-		orig *string
-		kept bool
-	}
-	var hits []hit
+	var hits []treeHit
 	n := 0
 	walkTree(c.ws.Root, func(abs string, info fs.FileInfo) bool {
 		if n++; n > treeMaxFiles {
@@ -119,24 +109,106 @@ func (c *ChangeTracker) AdoptTree(before *TreeSnap) (changed, unkept []string) {
 		old, existed := before.files[abs]
 		switch {
 		case !existed:
-			hits = append(hits, hit{abs: abs, orig: nil, kept: true}) // created
+			hits = append(hits, treeHit{abs: abs, kept: true, made: true})
 		case old.size != info.Size() || !old.mod.Equal(info.ModTime()):
 			if old.content != nil {
 				if data, err := os.ReadFile(abs); err == nil && string(data) == *old.content {
 					return true // touched, not changed
 				}
 			}
-			hits = append(hits, hit{abs: abs, orig: old.content, kept: old.content != nil})
+			hits = append(hits, treeHit{abs: abs, orig: old.content, kept: old.content != nil})
 		}
 		return true
 	})
 	for abs, old := range before.files {
 		if !seen[abs] {
 			if _, err := os.Stat(abs); os.IsNotExist(err) {
-				hits = append(hits, hit{abs: abs, orig: old.content, kept: old.content != nil}) // deleted
+				hits = append(hits, treeHit{abs: abs, orig: old.content, kept: old.content != nil}) // deleted
 			}
 		}
 	}
+	return hits
+}
+
+// TreeChanges lists the workspace-relative paths that differ from an earlier
+// snapshot, without recording anything.
+func (c *ChangeTracker) TreeChanges(before *TreeSnap) []string {
+	if before == nil || before.TooLarge {
+		return nil
+	}
+	var out []string
+	for _, h := range c.treeHits(before) {
+		out = append(out, filepath.ToSlash(c.ws.Rel(h.abs)))
+	}
+	sort.Strings(out)
+	return out
+}
+
+// RevertTree puts the named files back to how the snapshot found them: a
+// created file is removed, a changed or deleted one gets its content back.
+// stuck lists the files whose earlier content was not kept.
+func (c *ChangeTracker) RevertTree(before *TreeSnap, rels []string) (reverted, stuck []string) {
+	if before == nil || before.TooLarge || len(rels) == 0 {
+		return nil, nil
+	}
+	want := map[string]bool{}
+	for _, r := range rels {
+		want[r] = true
+	}
+	for _, h := range c.treeHits(before) {
+		rel := filepath.ToSlash(c.ws.Rel(h.abs))
+		if !want[rel] {
+			continue
+		}
+		var err error
+		switch {
+		case h.made:
+			err = os.Remove(h.abs)
+		case h.orig != nil:
+			if err = os.MkdirAll(filepath.Dir(h.abs), 0o755); err == nil {
+				err = os.WriteFile(h.abs, []byte(*h.orig), 0o644)
+			}
+		default:
+			stuck = append(stuck, rel)
+			continue
+		}
+		if err != nil {
+			stuck = append(stuck, rel)
+			continue
+		}
+		reverted = append(reverted, rel)
+	}
+	sort.Strings(reverted)
+	sort.Strings(stuck)
+	return reverted, stuck
+}
+
+// ProtectedFiles lists up to max files of the workspace that isProtected
+// names, skipping dependency and VCS directories.
+func ProtectedFiles(root string, isProtected func(abs string) bool, max int) []string {
+	var out []string
+	n := 0
+	walkTree(root, func(abs string, info fs.FileInfo) bool {
+		if n++; n > treeMaxFiles || len(out) >= max {
+			return false
+		}
+		if isProtected(abs) {
+			out = append(out, abs)
+		}
+		return true
+	})
+	return out
+}
+
+// AdoptTree compares the workspace with an earlier snapshot. Files that were
+// created, changed or deleted since become tracked changes. unkept lists
+// changed files whose earlier content was not kept: they are reported, but
+// cannot be shown as a diff or undone. Paths are relative to the workspace.
+func (c *ChangeTracker) AdoptTree(before *TreeSnap) (changed, unkept []string) {
+	if before == nil || before.TooLarge {
+		return nil, nil
+	}
+	hits := c.treeHits(before)
 	c.mu.Lock()
 	for _, h := range hits {
 		rel := filepath.ToSlash(c.ws.Rel(h.abs))

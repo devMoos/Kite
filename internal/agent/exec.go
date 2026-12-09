@@ -167,10 +167,11 @@ func (a *Agent) execOne(ctx context.Context, call llm.ToolCall) callOutcome {
 	toolErr := ""
 	var tree *tools.TreeSnap
 	if act.Kind == policy.KindExec {
+		a.armExecutor()
 		tree = a.env.Changes.SnapshotTree()
 	}
 	out, runErr := t.Run(ctx, a.env, runArgs)
-	a.adoptCommandChanges(call.ID, tree)
+	out += a.adoptCommandChanges(call.ID, tree)
 	out = a.redact.Redact(out)
 	content := out
 	ok = runErr == nil
@@ -356,19 +357,20 @@ func truncateStr(s string, n int) string {
 // undo, and reported in a command_changes event, which makes them writes of
 // that call for the run's invariants (no_write, only_write, "no change after
 // the last passing verification").
-func (a *Agent) adoptCommandChanges(id string, before *tools.TreeSnap) {
+func (a *Agent) adoptCommandChanges(id string, before *tools.TreeSnap) (note string) {
 	if before == nil {
-		return
+		return ""
 	}
+	note = a.revertForbidden(id, before)
 	if before.TooLarge {
 		a.largeTreeOnce.Do(func() {
 			a.emit("warning", map[string]any{"message": "this workspace has too many files to compare before and after each command; files changed by shell commands are not tracked for diff, undo or invariants"})
 		})
-		return
+		return note
 	}
 	changed, unkept := a.env.Changes.AdoptTree(before)
 	if len(changed)+len(unkept) == 0 {
-		return
+		return note
 	}
 	all := append(append([]string{}, changed...), unkept...)
 	a.emit("command_changes", map[string]any{"id": id, "paths": all, "not_undoable": unkept})
@@ -380,5 +382,51 @@ func (a *Agent) adoptCommandChanges(id string, before *tools.TreeSnap) {
 		if want[filepath.ToSlash(ch.Path)] {
 			a.emit("file_changed", map[string]any{"path": ch.Path, "added": ch.Added, "removed": ch.Removed, "diff": truncateStr(ch.Diff, 20000), "by": "command"})
 		}
+	}
+	return note
+}
+
+// revertForbidden undoes what a command did to files an invariant forbids
+// writing. A command's text does not say which files it will touch, so such
+// a write cannot be refused beforehand the way a file tool's is; it is put
+// back before anything else sees it. A file whose earlier content was not
+// kept stays changed, and the trajectory check fails the run for it.
+func (a *Agent) revertForbidden(id string, before *tools.TreeSnap) string {
+	invs := a.traj.Load().Invariants()
+	if len(invs) == 0 {
+		return ""
+	}
+	why := map[string][]string{}
+	var bad []string
+	for _, p := range a.env.Changes.TreeChanges(before) {
+		if inv, forbidden := forbiddenWrite(invs, p); forbidden {
+			bad = append(bad, p)
+			why[inv] = append(why[inv], p)
+		}
+	}
+	if len(bad) == 0 {
+		return ""
+	}
+	reverted, stuck := a.env.Changes.RevertTree(before, bad)
+	a.emit("command_reverted", map[string]any{"id": id, "paths": reverted, "not_reverted": stuck, "invariants": why})
+	var sb strings.Builder
+	if len(reverted) > 0 {
+		fmt.Fprintf(&sb, "\n[kite] this command changed files an invariant forbids writing; the changes were put back: %s", strings.Join(reverted, ", "))
+	}
+	if len(stuck) > 0 {
+		fmt.Fprintf(&sb, "\n[kite] could not put back: %s (the invariant is violated)", strings.Join(stuck, ", "))
+	}
+	for inv := range why {
+		fmt.Fprintf(&sb, "\n[kite] invariant %s", inv)
+	}
+	return sb.String()
+}
+
+// armExecutor gives the command executor what the run's invariants say
+// before a command starts: under OS isolation those paths are read-only.
+func (a *Agent) armExecutor() {
+	a.hideProtectedValues()
+	if a.env.Exec != nil {
+		a.env.Exec.ReadOnly = readOnlyPaths(a.traj.Load().Invariants(), a.ws.Root)
 	}
 }

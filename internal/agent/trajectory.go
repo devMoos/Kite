@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
@@ -138,6 +139,58 @@ func NewTrajectory(invariants []string) *Trajectory {
 	t.db.Add("legal", "", string(StateCompile)) // a run enters the machine at compile
 	t.addInvariantsLocked(invariants)
 	return t
+}
+
+// Invariants returns the invariants in force.
+func (t *Trajectory) Invariants() []string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return append([]string(nil), t.invs...)
+}
+
+// forbiddenWrite names the invariant that forbids writing path, if one does.
+func forbiddenWrite(invs []string, path string) (string, bool) {
+	var only []string
+	allowed := false
+	for _, inv := range invs {
+		m := invariantRE.FindStringSubmatch(strings.TrimSpace(inv))
+		if m == nil {
+			continue
+		}
+		glob := strings.TrimSpace(m[2])
+		switch m[1] {
+		case "no_write":
+			if logic.Glob(glob, path) {
+				return "no_write:" + glob, true
+			}
+		case "only_write":
+			only = append(only, glob)
+			allowed = allowed || logic.Glob(glob, path)
+		}
+	}
+	if len(only) > 0 && !allowed {
+		return "only_write:" + strings.Join(only, " | "), true
+	}
+	return "", false
+}
+
+// readOnlyPaths are the existing files and directories that no_write
+// invariants name outright (no wildcard left after a trailing /** or /*).
+// Under OS isolation they are mounted read-only for commands.
+func readOnlyPaths(invs []string, root string) []string {
+	var out []string
+	for _, inv := range invs {
+		m := invariantRE.FindStringSubmatch(strings.TrimSpace(inv))
+		if m == nil || m[1] != "no_write" {
+			continue
+		}
+		p := strings.TrimSuffix(strings.TrimSuffix(strings.TrimSpace(m[2]), "/**"), "/*")
+		if p == "" || strings.ContainsAny(p, "*?[") || strings.Contains(p, "..") {
+			continue
+		}
+		out = append(out, filepath.Join(root, filepath.FromSlash(p)))
+	}
+	return out
 }
 
 // SetInvariants adds invariants to the ones already in force (system rules always apply).

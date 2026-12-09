@@ -143,20 +143,24 @@ type Agent struct {
 	// resumed describes a run that stopped without finishing (the process
 	// died); the next task is told where it stood.
 	resumed string
-	deps    Deps
-	cfg     *config.Config
-	opts    Options
-	sess    *store.Session
-	ws      *sandbox.Workspace
-	project *config.Project
-	engine  *policy.Engine
-	router  *router.Router
-	creds   *vault.Credentials
-	reg     *tools.Registry
-	env     *tools.Env
-	mem     *memory.Memory
-	plugins *mcp.Manager
-	redact  *vault.Redactor
+	// protectedSeen remembers which protected files' values are already
+	// hidden (path → size and time when read).
+	protectedSeen map[string]string
+	protectedMu   sync.Mutex
+	deps          Deps
+	cfg           *config.Config
+	opts          Options
+	sess          *store.Session
+	ws            *sandbox.Workspace
+	project       *config.Project
+	engine        *policy.Engine
+	router        *router.Router
+	creds         *vault.Credentials
+	reg           *tools.Registry
+	env           *tools.Env
+	mem           *memory.Memory
+	plugins       *mcp.Manager
+	redact        *vault.Redactor
 	// activeTools are the app tools the model asked for with find_tools (used
 	// only while there are too many app tools to send every schema).
 	activeTools map[string]bool
@@ -518,6 +522,7 @@ func (a *Agent) Run(ctx context.Context, input string) (*Result, error) {
 	a.sess.Status = store.StatusRunning
 	a.warnIf(a.deps.Store.UpdateSession(ctx, a.sess), "save the session status")
 	a.applyGuards(ctx)
+	a.hideProtectedValues()
 	a.emit("session", map[string]any{"id": a.sess.ID, "workspace": a.ws.Root, "mode": a.opts.Mode, "permission": a.engine.Mode(), "task": input, "invariants": a.opts.Invariants, "fsm": fsmVersion})
 	a.warnIsolation()
 	// give quick apps a moment so their tools are there for the first step

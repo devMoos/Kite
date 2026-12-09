@@ -297,3 +297,21 @@ func TestGrantsAreScoped(t *testing.T) {
 		t.Error("a grant for one protected file must cover that file only")
 	}
 }
+
+func TestDriveRootedWords(t *testing.T) {
+	for _, c := range []struct {
+		w        string
+		redirect bool
+		want     bool
+	}{
+		{"/tmp/out", false, true}, {`\Windows\x`, false, true}, {`\secret.txt`, false, true}, {"/out", true, true},
+		{"/b", false, false}, {"/S", false, false}, {"src/a.go", false, false}, {"/", false, false},
+	} {
+		if got := driveRooted("windows", c.w, c.redirect); got != c.want {
+			t.Errorf("driveRooted(%q, redirect=%v) = %v, want %v", c.w, c.redirect, got, c.want)
+		}
+	}
+	if driveRooted("linux", "/tmp/out", true) {
+		t.Error("only Windows has drive-rooted paths")
+	}
+}

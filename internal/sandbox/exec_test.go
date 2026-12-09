@@ -145,7 +145,16 @@ func TestSandboxHidesCredentials(t *testing.T) {
 	}
 
 	profile := e.seatbeltProfile()
-	for _, want := range []string{"(deny file-write*)", `(deny file-read* file-write* (subpath "` + filepath.Join(home, ".ssh"), "(deny network*)"} {
+	// the profile names real paths: the sandbox matches after symlinks are followed
+	realSSH, err := filepath.EvalSymlinks(filepath.Join(home, ".ssh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	denySSH := `(deny file-read* file-write* (subpath "` + strings.ReplaceAll(realSSH, `\`, `\\`)
+	if strings.Count(profile, denySSH) != 1 {
+		t.Errorf("the profile should deny %s exactly once:\n%s", realSSH, profile)
+	}
+	for _, want := range []string{"(deny file-write*)", denySSH, "(deny network*)"} {
 		if !strings.Contains(profile, want) {
 			t.Errorf("seatbelt profile lacks %q:\n%s", want, profile)
 		}
