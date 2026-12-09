@@ -114,7 +114,9 @@ func TestWebhookStartsARunOnlyWhenSigned(t *testing.T) {
 	}
 	_ = json.Unmarshal(rec.Body.Bytes(), &started)
 	sess, err := st.GetSession(context.Background(), started.Session)
-	if err != nil || sess.Permission != "read-only" || sess.Workspace != ws {
+	// the server keeps the resolved path (/var -> /private/var on macOS, short names on Windows)
+	realWS, _ := filepath.EvalSymlinks(ws)
+	if err != nil || sess.Permission != "read-only" || (sess.Workspace != ws && sess.Workspace != realWS) {
 		t.Fatalf("session: %+v %v", sess, err)
 	}
 	// the same delivery again starts nothing
