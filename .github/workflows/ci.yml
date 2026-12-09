@@ -75,6 +75,11 @@ jobs:
           docker run -d --name kite -p 7878:7878 kite:ci
           for i in $(seq 1 20); do curl -fsS http://127.0.0.1:7878/api/health && break; sleep 1; done
           curl -fsS http://127.0.0.1:7878/api/health || { docker logs kite 2>&1 | tail -20; exit 1; }
+      # the arm64 image as the release builds it (emulated package installs), not pushed
+      - run: |
+          docker run --privileged --rm tonistiigi/binfmt --install arm64
+          docker buildx create --use
+          docker buildx build --platform linux/arm64 .
   cross:
     runs-on: ubuntu-latest
     steps:
