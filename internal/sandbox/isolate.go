@@ -136,15 +136,30 @@ var cachePlaces = []string{".cache", "go/pkg", ".npm", ".cargo/registry", ".carg
 func (e *Executor) hidden() (dirs, files []string) {
 	seen := map[string]bool{}
 	add := func(p string) {
-		if p == "" || seen[p] || e.Workspace.Contains(p) || strings.HasPrefix(e.Workspace.Root+string(filepath.Separator), p+string(filepath.Separator)) {
-			return // never hide the workspace itself or a parent of it
+		if p == "" || seen[p] {
+			return
 		}
 		seen[p] = true
-		if st, err := os.Stat(p); err == nil {
+		// The workspace root is a resolved path; compare like with like, or a
+		// home reached through a symlink or a Windows short name slips past.
+		forms := []string{p}
+		if real, err := resolveExisting(p); err == nil && real != p {
+			forms = append(forms, real)
+		}
+		for _, f := range forms {
+			if e.Workspace.Contains(f) || under(e.Workspace.Root, f) {
+				return // never hide the workspace itself or a parent of it
+			}
+		}
+		st, err := os.Stat(p)
+		if err != nil {
+			return
+		}
+		for _, f := range forms {
 			if st.IsDir() {
-				dirs = append(dirs, p)
+				dirs = append(dirs, f)
 			} else {
-				files = append(files, p)
+				files = append(files, f)
 			}
 		}
 	}
@@ -157,6 +172,27 @@ func (e *Executor) hidden() (dirs, files []string) {
 		add(expandHome(h))
 	}
 	return dirs, files
+}
+
+// readOnly returns the existing workspace paths commands must not change.
+func (e *Executor) readOnly() []string {
+	var out []string
+	for _, p := range e.ReadOnly {
+		if _, err := os.Lstat(p); err == nil && e.Workspace.Contains(p) && p != e.Workspace.Root {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// under reports whether path is dir or lies below it.
+func under(path, dir string) bool {
+	sep := string(filepath.Separator)
+	a, b := path+sep, dir+sep
+	if runtime.GOOS == "windows" {
+		return strings.HasPrefix(strings.ToLower(a), strings.ToLower(b))
+	}
+	return strings.HasPrefix(a, b)
 }
 
 // writable returns the directories outside the workspace a command may write:
@@ -241,8 +277,11 @@ func (e *Executor) bwrapArgs(argv []string) ([]string, error) {
 		out = append(out, "--ro-bind", "/dev/null", f)
 	}
 	// the workspace is mounted last, so it wins over anything above it
-	out = append(out, "--bind", e.Workspace.Root, e.Workspace.Root,
-		"--die-with-parent", "--new-session", "--chdir", e.Workspace.Root)
+	out = append(out, "--bind", e.Workspace.Root, e.Workspace.Root)
+	for _, p := range e.readOnly() {
+		out = append(out, "--ro-bind", p, p)
+	}
+	out = append(out, "--die-with-parent", "--new-session", "--chdir", e.Workspace.Root)
 	if !e.AllowNetwork {
 		out = append(out, "--unshare-net")
 	}
@@ -269,6 +308,13 @@ func (e *Executor) seatbeltProfile() string {
 	}
 	for _, f := range files {
 		sb.WriteString("(deny file-read* file-write* (literal " + q(f) + "))\n")
+	}
+	for _, p := range e.readOnly() {
+		kind := "literal"
+		if st, err := os.Stat(p); err == nil && st.IsDir() {
+			kind = "subpath"
+		}
+		sb.WriteString("(deny file-write* (" + kind + " " + q(p) + "))\n")
 	}
 	if !e.AllowNetwork {
 		sb.WriteString("(deny network*)\n(allow network* (local unix))\n")

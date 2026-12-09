@@ -286,6 +286,9 @@ func TestRenderPage(t *testing.T) {
 	}))
 	defer srv.Close()
 	out, err := callX(t, env, "render_page", map[string]any{"url": srv.URL, "wait_ms": 1500})
+	if err != nil && err.Error() == ErrBrowserSandbox {
+		t.Skip("Chrome is installed, but this system does not let it start its sandbox")
+	}
 	if err != nil || !strings.Contains(out, "rendered by 42") || strings.Contains(out, "setTimeout") {
 		t.Fatalf("render: %v %q", err, out)
 	}

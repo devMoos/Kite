@@ -162,3 +162,25 @@ func TestSandboxHidesCredentials(t *testing.T) {
 		}
 	}
 }
+
+func TestDriveRootedPathsAreOutside(t *testing.T) {
+	for _, c := range []struct{ goos, root, p, want string }{
+		{"windows", `C:\work\proj`, `/tmp/out`, `C:/tmp/out`},
+		{"windows", `D:\proj`, `\Windows\x`, `D:\Windows\x`},
+		{"windows", `C:\work`, `//server/share`, ""},
+		{"windows", `C:\work`, `src/a.go`, ""},
+		{"windows", `C:\work`, `C:\other`, ""},
+		{"linux", `/work`, `/tmp/out`, ""},
+	} {
+		got, ok := driveRooted(c.goos, c.root, c.p)
+		if (c.want == "") == ok || got != c.want {
+			t.Errorf("driveRooted(%s, %q, %q) = %q, %v; want %q", c.goos, c.root, c.p, got, ok, c.want)
+		}
+	}
+	if got := shellScript(`C:\Program Files\PowerShell\7\pwsh.exe`, "make test"); !strings.Contains(got, "exit $LASTEXITCODE") || !strings.HasPrefix(got, "make test\n") {
+		t.Errorf("PowerShell does not pass the exit code on: %q", got)
+	}
+	if got := shellScript("/bin/bash", "make test"); got != "make test" {
+		t.Errorf("a POSIX shell command was changed: %q", got)
+	}
+}

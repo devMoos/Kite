@@ -27,6 +27,10 @@ type Executor struct {
 	// Hidden are extra files and directories commands must not read under
 	// isolation (Kite's own data directory when it is not ~/.kite).
 	Hidden []string
+	// ReadOnly are files and directories inside the workspace that commands
+	// may read but not change under isolation (paths a no_write invariant
+	// names). Without isolation the agent undoes such a change afterwards.
+	ReadOnly []string
 	// AllowNetwork controls whether isolated commands have a network.
 	AllowNetwork bool
 
@@ -75,6 +79,18 @@ func Shell() (string, []string) {
 	return "/bin/sh", []string{"-c"}
 }
 
+// shellScript is the text handed to the shell. PowerShell reports 1 for any
+// failed program, whatever the program returned; the added line passes the
+// real exit code on, so "make test" failing with 2 is seen as 2.
+func shellScript(shell, command string) string {
+	base := strings.ToLower(filepath.Base(strings.ReplaceAll(shell, `\`, "/")))
+	switch strings.TrimSuffix(base, ".exe") {
+	case "pwsh", "powershell":
+		return command + "\nif (-not $? -and $LASTEXITCODE) { exit $LASTEXITCODE }"
+	}
+	return command
+}
+
 // EnvRef is how the shell Kite runs commands in reads the environment
 // variable name: ${NAME} in a POSIX shell, $env:NAME in PowerShell, %NAME%
 // in cmd.exe.
@@ -106,7 +122,7 @@ func (e *Executor) Run(ctx context.Context, command string, timeout time.Duratio
 	defer cancel()
 
 	shell, args := Shell()
-	return e.run(ctx, append(append([]string{shell}, args...), command), timeout, filepath.Base(shell))
+	return e.run(ctx, append(append([]string{shell}, args...), shellScript(shell, command)), timeout, filepath.Base(shell))
 }
 
 // RunArgv executes a program with its arguments, without a shell: no

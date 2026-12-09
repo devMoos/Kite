@@ -10,11 +10,22 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    env:
+      # the isolation tests must really run here, not skip
+      KITE_REQUIRE_ISOLATION: "1"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: go.mod
+      # bubblewrap for the Linux isolation tests. Ubuntu runners restrict
+      # unprivileged user namespaces through AppArmor, which stops bubblewrap
+      # (and Chrome's sandbox); this lifts it for the runner only.
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: go vet ./...
       # The race detector needs cgo and a C toolchain, which the Windows
       # runner does not provide for this build (CGO is off: the SQLite driver

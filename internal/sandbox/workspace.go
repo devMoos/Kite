@@ -62,6 +62,9 @@ func (w *Workspace) Resolve(p string) (abs string, inside bool, err error) {
 		p = "."
 	}
 	p = expandHome(p)
+	if rooted, ok := driveRooted(runtime.GOOS, w.Root, p); ok {
+		p = rooted
+	}
 	if !filepath.IsAbs(p) {
 		p = filepath.Join(w.Root, p)
 	}
@@ -119,6 +122,24 @@ func resolveExisting(p string) (string, error) {
 		rest = append(rest, filepath.Base(cur))
 		cur = parent
 	}
+}
+
+// driveRooted handles a Windows path that starts at the root of the current
+// drive without naming it ("/tmp/out", "\\Windows"). Windows does not call it
+// absolute, yet a shell writes it to the top of the drive, far from the
+// workspace: joining it to the workspace would call an outside path inside.
+func driveRooted(goos, root, p string) (string, bool) {
+	if goos != "windows" || p == "" || (p[0] != '/' && p[0] != '\\') {
+		return "", false
+	}
+	if len(p) > 1 && (p[1] == '/' || p[1] == '\\') {
+		return "", false // UNC or device path: already absolute
+	}
+	vol := ""
+	if len(root) >= 2 && root[1] == ':' {
+		vol = root[:2]
+	}
+	return vol + p, true
 }
 
 func expandHome(p string) string {

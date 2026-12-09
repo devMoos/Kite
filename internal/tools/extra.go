@@ -945,6 +945,10 @@ func (renderPage) Action(env *Env, raw json.RawMessage) (policy.Action, error) {
 }
 
 // FindChrome locates a Chrome or Chromium binary ("" when there is none).
+// ErrBrowserSandbox is what render_page reports when Chrome cannot start its
+// own sandbox, as on Linux systems that restrict unprivileged user namespaces.
+const ErrBrowserSandbox = "the browser cannot start its sandbox on this system (unprivileged user namespaces are restricted, as on Ubuntu 23.10 and later). Allow them for Chrome with an AppArmor profile, or use fetch for pages that do not need JavaScript"
+
 func FindChrome() string {
 	if p := os.Getenv("KITE_CHROME"); p != "" {
 		return p
@@ -1006,6 +1010,10 @@ func (renderPage) Run(ctx context.Context, env *Env, raw json.RawMessage) (strin
 	cmd.Stdout = &out
 	cmd.Stderr = &errBuf
 	if err := cmd.Run(); err != nil && out.Len() == 0 {
+		if strings.Contains(errBuf.String(), "No usable sandbox") {
+			// Kite does not switch Chrome's sandbox off to get past this.
+			return "", errors.New(ErrBrowserSandbox)
+		}
 		return "", fmt.Errorf("the browser failed: %v: %s", err, truncate(strings.TrimSpace(errBuf.String()), 300))
 	}
 	text := out.String()

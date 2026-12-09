@@ -47,7 +47,9 @@ func fakeServer() {
 				time.Sleep(time.Duration(ms) * time.Millisecond)
 			}
 			if os.Getenv("KITE_FAKE_HANG") == "1" {
-				select {}
+				// not "select {}": with nothing else running, the runtime
+				// calls that a deadlock and exits instead of hanging
+				time.Sleep(time.Hour)
 			}
 			result = map[string]any{"protocolVersion": ProtocolVersion, "serverInfo": map[string]any{"name": "fake", "version": "1"}, "capabilities": map[string]any{"tools": map[string]any{}}}
 		case "tools/list":
