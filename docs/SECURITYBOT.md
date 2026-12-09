@@ -31,7 +31,7 @@ What the command sets up, so the prompt's own rules are enforced and not only as
 - Permission is `ask`: the bot may run proofs, and each command and the report itself wait for your approval. Without a terminal (and without `--yes`) nothing that needs approval runs, so the report cannot be written; use a terminal or `--yes`.
 - An `only_write` invariant on the report file. A file tool that tries to change anything else in the project is refused, whatever you approve. A change made by a command is detected after the command ran and fails the run.
 - Protected files (`.env`, keys) stay protected as in any run, and secret values Kite knows are redacted from tool output.
-- Each mode has its own number of model steps (triage and diff 60, threat-model 80, audit 120). The bot is asked to create the report early and extend it, and five steps before the limit it is told to finish with what it has, so a review that runs out of steps still leaves a report.
+- Each mode has its own number of model steps (triage and diff 60, threat-model 80, audit 120). The bot is asked to create the report early and extend it. Five steps before the limit it is told to finish with what it has; the step before the last offers only the tools that write files and the last one none, so a review that runs out of steps still ends with its report and an answer.
 
 The command exits 0 when the report was written, and 1 when the run failed or no report exists. A review is never "verified" by Kite: nothing can check a report, so the session's status is `unverified`.
 
