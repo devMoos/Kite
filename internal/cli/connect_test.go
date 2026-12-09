@@ -116,9 +116,14 @@ func TestConnectAddTestCallRemove(t *testing.T) {
 	}()
 	re := regexp.MustCompile(`https://login\.example\.com/authorize\?\S+`)
 	var auth string
-	for i := 0; i < 200 && auth == ""; i++ {
+	// slow CI machines (Windows) can take a few seconds to get here
+	for wait := time.Now().Add(15 * time.Second); auth == "" && time.Now().Before(wait); {
+		select {
+		case err := <-done:
+			t.Fatalf("sign-in ended before printing its address: %v; output %q", err, errOut.String())
+		case <-time.After(20 * time.Millisecond):
+		}
 		auth = re.FindString(errOut.String())
-		time.Sleep(10 * time.Millisecond)
 	}
 	u, err := url.Parse(auth)
 	if err != nil || auth == "" {
