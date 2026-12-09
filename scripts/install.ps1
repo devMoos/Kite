@@ -1,9 +1,10 @@
 # Install the latest Kite release on Windows:
-#   irm https://raw.githubusercontent.com/devmoos/kite/main/scripts/install.ps1 | iex
+#   irm https://raw.githubusercontent.com/devmoos/kite/HEAD/scripts/install.ps1 | iex
 $ErrorActionPreference = "Stop"
 $repo = "devmoos/kite"
 $arch = if ($env:PROCESSOR_ARCHITECTURE -eq "ARM64") { "arm64" } else { "amd64" }
-$tag = (Invoke-RestMethod "https://api.github.com/repos/$repo/releases/latest").tag_name
+# $env:KITE_VERSION = "v0.2.0" installs that release instead of the latest
+$tag = if ($env:KITE_VERSION) { $env:KITE_VERSION } else { (Invoke-RestMethod "https://api.github.com/repos/$repo/releases/latest").tag_name }
 $name = "kite_${tag}_windows_${arch}.exe"
 $dest = Join-Path $env:LOCALAPPDATA "Programs\kite"
 New-Item -ItemType Directory -Force -Path $dest | Out-Null

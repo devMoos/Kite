@@ -20,6 +20,16 @@ You see every step, cost and permission decision in the CLI, the web dashboard o
 - **Local-first.** API keys, sessions, memory and cost history live in your user profile, encrypted where it matters. `--mode local` uses only Ollama or vLLM.
 - **Verified, not just "done".** A task counts as done only after its postconditions and the project's checks pass. Otherwise Kite enters a bounded repair loop. When there was nothing to check, the run ends **not verified** instead of done, and `kite run` exits with code 2 (0 for done, 1 for failed).
 
+## Download
+
+| System | File |
+|---|---|
+| **Windows** (x64) | [kite-windows-amd64.exe](https://github.com/devmoos/kite/releases/latest/download/kite-windows-amd64.exe) |
+| Windows (ARM) | [kite-windows-arm64.exe](https://github.com/devmoos/kite/releases/latest/download/kite-windows-arm64.exe) |
+| Linux, macOS | on the [latest release](https://github.com/devmoos/kite/releases/latest) page, or the install script below |
+
+`kite.exe` is a single file: put it in a folder on your `PATH` (or let the PowerShell script below do it) and run `kite` in a terminal. Check the download against `checksums.txt` of the release (`Get-FileHash kite-windows-amd64.exe`). The file is not code-signed, so Windows SmartScreen may warn the first time: *More info*, then *Run anyway*.
+
 ## Install
 
 **From source (any OS, Go 1.24+):**
@@ -31,23 +41,23 @@ go install github.com/devmoos/kite/cmd/kite@latest
 **Linux / macOS (release binary):**
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/devmoos/kite/main/scripts/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/devmoos/kite/HEAD/scripts/install.sh | sh
 ```
 
 **Windows (PowerShell):**
 
 ```powershell
-irm https://raw.githubusercontent.com/devmoos/kite/main/scripts/install.ps1 | iex
+irm https://raw.githubusercontent.com/devmoos/kite/HEAD/scripts/install.ps1 | iex
 ```
 
-The install scripts need a tagged release. Until one exists, use `go install` or build locally:
+The scripts install the latest release; set `KITE_VERSION=v0.2.0` (PowerShell: `$env:KITE_VERSION = "v0.2.0"`) for another one. To build it yourself:
 
 ```bash
 make build          # ./kite
 make dist           # cross-compile linux/windows/darwin × amd64/arm64 into dist/
 ```
 
-On Windows without make, run `.\scripts\build.ps1`, which produces `kite.exe`. The build is pure Go (no cgo), so cross-compiling needs no extra toolchains.
+On Windows without make, run `.\scripts\build.ps1`, which produces `kite.exe`. The build is pure Go (no cgo), so cross-compiling needs no extra toolchains. Release builds also carry the icon, version information and manifest of `kite.exe` (`scripts/windows/resources.sh`, needs `llvm-windres`).
 
 ## Quick start
 

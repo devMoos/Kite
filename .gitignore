@@ -6,3 +6,4 @@
 *.db-shm
 .kite/secrets*
 coverage.out
+/cmd/kite/rsrc_windows_*.syso

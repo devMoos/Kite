@@ -10,6 +10,16 @@ for target in linux/amd64 linux/arm64 windows/amd64 windows/arm64 darwin/amd64 d
   ext=""; [ "$os" = "windows" ] && ext=".exe"
   out="dist/kite_${VERSION}_${os}_${arch}${ext}"
   echo "building $out"
+  if [ "$os" = "windows" ]; then
+    rm -f cmd/kite/rsrc_windows_*.syso
+    ./scripts/windows/resources.sh "$VERSION" "$arch"
+  fi
   CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath -ldflags "$LDFLAGS" -o "$out" ./cmd/kite
+  if [ "$os" = "windows" ]; then
+    rm -f cmd/kite/rsrc_windows_*.syso
+    # the same file under a name that does not change, for a download link
+    # that always points at the latest release
+    cp "$out" "dist/kite-windows-${arch}.exe"
+  fi
 done
-( cd dist && sha256sum kite_* > checksums.txt )
+( cd dist && sha256sum kite_* kite-windows-* > checksums.txt )

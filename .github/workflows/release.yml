@@ -13,6 +13,8 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go test ./...
+      # llvm-windres puts the icon, version and manifest into kite.exe
+      - run: command -v llvm-windres || ls /usr/lib/llvm-*/bin/llvm-windres || (sudo apt-get update -qq && sudo apt-get install -y -qq llvm)
       - run: ./scripts/build.sh ${{ github.ref_name }} ${{ github.sha }}
       - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
