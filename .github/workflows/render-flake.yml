@@ -1,86 +1,63 @@
 # TEMPORARY: diagnoses the TestRenderPage hang. Removed before merge.
+# Each shard repeats the real CI test step (bubblewrap installed, isolation
+# required, go test -race ./...) alternately on main (before) and this branch
+# (after), and records TestRenderPage's result and time. A watcher snapshots
+# any Chrome that runs longer than 12 s.
 name: render-flake
 on:
   push:
     branches: ["claude/beautiful-rubin-c2488o"]
   workflow_dispatch:
 jobs:
-  loop:
+  suite:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
+    env:
+      KITE_REQUIRE_ISOLATION: "1"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: go.mod
-      - name: environment
-        run: |
-          set -x
-          command -v google-chrome chromium chromium-browser || true
-          google-chrome --version || true
-          echo "DBUS_SESSION_BUS_ADDRESS=${DBUS_SESSION_BUS_ADDRESS-<unset>}"
-          ls -la /run/dbus /run/user 2>&1 || true
-          df -h /dev/shm; nproc; free -m
+      - run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq bubblewrap
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - name: TestRenderPage x20 (idle)
+          git worktree add ../before origin/main
+      - name: watcher
+        run: |
+          mkdir -p hangs
+          nohup bash -c 'while true; do
+            for p in $(pgrep -f -- "--user-data-dir=/tmp/kite-chrome-" -o 2>/dev/null); do
+              e=$(ps -o etimes= -p $p 2>/dev/null | tr -d " "); [ -n "$e" ] && [ "$e" -ge 12 ] || continue
+              f=hangs/$p.txt; [ -e $f ] && continue
+              { date; ps -o pid,ppid,pgid,stat,wchan:32,etimes,args --forest -g $(ps -o sid= -p $p) | cut -c1-300
+                for q in $(pgrep -g $(ps -o pgid= -p $p | tr -d " ")) $(pgrep -P $p) $p; do echo "-- $q $(cat /proc/$q/comm)"; sudo cat /proc/$q/stack | head -12; ls -l /proc/$q/fd 2>/dev/null | grep -c socket; done
+                uptime; free -m; df -h /dev/shm /tmp; } > $f 2>&1
+            done; sleep 2; done' > /dev/null 2>&1 &
+      - name: repeat the CI test step
         shell: bash
         run: |
-          go test -race -count=20 -v -run 'TestRenderPage$' ./internal/tools 2>&1 | tee idle.txt | grep -E '^(--- |ok|FAIL)|extra_test' || true
-          echo "pass=$(grep -c -- '--- PASS' idle.txt) fail=$(grep -c -- '--- FAIL' idle.txt)"
-      - name: TestRenderPage x20 (under load)
-        shell: bash
-        run: |
-          ( go test -race -count=1 ./... > /dev/null 2>&1 || true ) &
-          ( go test -race -count=1 ./... > /dev/null 2>&1 || true ) &
-          go test -race -count=20 -v -run 'TestRenderPage' ./internal/tools 2>&1 | tee load.txt | grep -E '^(--- |ok|FAIL)|extra_test' || true
-          echo "pass=$(grep -c -- '--- PASS' load.txt) fail=$(grep -c -- '--- FAIL' load.txt)"
-          wait
-      - name: chrome probe
-        shell: bash
-        run: |
-          mkdir -p probe www
-          echo '<html><body><div id="app">loading</div><script>setTimeout(()=>{document.getElementById("app").textContent="rendered by "+(6*7)},50)</script></body></html>' > www/index.html
-          python3 -m http.server 8765 --directory www >/dev/null 2>&1 &
-          sleep 1
-          CHROME=$(command -v google-chrome || command -v chromium)
-          base="--headless=new --disable-gpu --no-first-run --no-default-browser-check --disable-extensions"
-          probe() { # name, extra flags, env prefix, use-vt
-            name=$1; extra=$2; envp=$3; vt=$4; hung=0; ok=0
-            for i in $(seq 1 40); do
-              prof=$(mktemp -d); log=probe/$name-$i.err
-              if [ "$vt" = 1 ]; then w="--virtual-time-budget=1500"; else w="--timeout=1500"; fi
-              start=$(date +%s.%N)
-              env $envp "$CHROME" $base $extra --user-data-dir=$prof $w --dump-dom --enable-logging=stderr --v=1 http://127.0.0.1:8765/ > probe/out.html 2> $log &
-              pid=$!
-              for t in $(seq 1 100); do kill -0 $pid 2>/dev/null || break; sleep 0.2; done
-              if kill -0 $pid 2>/dev/null; then
-                hung=$((hung+1))
-                { echo "== HUNG $name #$i"; ps -o pid,ppid,stat,wchan:32,etime,args --forest -g $(ps -o sid= -p $pid) | cut -c1-250
-                  for p in $(pgrep -P $pid) $pid; do echo "-- stack $p"; sudo cat /proc/$p/stack 2>&1 | head -20; done
-                  ls -la /dev/shm | tail -5; df -h /dev/shm; } > probe/$name-$i.hang 2>&1
-                pkill -9 -P $pid; kill -9 $pid
-              else
-                grep -q "rendered by 42" probe/out.html && ok=$((ok+1)) && rm -f $log
-              fi
-              wait $pid 2>/dev/null; rm -rf $prof
+          for i in 1 2 3 4 5; do
+            for side in before after; do
+              dir=$PWD; [ $side = before ] && dir=$PWD/../before
+              ( cd $dir && go test -race -count=1 -json ./... 2>/dev/null ) > run.json || true
+              r=$(grep '"Test":"TestRenderPage"' run.json | grep -E '"Action":"(pass|fail|skip)"' | sed -E 's/.*"Action":"([a-z]+)".*"Elapsed":([0-9.]+).*/\1 \2s/')
+              echo "RESULT $side #$i: $r" | tee -a results.txt
+              grep '"Test":"TestRenderPage"' run.json | grep -o 'extra_test.go:[^"]*' | cut -c1-400 >> results.txt || true
             done
-            echo "PROBE $name: ok=$ok hung=$hung of 40" | tee -a probe/summary.txt
-          }
-          probe baseline "" "" 1
-          probe dbus "--password-store=basic --use-mock-keychain" "DBUS_SESSION_BUS_ADDRESS=disabled:" 1
-          probe background "--disable-background-networking --disable-component-update --disable-sync --disable-default-apps --disable-breakpad --metrics-recording-only --disable-features=MediaRouter,DialMediaRouteProvider,OptimizationHints,Translate" "" 1
-          probe devshm "--disable-dev-shm-usage" "" 1
-          probe realtime "" "" 0
-          cat probe/summary.txt
+          done
+          echo "---"; grep RESULT results.txt
+          ls hangs; for f in hangs/*; do echo "== $f"; cat $f; done
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: probe-${{ matrix.shard }}
+          name: suite-${{ matrix.shard }}
           path: |
-            probe/
-            idle.txt
-            load.txt
+            results.txt
+            hangs/
