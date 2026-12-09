@@ -33,6 +33,8 @@ The same over HTTP ([API.md](API.md#connections)): `GET /connections`, `GET /con
 
 Subagents get the connections too. One that only investigates gets the operations that read; a writer gets all of them, behind the same approval.
 
+The page shows each service with its logo, from [svg-logos](https://github.com/gilbarbara/logos) (CC0) and [Simple Icons](https://simpleicons.org) (CC0). The logos are trademarks of their owners and only identify the service a connection reaches. Freshdesk, Klaviyo and Pipedrive are in neither set and show a letter.
+
 ## Credentials
 
 - Stored in the vault's own space (`connections.enc` in the Kite directory), encrypted with the vault's master key. A passphrase on the vault (`kite secrets lock`) covers connections too.
