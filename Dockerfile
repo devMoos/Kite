@@ -5,7 +5,7 @@
 #
 # The Go build runs on the build machine and cross-compiles, so no emulation
 # is needed for it.
-FROM --platform=$BUILDPLATFORM golang:1.24-alpine AS build
+FROM --platform=$BUILDPLATFORM golang:1.25-alpine AS build
 ARG TARGETOS
 ARG TARGETARCH
 ARG VERSION=dev
