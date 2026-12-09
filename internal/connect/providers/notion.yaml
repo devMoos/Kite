@@ -1,0 +1,177 @@
+name: notion
+title: Notion
+docs: https://developers.notion.com/reference/intro
+base_url: https://api.notion.com/v1
+auth:
+  type: bearer
+  help: Create an internal integration at notion.so/profile/integrations and copy its secret. Then share each page or database with the integration (page menu, Connections); it sees nothing else.
+headers:
+  Notion-Version: "2022-06-28"
+test: /users/me
+pagination:
+  type: cursor
+  cursor_path: next_cursor
+  cursor_param: start_cursor
+  more_path: has_more
+  in: body
+operations:
+  - name: get_me
+    description: The integration (bot user) the token belongs to and its workspace.
+    path: /users/me
+    pick: [id, name, type, bot.workspace_name, bot.owner.type]
+  - name: list_users
+    description: People and bots of the workspace.
+    path: /users
+    items: results
+    pick: [id, name, type, person.email]
+    params:
+      - {name: page_size, type: integer, default: 100, description: At most 100.}
+      - {name: start_cursor, description: The next_cursor of the previous answer.}
+  - name: search
+    description: Find pages and databases shared with the integration by title. Without a query it lists everything shared.
+    method: POST
+    path: /search
+    read_only: true
+    paginate: true
+    items: results
+    pick: [object, id, url, last_edited_time, archived, parent, title.plain_text, properties]
+    params:
+      - {name: query, description: Text to look for in titles.}
+      - {name: filter, type: object, description: "{\"property\": \"object\", \"value\": \"page\"} or the same with \"database\"."}
+      - {name: sort, type: object, description: "{\"timestamp\": \"last_edited_time\", \"direction\": \"descending\"}."}
+      - {name: page_size, type: integer, default: 20, description: At most 100.}
+  - name: get_database
+    description: A database's title and its property schema (column names, types, select options).
+    path: /databases/{database_id}
+    pick: [id, url, title.plain_text, description.plain_text, parent, properties, archived]
+    params:
+      - {name: database_id, required: true}
+  - name: query_database
+    description: Rows (pages) of a database, optionally filtered and sorted.
+    method: POST
+    path: /databases/{database_id}/query
+    read_only: true
+    paginate: true
+    items: results
+    pick: [id, url, created_time, last_edited_time, archived, properties]
+    params:
+      - {name: database_id, required: true}
+      - {name: filter, type: object, description: "A property filter such as {\"property\": \"Status\", \"status\": {\"equals\": \"Done\"}}, or {\"and\": [...]} / {\"or\": [...]} of several. The condition key is the property's type (rich_text, number, select, date, checkbox, ...)."}
+      - {name: sorts, type: array, description: "[{\"property\": \"Due\", \"direction\": \"ascending\"}] or [{\"timestamp\": \"last_edited_time\", \"direction\": \"descending\"}]."}
+      - {name: page_size, type: integer, default: 50, description: At most 100.}
+  - name: create_database
+    description: Create a database inside a page.
+    method: POST
+    path: /databases
+    pick: [id, url]
+    params:
+      - {name: parent, type: object, required: true, description: "{\"type\": \"page_id\", \"page_id\": \"...\"}."}
+      - {name: title, type: array, description: "Rich text, e.g. [{\"type\": \"text\", \"text\": {\"content\": \"Tasks\"}}]."}
+      - {name: properties, type: object, required: true, description: "The schema: property name to definition, with exactly one title property, e.g. {\"Name\": {\"title\": {}}, \"Done\": {\"checkbox\": {}}, \"Stage\": {\"select\": {\"options\": [{\"name\": \"Todo\"}]}}}."}
+  - name: update_database
+    description: Change a database's title or its property schema.
+    method: PATCH
+    path: /databases/{database_id}
+    pick: [id, url]
+    params:
+      - {name: database_id, required: true}
+      - {name: title, type: array, description: Rich text array.}
+      - {name: properties, type: object, description: "Property name to new definition; null as the value removes a property, {\"name\": \"New\"} renames it."}
+  - name: get_page
+    description: A page's properties (not its content; read that with list_block_children using the page ID).
+    path: /pages/{page_id}
+    pick: [id, url, created_time, last_edited_time, archived, parent, properties]
+    params:
+      - {name: page_id, required: true}
+  - name: get_page_property
+    description: The full value of one page property, for long values that get_page cuts off (relations, rollups, long text).
+    path: /pages/{page_id}/properties/{property_id}
+    params:
+      - {name: page_id, required: true}
+      - {name: property_id, required: true}
+      - {name: page_size, type: integer}
+      - {name: start_cursor}
+  - name: create_page
+    description: Create a page under a page, or a row in a database.
+    method: POST
+    path: /pages
+    pick: [id, url]
+    params:
+      - {name: parent, type: object, required: true, description: "{\"database_id\": \"...\"} for a row or {\"page_id\": \"...\"} for a sub-page."}
+      - {name: properties, type: object, required: true, description: "Under a page only the title: {\"title\": {\"title\": [{\"text\": {\"content\": \"My page\"}}]}}. In a database, values keyed by property name in the shape of each type, e.g. {\"Name\": {\"title\": [{\"text\": {\"content\": \"Row\"}}]}, \"Done\": {\"checkbox\": true}, \"Stage\": {\"select\": {\"name\": \"Todo\"}}, \"Due\": {\"date\": {\"start\": \"2026-03-01\"}}}."}
+      - {name: children, type: array, description: "Content blocks, at most 100, e.g. [{\"object\": \"block\", \"type\": \"paragraph\", \"paragraph\": {\"rich_text\": [{\"type\": \"text\", \"text\": {\"content\": \"Hello\"}}]}}]."}
+      - {name: icon, type: object, description: "{\"type\": \"emoji\", \"emoji\": \"...\"}."}
+  - name: update_page
+    description: Change property values of a page or row, or move it to the trash (archived true) and restore it.
+    method: PATCH
+    path: /pages/{page_id}
+    pick: [id, url, archived]
+    params:
+      - {name: page_id, required: true}
+      - {name: properties, type: object, description: "Values keyed by property name, in the same shape as for create_page; only the given ones change."}
+      - {name: archived, type: boolean}
+      - {name: icon, type: object}
+  - name: get_block
+    description: One block.
+    path: /blocks/{block_id}
+    params:
+      - {name: block_id, required: true}
+  - name: list_block_children
+    description: The content of a page or of a block, one level deep. Blocks with has_children true need another call with their ID.
+    path: /blocks/{block_id}/children
+    items: results
+    params:
+      - {name: block_id, required: true, description: A block ID or a page ID.}
+      - {name: page_size, type: integer, default: 100, description: At most 100.}
+      - {name: start_cursor, description: The next_cursor of the previous answer.}
+  - name: append_block_children
+    description: Add content blocks at the end of a page or block, or after a given block.
+    method: PATCH
+    path: /blocks/{block_id}/children
+    pick: [results.id, results.type]
+    params:
+      - {name: block_id, required: true, description: A block ID or a page ID.}
+      - {name: children, type: array, required: true, description: "Blocks, at most 100, each like {\"object\": \"block\", \"type\": \"paragraph\", \"paragraph\": {\"rich_text\": [{\"type\": \"text\", \"text\": {\"content\": \"Hello\"}}]}}. Other types (heading_1, heading_2, heading_3, bulleted_list_item, numbered_list_item, to_do, quote, code) take the same rich_text; to_do also has checked, code has language."}
+      - {name: after, description: ID of the existing child block to insert after.}
+  - name: update_block
+    description: Change the content of one block by giving its type's object, or archive it. Give only the key matching the block's type.
+    method: PATCH
+    path: /blocks/{block_id}
+    pick: [id, type, archived]
+    params:
+      - {name: block_id, required: true}
+      - {name: paragraph, type: object, description: "{\"rich_text\": [{\"type\": \"text\", \"text\": {\"content\": \"New text\"}}]}."}
+      - {name: heading_1, type: object, description: Same shape as paragraph.}
+      - {name: heading_2, type: object, description: Same shape as paragraph.}
+      - {name: heading_3, type: object, description: Same shape as paragraph.}
+      - {name: bulleted_list_item, type: object, description: Same shape as paragraph.}
+      - {name: numbered_list_item, type: object, description: Same shape as paragraph.}
+      - {name: to_do, type: object, description: "{\"rich_text\": [...], \"checked\": true}."}
+      - {name: quote, type: object, description: Same shape as paragraph.}
+      - {name: code, type: object, description: "{\"rich_text\": [...], \"language\": \"go\"}."}
+      - {name: archived, type: boolean}
+  - name: delete_block
+    description: Move a block, with everything inside it, to the trash. A page ID works too.
+    method: DELETE
+    path: /blocks/{block_id}
+    destructive: true
+    params:
+      - {name: block_id, required: true}
+  - name: list_comments
+    description: Open comments on a page or block. The integration needs the comment capabilities.
+    path: /comments
+    items: results
+    pick: [id, discussion_id, created_time, created_by.id, rich_text.plain_text]
+    params:
+      - {name: block_id, required: true, description: A block ID or a page ID.}
+      - {name: page_size, type: integer}
+      - {name: start_cursor}
+  - name: create_comment
+    description: Comment on a page, or reply in an existing discussion. Give parent or discussion_id, not both.
+    method: POST
+    path: /comments
+    pick: [id, discussion_id]
+    params:
+      - {name: parent, type: object, description: "{\"page_id\": \"...\"} to start a new discussion on a page."}
+      - {name: discussion_id, description: Discussion to reply in.}
+      - {name: rich_text, type: array, required: true, description: "[{\"type\": \"text\", \"text\": {\"content\": \"Looks good\"}}]."}

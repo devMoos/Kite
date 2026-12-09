@@ -1,0 +1,220 @@
+name: asana
+title: Asana
+docs: https://developers.asana.com/reference/rest-api-reference
+base_url: https://app.asana.com/api/1.0
+auth:
+  type: bearer
+  help: Create a personal access token in the Asana developer console (app.asana.com/0/my-apps).
+test: /users/me
+pagination:
+  type: cursor
+  cursor_path: next_page.offset
+  cursor_param: offset
+operations:
+  - name: get_me
+    description: The signed-in user and the workspaces they belong to.
+    path: /users/me
+    pick: [data.gid, data.name, data.email, data.workspaces.gid, data.workspaces.name]
+  - name: list_workspaces
+    description: Workspaces and organizations the user can see.
+    path: /workspaces
+    paginate: true
+    items: data
+    pick: [gid, name]
+    params:
+      - {name: limit, type: integer, default: 50, description: "Results per page, at most 100."}
+  - name: list_users
+    description: People in a workspace.
+    path: /users
+    paginate: true
+    items: data
+    pick: [gid, name, email]
+    params:
+      - {name: workspace, required: true, description: Workspace GID.}
+      - {name: opt_fields, default: "name,email"}
+      - {name: limit, type: integer, default: 50}
+  - name: list_teams
+    description: Teams of an organization.
+    path: /workspaces/{workspace_gid}/teams
+    paginate: true
+    items: data
+    pick: [gid, name]
+    params:
+      - {name: workspace_gid, required: true}
+      - {name: limit, type: integer, default: 50}
+  - name: typeahead
+    description: Quick search by name for tasks, projects, users, tags or portfolios in a workspace.
+    path: /workspaces/{workspace_gid}/typeahead
+    items: data
+    pick: [gid, name, resource_type]
+    params:
+      - {name: workspace_gid, required: true}
+      - {name: resource_type, required: true, enum: [task, project, user, tag, portfolio, team, custom_field, goal]}
+      - {name: query, description: Text the name should contain.}
+      - {name: count, type: integer, default: 20, description: At most 100.}
+  - name: list_projects
+    description: Projects of a workspace or a team.
+    path: /projects
+    paginate: true
+    items: data
+    pick: [gid, name, archived, permalink_url]
+    params:
+      - {name: workspace, description: Workspace GID; this or team is needed.}
+      - {name: team, description: Team GID.}
+      - {name: archived, type: boolean}
+      - {name: opt_fields, default: "name,archived,permalink_url"}
+      - {name: limit, type: integer, default: 50}
+  - name: get_project
+    description: One project.
+    path: /projects/{project_gid}
+    pick: [data.gid, data.name, data.notes, data.archived, data.owner.name, data.due_on, data.team.name, data.workspace.gid, data.permalink_url]
+    params:
+      - {name: project_gid, required: true}
+  - name: create_project
+    description: Create a project.
+    method: POST
+    path: /projects
+    pick: [data.gid, data.name, data.permalink_url]
+    params:
+      - {name: name, as: data.name, required: true}
+      - {name: workspace, as: data.workspace, description: Workspace GID; needed unless team is given.}
+      - {name: team, as: data.team, description: Team GID; required in an organization.}
+      - {name: notes, as: data.notes}
+      - {name: due_on, as: data.due_on, description: "Date, YYYY-MM-DD."}
+  - name: list_sections
+    description: Sections (columns) of a project.
+    path: /projects/{project_gid}/sections
+    paginate: true
+    items: data
+    pick: [gid, name]
+    params:
+      - {name: project_gid, required: true}
+      - {name: limit, type: integer, default: 50}
+  - name: create_section
+    description: Add a section to a project.
+    method: POST
+    path: /projects/{project_gid}/sections
+    pick: [data.gid, data.name]
+    params:
+      - {name: project_gid, required: true}
+      - {name: name, as: data.name, required: true}
+  - name: list_tasks
+    description: Tasks of a project or a section, or the tasks assigned to someone in a workspace. Give project, or section, or assignee together with workspace.
+    path: /tasks
+    paginate: true
+    items: data
+    pick: [gid, name, completed, due_on, assignee.name, permalink_url]
+    params:
+      - {name: project, description: Project GID.}
+      - {name: section, description: Section GID.}
+      - {name: assignee, description: "User GID or \"me\"; needs workspace."}
+      - {name: workspace, description: Workspace GID.}
+      - {name: completed_since, description: "Only tasks not completed, or completed after this time; \"now\" gives only open tasks."}
+      - {name: modified_since, description: ISO 8601 time.}
+      - {name: opt_fields, default: "name,completed,due_on,assignee.name,permalink_url", description: Comma-separated fields to return.}
+      - {name: limit, type: integer, default: 50, description: "Results per page, at most 100."}
+  - name: search_tasks
+    description: Search tasks in a workspace by text and filters. Only on paid Asana plans.
+    path: /workspaces/{workspace_gid}/tasks/search
+    items: data
+    pick: [gid, name, completed, due_on, assignee.name, permalink_url]
+    params:
+      - {name: workspace_gid, required: true}
+      - {name: text, description: Words in the name or description.}
+      - {name: assignee_any, as: assignee.any, description: "Comma-separated user GIDs or \"me\"."}
+      - {name: projects_any, as: projects.any, description: Comma-separated project GIDs.}
+      - {name: completed, type: boolean}
+      - {name: is_subtask, type: boolean}
+      - {name: due_on_before, as: due_on.before, description: "YYYY-MM-DD."}
+      - {name: due_on_after, as: due_on.after, description: "YYYY-MM-DD."}
+      - {name: sort_by, enum: [due_date, created_at, completed_at, likes, modified_at]}
+      - {name: sort_ascending, type: boolean}
+      - {name: opt_fields, default: "name,completed,due_on,assignee.name,permalink_url"}
+      - {name: limit, type: integer, default: 50, description: At most 100.}
+  - name: get_task
+    description: One task with its description.
+    path: /tasks/{task_gid}
+    pick: [data.gid, data.name, data.notes, data.completed, data.completed_at, data.due_on, data.due_at, data.start_on, data.assignee.gid, data.assignee.name, data.projects.gid, data.projects.name, data.memberships.section.name, data.parent.gid, data.tags.name, data.num_subtasks, data.custom_fields.name, data.custom_fields.display_value, data.permalink_url]
+    params:
+      - {name: task_gid, required: true}
+  - name: create_task
+    description: Create a task. Give a workspace, a project or a parent so it has a place to live.
+    method: POST
+    path: /tasks
+    pick: [data.gid, data.name, data.permalink_url]
+    params:
+      - {name: name, as: data.name, required: true}
+      - {name: notes, as: data.notes, description: Plain-text description.}
+      - {name: workspace, as: data.workspace, description: Workspace GID.}
+      - {name: projects, as: data.projects, type: array, description: List of project GIDs.}
+      - {name: parent, as: data.parent, description: GID of the parent task to make a subtask.}
+      - {name: assignee, as: data.assignee, description: "User GID or \"me\"."}
+      - {name: due_on, as: data.due_on, description: "Date, YYYY-MM-DD."}
+      - {name: due_at, as: data.due_at, description: "ISO 8601 time; instead of due_on."}
+      - {name: start_on, as: data.start_on, description: "Date, YYYY-MM-DD; needs a due date."}
+      - {name: tags, as: data.tags, type: array, description: List of tag GIDs.}
+      - {name: followers, as: data.followers, type: array, description: List of user GIDs.}
+  - name: update_task
+    description: Change a task; only the given fields change. Set completed to close or reopen it.
+    method: PUT
+    path: /tasks/{task_gid}
+    pick: [data.gid, data.name, data.completed, data.permalink_url]
+    params:
+      - {name: task_gid, required: true}
+      - {name: name, as: data.name}
+      - {name: notes, as: data.notes}
+      - {name: completed, as: data.completed, type: boolean}
+      - {name: assignee, as: data.assignee, description: "User GID or \"me\"."}
+      - {name: due_on, as: data.due_on, description: "Date, YYYY-MM-DD."}
+      - {name: due_at, as: data.due_at}
+      - {name: start_on, as: data.start_on}
+  - name: delete_task
+    description: Delete a task (it goes to the user's trash for 30 days).
+    method: DELETE
+    path: /tasks/{task_gid}
+    destructive: true
+    params:
+      - {name: task_gid, required: true}
+  - name: list_subtasks
+    description: Subtasks of a task.
+    path: /tasks/{task_gid}/subtasks
+    paginate: true
+    items: data
+    pick: [gid, name, completed, due_on, assignee.name]
+    params:
+      - {name: task_gid, required: true}
+      - {name: opt_fields, default: "name,completed,due_on,assignee.name"}
+      - {name: limit, type: integer, default: 50}
+  - name: add_task_to_project
+    description: Put a task into a project, optionally into one of its sections.
+    method: POST
+    path: /tasks/{task_gid}/addProject
+    params:
+      - {name: task_gid, required: true}
+      - {name: project, as: data.project, required: true, description: Project GID.}
+      - {name: section, as: data.section, description: Section GID in that project.}
+  - name: add_task_to_section
+    description: Move a task into a section of a project it belongs to.
+    method: POST
+    path: /sections/{section_gid}/addTask
+    params:
+      - {name: section_gid, required: true}
+      - {name: task, as: data.task, required: true, description: Task GID.}
+  - name: list_stories
+    description: Comments and activity of a task, oldest first. Comments have type "comment".
+    path: /tasks/{task_gid}/stories
+    paginate: true
+    items: data
+    pick: [gid, type, resource_subtype, text, created_by.name, created_at]
+    params:
+      - {name: task_gid, required: true}
+      - {name: opt_fields, default: "type,resource_subtype,text,created_by.name,created_at"}
+      - {name: limit, type: integer, default: 50}
+  - name: add_comment
+    description: Comment on a task.
+    method: POST
+    path: /tasks/{task_gid}/stories
+    pick: [data.gid, data.text, data.created_at]
+    params:
+      - {name: task_gid, required: true}
+      - {name: text, as: data.text, required: true}

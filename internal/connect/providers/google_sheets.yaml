@@ -1,0 +1,107 @@
+name: google_sheets
+title: Google Sheets
+docs: https://developers.google.com/sheets/api/reference/rest
+base_url: https://sheets.googleapis.com/v4
+auth:
+  type: bearer
+  help: Needs a Google Cloud OAuth client of type "Desktop app" (console.cloud.google.com, APIs and services, Credentials) in a project where the Google Sheets API is enabled. Sign in with its client ID and secret. The spreadsheet ID is the long part of its address between /d/ and /edit.
+oauth:
+  authorize_url: https://accounts.google.com/o/oauth2/v2/auth
+  token_url: https://oauth2.googleapis.com/token
+  scopes: ["https://www.googleapis.com/auth/spreadsheets"]
+  params: {access_type: offline, prompt: consent}
+operations:
+  - name: get_spreadsheet
+    description: Title and the list of sheets (tabs) of a spreadsheet with their sizes. Cell values come from get_values.
+    path: /spreadsheets/{spreadsheetId}
+    pick: [spreadsheetId, properties.title, properties.locale, properties.timeZone, sheets.properties.sheetId, sheets.properties.title, sheets.properties.index, sheets.properties.gridProperties, spreadsheetUrl]
+    params:
+      - {name: spreadsheetId, required: true}
+      - {name: ranges, type: array, description: "Limit the answer to these A1 ranges."}
+      - {name: includeGridData, type: boolean, description: "Include cell data with formatting; very large, needs all_fields."}
+  - name: create_spreadsheet
+    description: Create a new spreadsheet.
+    method: POST
+    path: /spreadsheets
+    pick: [spreadsheetId, properties.title, sheets.properties.sheetId, sheets.properties.title, spreadsheetUrl]
+    params:
+      - {name: title, as: properties.title, required: true}
+      - {name: sheets, type: array, description: "Tabs to create, as [{\"properties\": {\"title\": \"Data\"}}]; one default tab when left out."}
+  - name: get_values
+    description: The cell values of one range.
+    path: /spreadsheets/{spreadsheetId}/values/{range}
+    pick: [range, majorDimension, values]
+    params:
+      - {name: spreadsheetId, required: true}
+      - {name: range, required: true, description: "A1 notation, e.g. \"Sheet1!A1:D20\", \"Sheet1!A:C\" or just \"Sheet1\"."}
+      - {name: majorDimension, enum: [ROWS, COLUMNS]}
+      - {name: valueRenderOption, enum: [FORMATTED_VALUE, UNFORMATTED_VALUE, FORMULA]}
+      - {name: dateTimeRenderOption, enum: [SERIAL_NUMBER, FORMATTED_STRING]}
+  - name: batch_get_values
+    description: The cell values of several ranges in one call.
+    path: /spreadsheets/{spreadsheetId}/values:batchGet
+    items: valueRanges
+    pick: [range, majorDimension, values]
+    params:
+      - {name: spreadsheetId, required: true}
+      - {name: ranges, type: array, required: true, description: "A1 ranges, e.g. [\"Sheet1!A1:B5\", \"Totals!A:A\"]."}
+      - {name: majorDimension, enum: [ROWS, COLUMNS]}
+      - {name: valueRenderOption, enum: [FORMATTED_VALUE, UNFORMATTED_VALUE, FORMULA]}
+      - {name: dateTimeRenderOption, enum: [SERIAL_NUMBER, FORMATTED_STRING]}
+  - name: update_values
+    description: Write values into a range, replacing what is there.
+    method: PUT
+    path: /spreadsheets/{spreadsheetId}/values/{range}
+    pick: [updatedRange, updatedRows, updatedColumns, updatedCells]
+    params:
+      - {name: spreadsheetId, required: true}
+      - {name: range, required: true, description: "A1 notation of the top-left cell or the whole range."}
+      - {name: values, type: array, required: true, description: "List of rows, each a list of cell values, e.g. [[\"Name\", \"Qty\"], [\"Bolt\", 4]]."}
+      - {name: valueInputOption, in: query, default: USER_ENTERED, enum: [RAW, USER_ENTERED], description: "USER_ENTERED parses numbers, dates and formulas as typing would; RAW stores text as given."}
+      - {name: majorDimension, enum: [ROWS, COLUMNS]}
+  - name: append_values
+    description: Add rows after the last row of the table found in a range.
+    method: POST
+    path: /spreadsheets/{spreadsheetId}/values/{range}:append
+    pick: [tableRange, updates.updatedRange, updates.updatedRows, updates.updatedCells]
+    params:
+      - {name: spreadsheetId, required: true}
+      - {name: range, required: true, description: "A1 range in which to look for the table, e.g. \"Sheet1!A:D\"."}
+      - {name: values, type: array, required: true, description: "List of rows, each a list of cell values."}
+      - {name: valueInputOption, in: query, default: USER_ENTERED, enum: [RAW, USER_ENTERED]}
+      - {name: insertDataOption, in: query, enum: [OVERWRITE, INSERT_ROWS]}
+      - {name: majorDimension, enum: [ROWS, COLUMNS]}
+  - name: batch_update_values
+    description: Write values into several ranges in one call.
+    method: POST
+    path: /spreadsheets/{spreadsheetId}/values:batchUpdate
+    pick: [totalUpdatedRows, totalUpdatedColumns, totalUpdatedCells, responses.updatedRange]
+    params:
+      - {name: spreadsheetId, required: true}
+      - {name: data, type: array, required: true, description: "List of {\"range\": \"Sheet1!A1\", \"values\": [[...], ...]} objects."}
+      - {name: valueInputOption, default: USER_ENTERED, enum: [RAW, USER_ENTERED]}
+  - name: clear_values
+    description: Empty the cells of a range, keeping their formatting.
+    method: POST
+    path: /spreadsheets/{spreadsheetId}/values/{range}:clear
+    destructive: true
+    params:
+      - {name: spreadsheetId, required: true}
+      - {name: range, required: true, description: A1 notation.}
+  - name: batch_clear_values
+    description: Empty the cells of several ranges, keeping their formatting.
+    method: POST
+    path: /spreadsheets/{spreadsheetId}/values:batchClear
+    destructive: true
+    params:
+      - {name: spreadsheetId, required: true}
+      - {name: ranges, type: array, required: true, description: List of A1 ranges.}
+  - name: batch_update
+    description: Structural and formatting changes (add, rename or delete a tab, insert or delete rows and columns, formats, merges, sorting). Can delete data.
+    method: POST
+    path: /spreadsheets/{spreadsheetId}:batchUpdate
+    pick: [spreadsheetId, replies]
+    params:
+      - {name: spreadsheetId, required: true}
+      - {name: requests, type: array, required: true, description: "List of request objects, each with one key, e.g. [{\"addSheet\": {\"properties\": {\"title\": \"New\"}}}], {\"deleteSheet\": {\"sheetId\": 123}} or {\"updateSheetProperties\": {\"properties\": {\"sheetId\": 0, \"title\": \"Renamed\"}, \"fields\": \"title\"}}."}
+      - {name: includeSpreadsheetInResponse, type: boolean}

@@ -1,0 +1,180 @@
+name: airtable
+title: Airtable
+docs: https://airtable.com/developers/web/api/introduction
+base_url: https://api.airtable.com/v0
+auth:
+  type: bearer
+  help: Create a personal access token at airtable.com/create/tokens with the scopes data.records:read, data.records:write, schema.bases:read (and schema.bases:write, data.recordComments:read/write if wanted) and add the bases it may reach.
+test: /meta/whoami
+pagination:
+  type: cursor
+  cursor_path: offset
+  cursor_param: offset
+operations:
+  - name: whoami
+    description: The user the token belongs to and the token's scopes.
+    path: /meta/whoami
+    pick: [id, email, scopes]
+  - name: list_bases
+    description: Bases the token can reach.
+    path: /meta/bases
+    paginate: true
+    items: bases
+    pick: [id, name, permissionLevel]
+  - name: get_base_schema
+    description: The tables of a base with their fields and views. Look here for table and field names before reading or writing records.
+    path: /meta/bases/{base_id}/tables
+    items: tables
+    pick: [id, name, description, primaryFieldId, fields.id, fields.name, fields.type, views.id, views.name, views.type]
+    params:
+      - {name: base_id, required: true, description: "Base ID, starts with app."}
+  - name: list_records
+    description: Records of a table, optionally filtered by a formula or limited to a view.
+    path: /{base_id}/{table}
+    paginate: true
+    items: records
+    params:
+      - {name: base_id, required: true}
+      - {name: table, required: true, description: Table name or ID (tbl...).}
+      - {name: view, description: "Name or ID of a view; its filters and order apply."}
+      - {name: filterByFormula, description: "Airtable formula that is true for wanted records, e.g. \"AND({Status}='Open', {Owner}='Ann')\"."}
+      - {name: fields, as: "fields[]", type: array, description: Only return these field names.}
+      - {name: sort_field, as: "sort[0][field]", description: Field to sort by.}
+      - {name: sort_direction, as: "sort[0][direction]", enum: [asc, desc]}
+      - {name: pageSize, type: integer, default: 50, description: "Records per page, at most 100."}
+      - {name: maxRecords, type: integer, description: Stop after this many records in total.}
+      - {name: cellFormat, enum: [json, string]}
+      - {name: returnFieldsByFieldId, type: boolean}
+  - name: get_record
+    description: One record.
+    path: /{base_id}/{table}/{record_id}
+    params:
+      - {name: base_id, required: true}
+      - {name: table, required: true}
+      - {name: record_id, required: true, description: "Record ID, starts with rec."}
+      - {name: returnFieldsByFieldId, type: boolean}
+  - name: create_record
+    description: Add one record to a table.
+    method: POST
+    path: /{base_id}/{table}
+    pick: [id, createdTime, fields]
+    params:
+      - {name: base_id, required: true}
+      - {name: table, required: true}
+      - {name: fields, type: object, required: true, description: "Field name to value, e.g. {\"Name\": \"Bolt\", \"Qty\": 4, \"Tags\": [\"a\", \"b\"]}."}
+      - {name: typecast, type: boolean, description: "Let Airtable convert text to the field's type and create missing select options."}
+  - name: create_records
+    description: Add up to 10 records to a table in one call.
+    method: POST
+    path: /{base_id}/{table}
+    items: records
+    pick: [id, createdTime, fields]
+    params:
+      - {name: base_id, required: true}
+      - {name: table, required: true}
+      - {name: records, type: array, required: true, description: "List of {\"fields\": {...}} objects, at most 10."}
+      - {name: typecast, type: boolean}
+  - name: update_record
+    description: Change some fields of a record; the others stay as they are.
+    method: PATCH
+    path: /{base_id}/{table}/{record_id}
+    pick: [id, fields]
+    params:
+      - {name: base_id, required: true}
+      - {name: table, required: true}
+      - {name: record_id, required: true}
+      - {name: fields, type: object, required: true, description: Field name to new value.}
+      - {name: typecast, type: boolean}
+  - name: update_records
+    description: Change up to 10 records in one call; with performUpsert, records are matched on fields and created when missing.
+    method: PATCH
+    path: /{base_id}/{table}
+    params:
+      - {name: base_id, required: true}
+      - {name: table, required: true}
+      - {name: records, type: array, required: true, description: "List of {\"id\": \"rec...\", \"fields\": {...}} objects, at most 10; id may be left out when upserting."}
+      - {name: performUpsert, type: object, description: "{\"fieldsToMergeOn\": [\"Email\"]}."}
+      - {name: typecast, type: boolean}
+  - name: replace_record
+    description: Replace a record; fields not given are cleared.
+    method: PUT
+    path: /{base_id}/{table}/{record_id}
+    destructive: true
+    pick: [id, fields]
+    params:
+      - {name: base_id, required: true}
+      - {name: table, required: true}
+      - {name: record_id, required: true}
+      - {name: fields, type: object, required: true}
+      - {name: typecast, type: boolean}
+  - name: delete_record
+    description: Delete one record.
+    method: DELETE
+    path: /{base_id}/{table}/{record_id}
+    destructive: true
+    params:
+      - {name: base_id, required: true}
+      - {name: table, required: true}
+      - {name: record_id, required: true}
+  - name: delete_records
+    description: Delete up to 10 records in one call.
+    method: DELETE
+    path: /{base_id}/{table}
+    destructive: true
+    params:
+      - {name: base_id, required: true}
+      - {name: table, required: true}
+      - {name: records, as: "records[]", type: array, required: true, description: "Record IDs, at most 10."}
+  - name: list_comments
+    description: Comments on a record, newest first.
+    path: /{base_id}/{table}/{record_id}/comments
+    paginate: true
+    items: comments
+    pick: [id, text, author.email, author.name, createdTime]
+    params:
+      - {name: base_id, required: true}
+      - {name: table, required: true}
+      - {name: record_id, required: true}
+      - {name: pageSize, type: integer}
+  - name: create_comment
+    description: Comment on a record.
+    method: POST
+    path: /{base_id}/{table}/{record_id}/comments
+    pick: [id, text, createdTime]
+    params:
+      - {name: base_id, required: true}
+      - {name: table, required: true}
+      - {name: record_id, required: true}
+      - {name: text, required: true}
+  - name: create_table
+    description: Add a table to a base. Needs the schema.bases:write scope.
+    method: POST
+    path: /meta/bases/{base_id}/tables
+    pick: [id, name, primaryFieldId, fields.id, fields.name, fields.type]
+    params:
+      - {name: base_id, required: true}
+      - {name: name, required: true}
+      - {name: description}
+      - {name: fields, type: array, required: true, description: "Field definitions; the first becomes the primary field and must be a text-like type, e.g. [{\"name\": \"Name\", \"type\": \"singleLineText\"}, {\"name\": \"Done\", \"type\": \"checkbox\", \"options\": {\"icon\": \"check\", \"color\": \"greenBright\"}}]."}
+  - name: update_table
+    description: Rename a table or change its description.
+    method: PATCH
+    path: /meta/bases/{base_id}/tables/{table_id}
+    pick: [id, name, description]
+    params:
+      - {name: base_id, required: true}
+      - {name: table_id, required: true, description: Table ID or name.}
+      - {name: name}
+      - {name: description}
+  - name: create_field
+    description: Add a field (column) to a table. Needs the schema.bases:write scope.
+    method: POST
+    path: /meta/bases/{base_id}/tables/{table_id}/fields
+    pick: [id, name, type]
+    params:
+      - {name: base_id, required: true}
+      - {name: table_id, required: true}
+      - {name: name, required: true}
+      - {name: type, required: true, description: "Field type, e.g. singleLineText, multilineText, number, checkbox, singleSelect, multipleSelects, date, email, url."}
+      - {name: description}
+      - {name: options, type: object, description: "Type-specific settings, e.g. {\"precision\": 2} for number or {\"choices\": [{\"name\": \"Todo\"}]} for singleSelect."}

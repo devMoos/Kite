@@ -1,0 +1,37 @@
+name: google_docs
+title: Google Docs
+docs: https://developers.google.com/docs/api/reference/rest
+base_url: https://docs.googleapis.com/v1
+auth:
+  type: bearer
+  help: Needs a Google Cloud OAuth client of type "Desktop app" (console.cloud.google.com, APIs and services, Credentials) in a project where the Google Docs API is enabled. Sign in with its client ID and secret. The document ID is the long part of its address between /d/ and /edit.
+oauth:
+  authorize_url: https://accounts.google.com/o/oauth2/v2/auth
+  token_url: https://oauth2.googleapis.com/token
+  scopes: ["https://www.googleapis.com/auth/documents"]
+  params: {access_type: offline, prompt: consent}
+operations:
+  - name: get_document
+    description: A document's title and text. The short form gives each paragraph's style, its start and end index (needed for edits) and its text runs; tables and other structure need all_fields.
+    path: /documents/{documentId}
+    pick: [documentId, title, revisionId, body.content.startIndex, body.content.endIndex, body.content.paragraph.paragraphStyle.namedStyleType, body.content.paragraph.bullet.listId, body.content.paragraph.elements.textRun.content]
+    params:
+      - {name: documentId, required: true}
+      - {name: suggestionsViewMode, enum: [DEFAULT_FOR_CURRENT_ACCESS, SUGGESTIONS_INLINE, PREVIEW_SUGGESTIONS_ACCEPTED, PREVIEW_WITHOUT_SUGGESTIONS]}
+      - {name: includeTabsContent, type: boolean, description: "Return the content of every tab under \"tabs\" instead of only the first tab under \"body\"; needs all_fields."}
+  - name: create_document
+    description: Create an empty document with a title. Add text afterwards with batch_update.
+    method: POST
+    path: /documents
+    pick: [documentId, title, revisionId]
+    params:
+      - {name: title, required: true}
+  - name: batch_update
+    description: Edit a document with a list of requests applied in order (insert or delete text, replace all, styles, lists, tables). Indexes come from get_document; when inserting at several places go from the end of the document backwards so earlier indexes stay valid.
+    method: POST
+    path: /documents/{documentId}:batchUpdate
+    pick: [documentId, replies, writeControl]
+    params:
+      - {name: documentId, required: true}
+      - {name: requests, type: array, required: true, description: "List of request objects, each with one key, e.g. {\"insertText\": {\"location\": {\"index\": 1}, \"text\": \"Hello\\n\"}}, {\"insertText\": {\"endOfSegmentLocation\": {}, \"text\": \"more\"}}, {\"replaceAllText\": {\"containsText\": {\"text\": \"old\", \"matchCase\": true}, \"replaceText\": \"new\"}}, {\"deleteContentRange\": {\"range\": {\"startIndex\": 5, \"endIndex\": 9}}}, {\"updateParagraphStyle\": {\"range\": {\"startIndex\": 1, \"endIndex\": 6}, \"paragraphStyle\": {\"namedStyleType\": \"HEADING_1\"}, \"fields\": \"namedStyleType\"}}."}
+      - {name: writeControl, type: object, description: "Optional {\"requiredRevisionId\": \"...\"} to fail when the document changed since it was read."}

@@ -1,0 +1,205 @@
+name: clickup
+title: ClickUp
+docs: https://developer.clickup.com/reference
+base_url: https://api.clickup.com/api/v2
+auth:
+  type: header
+  name: Authorization
+  help: A personal API token (starts with pk_) from Settings, Apps in ClickUp.
+test: /user
+operations:
+  - name: get_user
+    description: The user the token belongs to.
+    path: /user
+    pick: [user.id, user.username, user.email, user.timezone]
+  - name: list_workspaces
+    description: Workspaces (called teams in this API) the user belongs to, with their members.
+    path: /team
+    items: teams
+    pick: [id, name, members.user.id, members.user.username, members.user.email]
+  - name: list_spaces
+    description: Spaces of a workspace.
+    path: /team/{team_id}/space
+    items: spaces
+    pick: [id, name, private, archived, statuses.status]
+    params:
+      - {name: team_id, required: true, description: Workspace ID.}
+      - {name: archived, type: boolean}
+  - name: list_folders
+    description: Folders of a space, with the lists inside them.
+    path: /space/{space_id}/folder
+    items: folders
+    pick: [id, name, hidden, task_count, lists.id, lists.name]
+    params:
+      - {name: space_id, required: true}
+      - {name: archived, type: boolean}
+  - name: list_lists
+    description: Lists inside a folder.
+    path: /folder/{folder_id}/list
+    items: lists
+    pick: [id, name, task_count, due_date, archived]
+    params:
+      - {name: folder_id, required: true}
+      - {name: archived, type: boolean}
+  - name: list_folderless_lists
+    description: Lists that sit directly in a space, outside any folder.
+    path: /space/{space_id}/list
+    items: lists
+    pick: [id, name, task_count, due_date, archived]
+    params:
+      - {name: space_id, required: true}
+      - {name: archived, type: boolean}
+  - name: get_list
+    description: One list with its statuses.
+    path: /list/{list_id}
+    pick: [id, name, content, task_count, due_date, folder.id, folder.name, space.id, space.name, statuses.status]
+    params:
+      - {name: list_id, required: true}
+  - name: list_list_members
+    description: People who can see a list; their IDs are what assignees take.
+    path: /list/{list_id}/member
+    items: members
+    pick: [id, username, email]
+    params:
+      - {name: list_id, required: true}
+  - name: list_custom_fields
+    description: Custom fields available on the tasks of a list.
+    path: /list/{list_id}/field
+    items: fields
+    pick: [id, name, type, type_config.options.id, type_config.options.name, required]
+    params:
+      - {name: list_id, required: true}
+  - name: list_tasks
+    description: Tasks of a list, 100 per page. Closed tasks are left out unless include_closed is set.
+    path: /list/{list_id}/task
+    items: tasks
+    pick: [id, name, status.status, priority.priority, assignees.username, due_date, date_updated, parent, url]
+    params:
+      - {name: list_id, required: true}
+      - {name: page, type: integer, description: Page number starting at 0.}
+      - {name: include_closed, type: boolean}
+      - {name: subtasks, type: boolean, description: Include subtasks.}
+      - {name: archived, type: boolean}
+      - {name: statuses, as: "statuses[]", type: array, description: Only these status names.}
+      - {name: assignees, as: "assignees[]", type: array, description: Only tasks assigned to these user IDs.}
+      - {name: order_by, enum: [id, created, updated, due_date]}
+      - {name: reverse, type: boolean}
+      - {name: due_date_gt, type: integer, description: Unix time in milliseconds.}
+      - {name: due_date_lt, type: integer, description: Unix time in milliseconds.}
+      - {name: date_updated_gt, type: integer, description: Unix time in milliseconds.}
+  - name: list_workspace_tasks
+    description: Tasks across a whole workspace, filtered by list, space, assignee or status; 100 per page.
+    path: /team/{team_id}/task
+    items: tasks
+    pick: [id, name, status.status, priority.priority, assignees.username, due_date, date_updated, list.id, list.name, url]
+    params:
+      - {name: team_id, required: true, description: Workspace ID.}
+      - {name: page, type: integer, description: Page number starting at 0.}
+      - {name: list_ids, as: "list_ids[]", type: array}
+      - {name: space_ids, as: "space_ids[]", type: array}
+      - {name: assignees, as: "assignees[]", type: array, description: User IDs.}
+      - {name: statuses, as: "statuses[]", type: array}
+      - {name: include_closed, type: boolean}
+      - {name: subtasks, type: boolean}
+      - {name: order_by, enum: [id, created, updated, due_date]}
+      - {name: reverse, type: boolean}
+      - {name: due_date_gt, type: integer, description: Unix time in milliseconds.}
+      - {name: due_date_lt, type: integer, description: Unix time in milliseconds.}
+      - {name: date_updated_gt, type: integer, description: Unix time in milliseconds.}
+  - name: get_task
+    description: One task with its description.
+    path: /task/{task_id}
+    pick: [id, custom_id, name, text_content, status.status, priority.priority, assignees.id, assignees.username, tags.name, due_date, start_date, date_created, date_updated, date_closed, parent, list.id, list.name, folder.name, space.id, custom_fields.id, custom_fields.name, custom_fields.value, subtasks.id, subtasks.name, url]
+    params:
+      - {name: task_id, required: true}
+      - {name: include_subtasks, type: boolean}
+      - {name: custom_task_ids, type: boolean, description: "The ID given is a custom task ID; needs team_id."}
+      - {name: team_id, description: "Workspace ID; needed with custom_task_ids."}
+  - name: create_task
+    description: Create a task in a list.
+    method: POST
+    path: /list/{list_id}/task
+    pick: [id, name, status.status, url]
+    params:
+      - {name: list_id, required: true}
+      - {name: name, required: true}
+      - {name: description, description: Plain text.}
+      - {name: assignees, type: array, description: List of user IDs (numbers).}
+      - {name: status, description: A status name of the list.}
+      - {name: priority, type: integer, description: "1 urgent, 2 high, 3 normal, 4 low."}
+      - {name: due_date, type: integer, description: Unix time in milliseconds.}
+      - {name: due_date_time, type: boolean, description: The due date carries a time of day.}
+      - {name: start_date, type: integer, description: Unix time in milliseconds.}
+      - {name: tags, type: array, description: List of tag names.}
+      - {name: parent, description: ID of the parent task to make a subtask.}
+      - {name: notify_all, type: boolean}
+  - name: update_task
+    description: Change a task; only the given fields change.
+    method: PUT
+    path: /task/{task_id}
+    pick: [id, name, status.status, url]
+    params:
+      - {name: task_id, required: true}
+      - {name: name}
+      - {name: description}
+      - {name: status}
+      - {name: priority, type: integer, description: "1 urgent, 2 high, 3 normal, 4 low."}
+      - {name: due_date, type: integer, description: Unix time in milliseconds.}
+      - {name: start_date, type: integer, description: Unix time in milliseconds.}
+      - {name: assignees, type: object, description: "{\"add\": [123], \"rem\": [456]} with user IDs."}
+      - {name: archived, type: boolean}
+  - name: delete_task
+    description: Delete a task.
+    method: DELETE
+    path: /task/{task_id}
+    destructive: true
+    params:
+      - {name: task_id, required: true}
+  - name: list_task_comments
+    description: Comments on a task, newest first.
+    path: /task/{task_id}/comment
+    items: comments
+    pick: [id, comment_text, user.username, date, resolved]
+    params:
+      - {name: task_id, required: true}
+  - name: create_task_comment
+    description: Comment on a task.
+    method: POST
+    path: /task/{task_id}/comment
+    params:
+      - {name: task_id, required: true}
+      - {name: comment_text, required: true}
+      - {name: assignee, type: integer, description: User ID to assign the comment to.}
+      - {name: notify_all, type: boolean, default: false}
+  - name: add_tag_to_task
+    description: Put an existing tag of the space on a task.
+    method: POST
+    path: /task/{task_id}/tag/{tag_name}
+    params:
+      - {name: task_id, required: true}
+      - {name: tag_name, required: true}
+  - name: remove_tag_from_task
+    description: Take a tag off a task. The tag itself stays in the space.
+    method: DELETE
+    path: /task/{task_id}/tag/{tag_name}
+    destructive: true
+    params:
+      - {name: task_id, required: true}
+      - {name: tag_name, required: true}
+  - name: create_list
+    description: Create a list in a folder.
+    method: POST
+    path: /folder/{folder_id}/list
+    pick: [id, name]
+    params:
+      - {name: folder_id, required: true}
+      - {name: name, required: true}
+      - {name: content, description: Description of the list.}
+  - name: create_folder
+    description: Create a folder in a space.
+    method: POST
+    path: /space/{space_id}/folder
+    pick: [id, name]
+    params:
+      - {name: space_id, required: true}
+      - {name: name, required: true}

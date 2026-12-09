@@ -1,0 +1,143 @@
+name: figma
+title: Figma
+docs: https://www.figma.com/developers/api
+base_url: https://api.figma.com/v1
+auth:
+  type: header
+  name: X-Figma-Token
+  help: Create a personal access token in Figma under Settings, Security, Personal access tokens, with read access to file content and comments (and write access to comments to post them). The file key is the part of a file's address after /design/ or /file/.
+test: /me
+operations:
+  - name: get_me
+    description: The user the token belongs to.
+    path: /me
+    pick: [id, handle, email]
+  - name: get_file
+    description: A file's document tree. Whole files are very large; the default depth of 2 returns pages and their top-level frames only.
+    path: /files/{file_key}
+    pick: [name, lastModified, version, editorType, document.children.id, document.children.name, document.children.type, document.children.children.id, document.children.children.name, document.children.children.type]
+    params:
+      - {name: file_key, required: true}
+      - {name: depth, type: integer, default: 2, description: "How deep to go into the tree: 1 pages, 2 pages and their top-level layers."}
+      - {name: ids, description: Comma-separated node IDs to limit the tree to.}
+      - {name: version, description: A version ID from list_file_versions.}
+      - {name: branch_data, type: boolean}
+  - name: get_file_nodes
+    description: Selected nodes of a file with their properties and children. Use depth to keep the answer small.
+    path: /files/{file_key}/nodes
+    params:
+      - {name: file_key, required: true}
+      - {name: ids, required: true, description: "Comma-separated node IDs, e.g. \"1:2,1:3\"."}
+      - {name: depth, type: integer, description: How many levels below each node to return.}
+      - {name: version}
+  - name: render_images
+    description: Render nodes as images; the answer maps each node ID to a download address that expires after a while.
+    path: /images/{file_key}
+    pick: [err, images]
+    params:
+      - {name: file_key, required: true}
+      - {name: ids, required: true, description: Comma-separated node IDs.}
+      - {name: format, enum: [png, jpg, svg, pdf]}
+      - {name: scale, type: number, description: "Between 0.01 and 4; 1 by default."}
+      - {name: version}
+  - name: get_image_fills
+    description: Download addresses of the images used as fills in a file, keyed by image reference.
+    path: /files/{file_key}/images
+    params:
+      - {name: file_key, required: true}
+  - name: list_file_versions
+    description: Version history of a file.
+    path: /files/{file_key}/versions
+    items: versions
+    pick: [id, created_at, label, description, user.handle]
+    params:
+      - {name: file_key, required: true}
+  - name: list_comments
+    description: Comments on a file.
+    path: /files/{file_key}/comments
+    items: comments
+    pick: [id, parent_id, message, user.handle, created_at, resolved_at, client_meta.node_id]
+    params:
+      - {name: file_key, required: true}
+  - name: post_comment
+    description: Comment on a file, or reply to a comment.
+    method: POST
+    path: /files/{file_key}/comments
+    pick: [id, message, created_at]
+    params:
+      - {name: file_key, required: true}
+      - {name: message, required: true}
+      - {name: comment_id, description: "The top-level comment to reply to."}
+      - {name: client_meta, type: object, description: "Where to pin it: {\"x\": 100, \"y\": 200} on the canvas or {\"node_id\": \"1:2\", \"node_offset\": {\"x\": 0, \"y\": 0}} on a node."}
+  - name: delete_comment
+    description: Delete one of the user's own comments.
+    method: DELETE
+    path: /files/{file_key}/comments/{comment_id}
+    destructive: true
+    params:
+      - {name: file_key, required: true}
+      - {name: comment_id, required: true}
+  - name: list_team_projects
+    description: Projects of a team. The team ID is in the address of the team's page.
+    path: /teams/{team_id}/projects
+    items: projects
+    pick: [id, name]
+    params:
+      - {name: team_id, required: true}
+  - name: list_project_files
+    description: Files in a project.
+    path: /projects/{project_id}/files
+    items: files
+    pick: [key, name, last_modified, thumbnail_url]
+    params:
+      - {name: project_id, required: true}
+      - {name: branch_data, type: boolean}
+  - name: list_file_components
+    description: Published library components of a file.
+    path: /files/{file_key}/components
+    items: meta.components
+    pick: [key, node_id, name, description, containing_frame.name]
+    params:
+      - {name: file_key, required: true}
+  - name: list_file_styles
+    description: Published library styles of a file.
+    path: /files/{file_key}/styles
+    items: meta.styles
+    pick: [key, node_id, name, style_type, description]
+    params:
+      - {name: file_key, required: true}
+  - name: list_team_components
+    description: Published library components of a team.
+    path: /teams/{team_id}/components
+    items: meta.components
+    pick: [key, file_key, node_id, name, description, containing_frame.name]
+    params:
+      - {name: team_id, required: true}
+      - {name: page_size, type: integer, default: 30}
+      - {name: after, type: integer, description: "Cursor from meta.cursor.after of the previous answer (see all_fields)."}
+  - name: list_team_styles
+    description: Published library styles of a team.
+    path: /teams/{team_id}/styles
+    items: meta.styles
+    pick: [key, file_key, node_id, name, style_type, description]
+    params:
+      - {name: team_id, required: true}
+      - {name: page_size, type: integer, default: 30}
+      - {name: after, type: integer, description: Cursor from meta.cursor.after of the previous answer.}
+  - name: get_component
+    description: One published component by its key.
+    path: /components/{key}
+    pick: [meta.key, meta.file_key, meta.node_id, meta.name, meta.description, meta.containing_frame.name]
+    params:
+      - {name: key, required: true}
+  - name: get_style
+    description: One published style by its key.
+    path: /styles/{key}
+    pick: [meta.key, meta.file_key, meta.node_id, meta.name, meta.style_type, meta.description]
+    params:
+      - {name: key, required: true}
+  - name: get_local_variables
+    description: Variables and variable collections defined in a file. Enterprise plans only.
+    path: /files/{file_key}/variables/local
+    params:
+      - {name: file_key, required: true}

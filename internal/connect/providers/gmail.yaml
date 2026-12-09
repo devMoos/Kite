@@ -1,0 +1,197 @@
+name: gmail
+title: Gmail
+docs: https://developers.google.com/gmail/api/reference/rest
+base_url: https://gmail.googleapis.com/gmail/v1
+auth:
+  type: bearer
+  help: Needs a Google Cloud OAuth client of type "Desktop app" (console.cloud.google.com, APIs and services, Credentials) in a project where the Gmail API is enabled. Sign in with its client ID and secret.
+oauth:
+  authorize_url: https://accounts.google.com/o/oauth2/v2/auth
+  token_url: https://oauth2.googleapis.com/token
+  scopes: ["https://www.googleapis.com/auth/gmail.modify"]
+  params: {access_type: offline, prompt: consent}
+test: /users/me/profile
+pagination:
+  type: cursor
+  cursor_path: nextPageToken
+  cursor_param: pageToken
+operations:
+  - name: get_profile
+    description: The mailbox the connection belongs to, with message and thread totals.
+    path: /users/me/profile
+    pick: [emailAddress, messagesTotal, threadsTotal, historyId]
+  - name: list_messages
+    description: IDs of messages matching a search. Only id and threadId come back; read each one with get_message.
+    path: /users/me/messages
+    paginate: true
+    items: messages
+    pick: [id, threadId]
+    params:
+      - {name: q, description: "Gmail search syntax, e.g. \"from:ann@example.com is:unread newer_than:7d\"."}
+      - {name: labelIds, type: array, description: "Only messages carrying all of these label IDs, e.g. [\"INBOX\", \"UNREAD\"]."}
+      - {name: maxResults, type: integer, default: 20, description: "Results per page, at most 500."}
+      - {name: includeSpamTrash, type: boolean}
+  - name: get_message
+    description: One message. Body text is base64url-encoded in payload.body.data or in payload.parts. For a cheap look use format metadata with metadataHeaders.
+    path: /users/me/messages/{id}
+    pick: [id, threadId, labelIds, snippet, internalDate, payload.mimeType, payload.headers, payload.body.data, payload.parts.mimeType, payload.parts.filename, payload.parts.body.data, payload.parts.body.attachmentId, payload.parts.parts.mimeType, payload.parts.parts.body.data]
+    params:
+      - {name: id, required: true}
+      - {name: format, enum: [full, metadata, minimal, raw]}
+      - {name: metadataHeaders, type: array, description: "With format metadata, the headers to return, e.g. [\"From\", \"To\", \"Subject\", \"Date\"]."}
+  - name: get_attachment
+    description: The content of one attachment, base64url-encoded in "data". Large for big files.
+    path: /users/me/messages/{messageId}/attachments/{id}
+    params:
+      - {name: messageId, required: true}
+      - {name: id, required: true, description: The attachmentId from the message part.}
+  - name: send_message
+    description: Send an email. The whole message is given as RFC 2822 text (headers, blank line, body), base64url-encoded.
+    method: POST
+    path: /users/me/messages/send
+    pick: [id, threadId, labelIds]
+    params:
+      - {name: raw, required: true, description: "Base64url of the RFC 2822 message, with at least To and Subject headers. For a reply also set In-Reply-To and References."}
+      - {name: threadId, description: Thread to add the message to when replying.}
+  - name: modify_message
+    description: Add or remove labels on a message. Removing UNREAD marks it read; removing INBOX archives it.
+    method: POST
+    path: /users/me/messages/{id}/modify
+    pick: [id, threadId, labelIds]
+    params:
+      - {name: id, required: true}
+      - {name: addLabelIds, type: array}
+      - {name: removeLabelIds, type: array}
+  - name: trash_message
+    description: Move a message to the trash.
+    method: POST
+    path: /users/me/messages/{id}/trash
+    pick: [id, labelIds]
+    params:
+      - {name: id, required: true}
+  - name: untrash_message
+    description: Take a message out of the trash.
+    method: POST
+    path: /users/me/messages/{id}/untrash
+    pick: [id, labelIds]
+    params:
+      - {name: id, required: true}
+  - name: list_threads
+    description: Conversations matching a search, each with a snippet.
+    path: /users/me/threads
+    paginate: true
+    items: threads
+    pick: [id, snippet, historyId]
+    params:
+      - {name: q, description: Gmail search syntax.}
+      - {name: labelIds, type: array}
+      - {name: maxResults, type: integer, default: 20, description: "Results per page, at most 500."}
+      - {name: includeSpamTrash, type: boolean}
+  - name: get_thread
+    description: One conversation with all its messages.
+    path: /users/me/threads/{id}
+    pick: [id, messages.id, messages.labelIds, messages.snippet, messages.internalDate, messages.payload.headers, messages.payload.mimeType, messages.payload.body.data, messages.payload.parts.mimeType, messages.payload.parts.filename, messages.payload.parts.body.data]
+    params:
+      - {name: id, required: true}
+      - {name: format, enum: [full, metadata, minimal]}
+      - {name: metadataHeaders, type: array, description: "With format metadata, the headers to return."}
+  - name: modify_thread
+    description: Add or remove labels on every message of a conversation.
+    method: POST
+    path: /users/me/threads/{id}/modify
+    pick: [id]
+    params:
+      - {name: id, required: true}
+      - {name: addLabelIds, type: array}
+      - {name: removeLabelIds, type: array}
+  - name: trash_thread
+    description: Move a whole conversation to the trash.
+    method: POST
+    path: /users/me/threads/{id}/trash
+    pick: [id]
+    params:
+      - {name: id, required: true}
+  - name: list_labels
+    description: All labels of the mailbox, system ones (INBOX, SENT, UNREAD) and the user's own.
+    path: /users/me/labels
+    items: labels
+    pick: [id, name, type]
+  - name: get_label
+    description: One label with its message and thread counts.
+    path: /users/me/labels/{id}
+    pick: [id, name, type, messagesTotal, messagesUnread, threadsTotal, threadsUnread]
+    params:
+      - {name: id, required: true}
+  - name: create_label
+    description: Create a label.
+    method: POST
+    path: /users/me/labels
+    pick: [id, name]
+    params:
+      - {name: name, required: true, description: "Display name; a slash makes a nested label."}
+      - {name: labelListVisibility, enum: [labelShow, labelShowIfUnread, labelHide]}
+      - {name: messageListVisibility, enum: [show, hide]}
+  - name: update_label
+    description: Rename a label or change its visibility.
+    method: PATCH
+    path: /users/me/labels/{id}
+    pick: [id, name]
+    params:
+      - {name: id, required: true}
+      - {name: name}
+      - {name: labelListVisibility, enum: [labelShow, labelShowIfUnread, labelHide]}
+      - {name: messageListVisibility, enum: [show, hide]}
+  - name: delete_label
+    description: Delete a label for good. Messages keep existing but lose the label.
+    method: DELETE
+    path: /users/me/labels/{id}
+    destructive: true
+    params:
+      - {name: id, required: true}
+  - name: list_drafts
+    description: Drafts in the mailbox. Only the draft ID and message ID come back.
+    path: /users/me/drafts
+    paginate: true
+    items: drafts
+    pick: [id, message.id, message.threadId]
+    params:
+      - {name: q, description: Gmail search syntax.}
+      - {name: maxResults, type: integer, default: 20}
+  - name: get_draft
+    description: One draft with its message.
+    path: /users/me/drafts/{id}
+    pick: [id, message.id, message.threadId, message.snippet, message.payload.headers, message.payload.body.data, message.payload.parts.mimeType, message.payload.parts.body.data]
+    params:
+      - {name: id, required: true}
+      - {name: format, enum: [full, metadata, minimal, raw]}
+  - name: create_draft
+    description: Save a draft without sending it.
+    method: POST
+    path: /users/me/drafts
+    pick: [id, message.id, message.threadId]
+    params:
+      - {name: raw, as: message.raw, required: true, description: "Base64url of the RFC 2822 message."}
+      - {name: threadId, as: message.threadId, description: Thread the draft replies in.}
+  - name: update_draft
+    description: Replace the content of a draft.
+    method: PUT
+    path: /users/me/drafts/{id}
+    pick: [id, message.id, message.threadId]
+    params:
+      - {name: id, required: true}
+      - {name: raw, as: message.raw, required: true, description: "Base64url of the new RFC 2822 message."}
+      - {name: threadId, as: message.threadId}
+  - name: send_draft
+    description: Send an existing draft.
+    method: POST
+    path: /users/me/drafts/send
+    pick: [id, threadId, labelIds]
+    params:
+      - {name: id, required: true, description: ID of the draft.}
+  - name: delete_draft
+    description: Delete a draft for good (it does not go to the trash).
+    method: DELETE
+    path: /users/me/drafts/{id}
+    destructive: true
+    params:
+      - {name: id, required: true}

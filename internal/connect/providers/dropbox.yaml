@@ -1,0 +1,148 @@
+name: dropbox
+title: Dropbox
+docs: https://www.dropbox.com/developers/documentation/http/documentation
+base_url: https://api.dropboxapi.com/2
+auth:
+  type: bearer
+  help: Create an app in the Dropbox App Console (dropbox.com/developers/apps), tick the permissions it needs, and either sign in with its app key and secret or paste a generated access token (those expire after a few hours).
+oauth:
+  authorize_url: https://www.dropbox.com/oauth2/authorize
+  token_url: https://api.dropboxapi.com/oauth2/token
+  scopes: [account_info.read, files.metadata.read, files.metadata.write, files.content.read, files.content.write, sharing.read, sharing.write]
+  params: {token_access_type: offline}
+operations:
+  - name: check_user
+    description: Check that the credentials work; the service echoes the given text back.
+    method: POST
+    path: /check/user
+    read_only: true
+    params:
+      - {name: query, default: ping}
+  - name: get_account
+    description: Name and email of a Dropbox account by its ID.
+    method: POST
+    path: /users/get_account
+    read_only: true
+    pick: [account_id, name.display_name, email]
+    params:
+      - {name: account_id, required: true, description: "Starts with dbid:."}
+  - name: list_folder
+    description: Files and folders in a folder. Each entry's ".tag" says file or folder. When has_more is true, pass the cursor to list_folder_continue. Uploading and downloading file content is not covered; get_temporary_link gives a download address.
+    method: POST
+    path: /files/list_folder
+    read_only: true
+    params:
+      - {name: path, required: true, description: "Folder path such as /Reports; the empty string is the root."}
+      - {name: recursive, type: boolean, description: Include everything in subfolders.}
+      - {name: limit, type: integer, default: 100, description: "Entries per answer, at most 2000."}
+      - {name: include_deleted, type: boolean}
+  - name: list_folder_continue
+    description: The next part of a folder listing.
+    method: POST
+    path: /files/list_folder/continue
+    read_only: true
+    params:
+      - {name: cursor, required: true, description: The cursor from list_folder or the previous continue.}
+  - name: get_metadata
+    description: Metadata of one file or folder.
+    method: POST
+    path: /files/get_metadata
+    read_only: true
+    params:
+      - {name: path, required: true, description: "Path, or an ID such as id:abc123."}
+      - {name: include_deleted, type: boolean}
+  - name: search
+    description: Search files and folders by name and content. When has_more is true, pass the cursor to search_continue.
+    method: POST
+    path: /files/search_v2
+    read_only: true
+    params:
+      - {name: query, required: true}
+      - {name: path, as: options.path, description: Only search inside this folder.}
+      - {name: max_results, as: options.max_results, type: integer, default: 20, description: At most 1000.}
+      - {name: filename_only, as: options.filename_only, type: boolean}
+      - {name: file_extensions, as: options.file_extensions, type: array, description: "e.g. [\"pdf\", \"docx\"]."}
+  - name: search_continue
+    description: The next part of a search result.
+    method: POST
+    path: /files/search/continue_v2
+    read_only: true
+    params:
+      - {name: cursor, required: true}
+  - name: list_revisions
+    description: Earlier versions of a file.
+    method: POST
+    path: /files/list_revisions
+    read_only: true
+    params:
+      - {name: path, required: true}
+      - {name: limit, type: integer, default: 10, description: At most 100.}
+  - name: get_temporary_link
+    description: A download address for a file that works without credentials for four hours.
+    method: POST
+    path: /files/get_temporary_link
+    read_only: true
+    pick: [link, metadata.name, metadata.size, metadata.path_display]
+    params:
+      - {name: path, required: true}
+  - name: create_folder
+    description: Create a folder.
+    method: POST
+    path: /files/create_folder_v2
+    params:
+      - {name: path, required: true, description: "Full path of the new folder, e.g. /Reports/2026."}
+      - {name: autorename, type: boolean, description: Pick another name when it is taken instead of failing.}
+  - name: move
+    description: Move or rename a file or folder.
+    method: POST
+    path: /files/move_v2
+    params:
+      - {name: from_path, required: true}
+      - {name: to_path, required: true, description: "The full new path, name included."}
+      - {name: autorename, type: boolean}
+  - name: copy
+    description: Copy a file or folder.
+    method: POST
+    path: /files/copy_v2
+    params:
+      - {name: from_path, required: true}
+      - {name: to_path, required: true, description: "The full path of the copy, name included."}
+      - {name: autorename, type: boolean}
+  - name: delete
+    description: Delete a file, or a folder with everything in it. It can be restored for a limited time.
+    method: POST
+    path: /files/delete_v2
+    destructive: true
+    params:
+      - {name: path, required: true}
+  - name: restore
+    description: Bring a file back to an earlier version.
+    method: POST
+    path: /files/restore
+    params:
+      - {name: path, required: true}
+      - {name: rev, required: true, description: Revision from list_revisions.}
+  - name: list_shared_links
+    description: Shared links of the account, or of one file or folder. When has_more is true, call again with the cursor.
+    method: POST
+    path: /sharing/list_shared_links
+    read_only: true
+    params:
+      - {name: path, description: Only links to this path.}
+      - {name: direct_only, type: boolean, description: "With path: leave out links to parent folders."}
+      - {name: cursor}
+  - name: create_shared_link
+    description: Create a shared link for a file or folder. Fails when one with the same settings exists; find it with list_shared_links.
+    method: POST
+    path: /sharing/create_shared_link_with_settings
+    pick: [url, name, path_lower, expires]
+    params:
+      - {name: path, required: true}
+      - {name: settings, type: object, description: "Optional, e.g. {\"audience\": \"public\", \"access\": \"viewer\", \"expires\": \"2026-12-31T00:00:00Z\"}."}
+  - name: list_shared_folders
+    description: Shared folders the account is a member of.
+    method: POST
+    path: /sharing/list_folders
+    read_only: true
+    params:
+      - {name: limit, type: integer, default: 100, description: At most 1000.}

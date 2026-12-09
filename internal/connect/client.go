@@ -321,7 +321,8 @@ func (c *Client) build(op *Operation, args map[string]any) (*request, error) {
 	if op.GraphQL != "" {
 		r.body = map[string]any{"query": op.GraphQL, "variables": body}
 		r.form = false
-	} else if hasBody || (r.method != "GET" && r.method != "HEAD" && r.method != "DELETE") {
+	} else if hasBody {
+		// no arguments for the body, no body: some APIs refuse an empty object
 		r.body = body
 	}
 	for k, v := range op.Headers {

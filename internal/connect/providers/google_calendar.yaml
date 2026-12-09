@@ -1,0 +1,148 @@
+name: google_calendar
+title: Google Calendar
+docs: https://developers.google.com/calendar/api/v3/reference
+base_url: https://www.googleapis.com/calendar/v3
+auth:
+  type: bearer
+  help: Needs a Google Cloud OAuth client of type "Desktop app" (console.cloud.google.com, APIs and services, Credentials) in a project where the Google Calendar API is enabled. Sign in with its client ID and secret.
+oauth:
+  authorize_url: https://accounts.google.com/o/oauth2/v2/auth
+  token_url: https://oauth2.googleapis.com/token
+  scopes: ["https://www.googleapis.com/auth/calendar.readonly", "https://www.googleapis.com/auth/calendar.events"]
+  params: {access_type: offline, prompt: consent}
+test: /users/me/calendarList
+pagination:
+  type: cursor
+  cursor_path: nextPageToken
+  cursor_param: pageToken
+operations:
+  - name: list_calendars
+    description: Calendars the account has in its list.
+    path: /users/me/calendarList
+    paginate: true
+    items: items
+    pick: [id, summary, description, primary, accessRole, timeZone]
+    params:
+      - {name: maxResults, type: integer, default: 100}
+      - {name: minAccessRole, enum: [freeBusyReader, reader, writer, owner]}
+      - {name: showHidden, type: boolean}
+  - name: get_calendar
+    description: Title, description and time zone of one calendar.
+    path: /calendars/{calendarId}
+    pick: [id, summary, description, timeZone, location]
+    params:
+      - {name: calendarId, default: primary, description: "Calendar ID; \"primary\" is the account's main calendar."}
+  - name: list_events
+    description: Events of a calendar. Set singleEvents to get each occurrence of a repeating event and to sort by start time.
+    path: /calendars/{calendarId}/events
+    paginate: true
+    items: items
+    pick: [id, status, summary, description, location, start, end, organizer.email, attendees.email, attendees.responseStatus, recurringEventId, recurrence, hangoutLink, htmlLink]
+    params:
+      - {name: calendarId, default: primary}
+      - {name: timeMin, description: "Only events ending after this RFC 3339 time, e.g. 2026-03-01T00:00:00Z."}
+      - {name: timeMax, description: Only events starting before this RFC 3339 time.}
+      - {name: q, description: "Free-text search in title, description, location and attendees."}
+      - {name: singleEvents, type: boolean, description: Expand repeating events into occurrences.}
+      - {name: orderBy, enum: [startTime, updated], description: "startTime needs singleEvents true."}
+      - {name: maxResults, type: integer, default: 50, description: "Results per page, at most 2500."}
+      - {name: updatedMin, description: Only events changed since this RFC 3339 time.}
+      - {name: showDeleted, type: boolean}
+      - {name: timeZone, description: Time zone for the times in the answer.}
+  - name: get_event
+    description: One event.
+    path: /calendars/{calendarId}/events/{eventId}
+    pick: [id, status, summary, description, location, start, end, organizer.email, creator.email, attendees.email, attendees.displayName, attendees.responseStatus, recurrence, recurringEventId, reminders, hangoutLink, htmlLink]
+    params:
+      - {name: calendarId, default: primary}
+      - {name: eventId, required: true}
+      - {name: timeZone}
+  - name: list_event_instances
+    description: The occurrences of one repeating event.
+    path: /calendars/{calendarId}/events/{eventId}/instances
+    paginate: true
+    items: items
+    pick: [id, status, summary, start, end, originalStartTime, htmlLink]
+    params:
+      - {name: calendarId, default: primary}
+      - {name: eventId, required: true}
+      - {name: timeMin}
+      - {name: timeMax}
+      - {name: maxResults, type: integer, default: 50}
+  - name: create_event
+    description: Add an event to a calendar.
+    method: POST
+    path: /calendars/{calendarId}/events
+    pick: [id, summary, start, end, htmlLink]
+    params:
+      - {name: calendarId, default: primary}
+      - {name: summary, description: Title.}
+      - {name: description}
+      - {name: location}
+      - {name: start, type: object, required: true, description: "{\"dateTime\": \"2026-03-01T10:00:00+01:00\", \"timeZone\": \"Europe/Berlin\"} or, for a whole day, {\"date\": \"2026-03-01\"}."}
+      - {name: end, type: object, required: true, description: "Same shape as start. For a whole-day event the end date is the day after the last day."}
+      - {name: attendees, type: array, description: "List of {\"email\": \"...\"} objects; \"optional\": true marks an optional guest."}
+      - {name: recurrence, type: array, description: "RRULE lines, e.g. [\"RRULE:FREQ=WEEKLY;BYDAY=MO\"]."}
+      - {name: reminders, type: object, description: "{\"useDefault\": false, \"overrides\": [{\"method\": \"popup\", \"minutes\": 10}]}."}
+      - {name: transparency, enum: [opaque, transparent], description: transparent does not block time.}
+      - {name: visibility, enum: [default, public, private, confidential]}
+      - {name: sendUpdates, in: query, enum: [all, externalOnly, none], description: Who gets an invitation email.}
+  - name: quick_add_event
+    description: Create an event from one line of text such as "Lunch with Ann tomorrow 12:30".
+    method: POST
+    path: /calendars/{calendarId}/events/quickAdd
+    pick: [id, summary, start, end, htmlLink]
+    params:
+      - {name: calendarId, default: primary}
+      - {name: text, in: query, required: true}
+      - {name: sendUpdates, in: query, enum: [all, externalOnly, none]}
+  - name: patch_event
+    description: Change some fields of an event; fields left out stay as they are. A given list (attendees, recurrence) replaces the old one.
+    method: PATCH
+    path: /calendars/{calendarId}/events/{eventId}
+    pick: [id, summary, start, end, status, htmlLink]
+    params:
+      - {name: calendarId, default: primary}
+      - {name: eventId, required: true}
+      - {name: summary}
+      - {name: description}
+      - {name: location}
+      - {name: start, type: object, description: "{\"dateTime\": ..., \"timeZone\": ...} or {\"date\": ...}."}
+      - {name: end, type: object}
+      - {name: attendees, type: array, description: "The full new guest list as {\"email\": \"...\"} objects."}
+      - {name: recurrence, type: array}
+      - {name: reminders, type: object}
+      - {name: status, enum: [confirmed, tentative, cancelled]}
+      - {name: transparency, enum: [opaque, transparent]}
+      - {name: visibility, enum: [default, public, private, confidential]}
+      - {name: sendUpdates, in: query, enum: [all, externalOnly, none]}
+  - name: move_event
+    description: Move an event to another calendar, changing its organizer.
+    method: POST
+    path: /calendars/{calendarId}/events/{eventId}/move
+    pick: [id, summary, organizer.email, htmlLink]
+    params:
+      - {name: calendarId, default: primary}
+      - {name: eventId, required: true}
+      - {name: destination, in: query, required: true, description: ID of the calendar to move to.}
+      - {name: sendUpdates, in: query, enum: [all, externalOnly, none]}
+  - name: delete_event
+    description: Delete an event.
+    method: DELETE
+    path: /calendars/{calendarId}/events/{eventId}
+    destructive: true
+    params:
+      - {name: calendarId, default: primary}
+      - {name: eventId, required: true}
+      - {name: sendUpdates, enum: [all, externalOnly, none], description: Who gets a cancellation email.}
+  - name: query_freebusy
+    description: Busy time blocks of one or more calendars in a time range.
+    method: POST
+    path: /freeBusy
+    read_only: true
+    pick: [timeMin, timeMax, calendars]
+    params:
+      - {name: timeMin, required: true, description: RFC 3339 start of the range.}
+      - {name: timeMax, required: true, description: RFC 3339 end of the range.}
+      - {name: items, type: array, required: true, description: "Calendars to check, as [{\"id\": \"primary\"}, {\"id\": \"ann@example.com\"}]."}
+      - {name: timeZone, description: "Time zone of the answer; UTC by default."}

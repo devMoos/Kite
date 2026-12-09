@@ -1,0 +1,160 @@
+name: typeform
+title: Typeform
+docs: https://www.typeform.com/developers/
+base_url: https://api.typeform.com
+auth:
+  type: bearer
+  help: Create a personal access token in Typeform under your account, Personal tokens, with the scopes for forms, responses, workspaces and webhooks. Accounts in the EU data centre use api.eu.typeform.com and need their own provider file.
+oauth:
+  authorize_url: https://api.typeform.com/oauth/authorize
+  token_url: https://api.typeform.com/oauth/token
+  scopes: [offline, "accounts:read", "forms:read", "forms:write", "responses:read", "responses:write", "workspaces:read", "workspaces:write", "webhooks:read", "webhooks:write", "themes:read"]
+test: /me
+pagination:
+  type: page
+  page_param: page
+  limit_param: page_size
+operations:
+  - name: get_me
+    description: The account the token belongs to.
+    path: /me
+    pick: [user_id, alias, email, language]
+  - name: list_forms
+    description: Forms of the account, newest first.
+    path: /forms
+    paginate: true
+    items: items
+    pick: [id, title, last_updated_at, created_at, _links.display]
+    params:
+      - {name: search, description: Text in the form title.}
+      - {name: workspace_id}
+      - {name: page_size, type: integer, default: 50, description: "Results per page, at most 200."}
+      - {name: sort_by, enum: [created_at, last_updated_at]}
+      - {name: order_by, enum: [asc, desc]}
+  - name: get_form
+    description: A form's definition. The short form lists its questions with their IDs, refs and types.
+    path: /forms/{form_id}
+    pick: [id, title, type, settings.is_public, settings.language, workspace.href, fields.id, fields.ref, fields.title, fields.type, fields.validations.required, fields.properties.choices.label, fields.properties.choices.ref, hidden, _links.display]
+    params:
+      - {name: form_id, required: true}
+  - name: create_form
+    description: Create a form.
+    method: POST
+    path: /forms
+    pick: [id, title, _links.display]
+    params:
+      - {name: title, required: true}
+      - {name: fields, type: array, description: "Questions, e.g. [{\"title\": \"Your name?\", \"type\": \"short_text\", \"validations\": {\"required\": true}}, {\"title\": \"Pick one\", \"type\": \"multiple_choice\", \"properties\": {\"choices\": [{\"label\": \"A\"}, {\"label\": \"B\"}]}}]."}
+      - {name: workspace, type: object, description: "{\"href\": \"https://api.typeform.com/workspaces/<id>\"}; the default workspace when left out."}
+      - {name: settings, type: object, description: "e.g. {\"is_public\": true, \"language\": \"en\"}."}
+      - {name: hidden, type: array, description: Names of hidden fields.}
+      - {name: welcome_screens, type: array}
+      - {name: thankyou_screens, type: array}
+  - name: delete_form
+    description: Delete a form together with all its responses.
+    method: DELETE
+    path: /forms/{form_id}
+    destructive: true
+    params:
+      - {name: form_id, required: true}
+  - name: get_form_messages
+    description: The custom button and error texts of a form.
+    path: /forms/{form_id}/messages
+    params:
+      - {name: form_id, required: true}
+  - name: list_responses
+    description: Submissions of a form, newest first. Each answer names its question by field.id and field.ref (see get_form). Page with the token of the last response in before.
+    path: /forms/{form_id}/responses
+    items: items
+    pick: [response_id, token, landed_at, submitted_at, answers, hidden, calculated.score, metadata.platform]
+    params:
+      - {name: form_id, required: true}
+      - {name: page_size, type: integer, default: 25, description: At most 1000.}
+      - {name: since, description: "Submitted at or after this time, ISO 8601 or Unix seconds."}
+      - {name: until, description: Submitted before this time.}
+      - {name: after, description: "Only responses after this response token; not together with sort."}
+      - {name: before, description: Only responses before this response token.}
+      - {name: response_type, description: "Comma-separated: started, partial, completed. Completed only by default."}
+      - {name: query, description: Text to look for in answers and hidden fields.}
+      - {name: fields, description: Comma-separated field IDs; only their answers are returned.}
+      - {name: sort, description: "e.g. \"submitted_at,desc\"."}
+      - {name: included_response_ids, description: Comma-separated response IDs to fetch.}
+  - name: delete_responses
+    description: Delete chosen responses of a form for good.
+    method: DELETE
+    path: /forms/{form_id}/responses
+    destructive: true
+    params:
+      - {name: form_id, required: true}
+      - {name: included_response_ids, required: true, description: "Comma-separated response IDs, at most 1000."}
+  - name: list_workspaces
+    description: Workspaces of the account.
+    path: /workspaces
+    paginate: true
+    items: items
+    pick: [id, name, default, shared, forms.count]
+    params:
+      - {name: search, description: Text in the workspace name.}
+      - {name: page_size, type: integer, default: 50, description: At most 200.}
+  - name: get_workspace
+    description: One workspace with its members.
+    path: /workspaces/{workspace_id}
+    pick: [id, name, default, shared, forms.count, members.email, members.role]
+    params:
+      - {name: workspace_id, required: true}
+  - name: create_workspace
+    description: Create a workspace.
+    method: POST
+    path: /workspaces
+    pick: [id, name]
+    params:
+      - {name: name, required: true}
+  - name: delete_workspace
+    description: Delete a workspace. The default workspace cannot be deleted.
+    method: DELETE
+    path: /workspaces/{workspace_id}
+    destructive: true
+    params:
+      - {name: workspace_id, required: true}
+  - name: list_themes
+    description: Themes available to the account.
+    path: /themes
+    paginate: true
+    items: items
+    pick: [id, name, visibility]
+    params:
+      - {name: page_size, type: integer, default: 50}
+  - name: list_webhooks
+    description: Webhooks of a form.
+    path: /forms/{form_id}/webhooks
+    items: items
+    pick: [id, tag, url, enabled, verify_ssl, updated_at]
+    params:
+      - {name: form_id, required: true}
+  - name: get_webhook
+    description: One webhook of a form.
+    path: /forms/{form_id}/webhooks/{tag}
+    pick: [id, tag, url, enabled, verify_ssl, updated_at]
+    params:
+      - {name: form_id, required: true}
+      - {name: tag, required: true}
+  - name: put_webhook
+    description: Create or change the webhook with a given tag; each new submission is then sent to its address.
+    method: PUT
+    path: /forms/{form_id}/webhooks/{tag}
+    pick: [id, tag, url, enabled]
+    params:
+      - {name: form_id, required: true}
+      - {name: tag, required: true, description: A name of your choice for the webhook.}
+      - {name: url, required: true}
+      - {name: enabled, type: boolean, default: true}
+      - {name: secret, description: Used to sign deliveries.}
+      - {name: verify_ssl, type: boolean}
+  - name: delete_webhook
+    description: Remove a webhook from a form.
+    method: DELETE
+    path: /forms/{form_id}/webhooks/{tag}
+    destructive: true
+    params:
+      - {name: form_id, required: true}
+      - {name: tag, required: true}

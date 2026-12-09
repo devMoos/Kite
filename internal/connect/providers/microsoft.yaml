@@ -1,0 +1,242 @@
+name: microsoft
+title: Microsoft 365 (Graph)
+docs: https://learn.microsoft.com/en-us/graph/api/overview?view=graph-rest-1.0
+base_url: https://graph.microsoft.com/v1.0
+auth:
+  type: bearer
+  help: Register an app in the Microsoft Entra admin center (App registrations), add a "Mobile and desktop applications" redirect URI for localhost, allow public client flows, and sign in with its application (client) ID. The Teams operations need a work or school account.
+oauth:
+  authorize_url: https://login.microsoftonline.com/common/oauth2/v2.0/authorize
+  token_url: https://login.microsoftonline.com/common/oauth2/v2.0/token
+  scopes: [offline_access, User.Read, Mail.ReadWrite, Mail.Send, Calendars.ReadWrite, Files.Read, Chat.ReadWrite, Team.ReadBasic.All, Channel.ReadBasic.All, ChannelMessage.Send]
+test: /me
+operations:
+  - name: get_me
+    description: The signed-in user.
+    path: /me
+    pick: [id, displayName, mail, userPrincipalName, jobTitle]
+  - name: list_messages
+    description: Outlook messages across all folders. Continue a long list with a larger skip.
+    path: /me/messages
+    items: value
+    pick: [id, subject, from.emailAddress.address, from.emailAddress.name, receivedDateTime, isRead, hasAttachments, bodyPreview, conversationId, webLink]
+    params:
+      - {name: top, as: "$top", type: integer, default: 20, description: How many to return.}
+      - {name: skip, as: "$skip", type: integer, description: How many to skip.}
+      - {name: filter, as: "$filter", description: "OData filter, e.g. \"isRead eq false\" or \"receivedDateTime ge 2026-03-01T00:00:00Z\"."}
+      - {name: search, as: "$search", description: "Keyword search; give it in double quotes, e.g. \"\\\"from:ann budget\\\"\". Cannot be combined with filter, orderby or skip."}
+      - {name: orderby, as: "$orderby", description: "e.g. \"receivedDateTime desc\"."}
+      - {name: select, as: "$select", description: Comma-separated properties to return.}
+  - name: list_folder_messages
+    description: Messages of one mail folder.
+    path: /me/mailFolders/{folder_id}/messages
+    items: value
+    pick: [id, subject, from.emailAddress.address, from.emailAddress.name, receivedDateTime, isRead, hasAttachments, bodyPreview, conversationId, webLink]
+    params:
+      - {name: folder_id, required: true, description: "A folder ID or a well-known name: inbox, sentitems, drafts, deleteditems, archive, junkemail."}
+      - {name: top, as: "$top", type: integer, default: 20}
+      - {name: skip, as: "$skip", type: integer}
+      - {name: filter, as: "$filter", description: "OData filter, e.g. \"isRead eq false\"."}
+      - {name: search, as: "$search", description: "Keyword search in double quotes; not together with filter, orderby or skip."}
+      - {name: orderby, as: "$orderby"}
+      - {name: select, as: "$select"}
+  - name: get_message
+    description: One message with its body as plain text.
+    path: /me/messages/{id}
+    headers:
+      Prefer: outlook.body-content-type="text"
+    pick: [id, subject, from.emailAddress.address, toRecipients.emailAddress.address, ccRecipients.emailAddress.address, receivedDateTime, sentDateTime, isRead, hasAttachments, body.content, conversationId, webLink]
+    params:
+      - {name: id, required: true}
+      - {name: select, as: "$select"}
+  - name: send_mail
+    description: Send an email from the signed-in user.
+    method: POST
+    path: /me/sendMail
+    params:
+      - {name: subject, as: message.subject, required: true}
+      - {name: content, as: message.body.content, required: true, description: The body text.}
+      - {name: content_type, as: message.body.contentType, enum: [Text, HTML], default: Text}
+      - {name: to_recipients, as: message.toRecipients, type: array, required: true, description: "List of {\"emailAddress\": {\"address\": \"ann@example.com\"}} objects."}
+      - {name: cc_recipients, as: message.ccRecipients, type: array, description: Same shape as to_recipients.}
+      - {name: bcc_recipients, as: message.bccRecipients, type: array, description: Same shape as to_recipients.}
+      - {name: save_to_sent_items, as: saveToSentItems, type: boolean}
+  - name: reply_message
+    description: Reply to the sender of a message.
+    method: POST
+    path: /me/messages/{id}/reply
+    params:
+      - {name: id, required: true}
+      - {name: comment, required: true, description: The reply text.}
+  - name: update_message
+    description: Mark a message read or unread, or set its categories.
+    method: PATCH
+    path: /me/messages/{id}
+    pick: [id, subject, isRead, categories]
+    params:
+      - {name: id, required: true}
+      - {name: isRead, type: boolean}
+      - {name: categories, type: array}
+  - name: move_message
+    description: Move a message to another folder.
+    method: POST
+    path: /me/messages/{id}/move
+    pick: [id, subject, parentFolderId]
+    params:
+      - {name: id, required: true}
+      - {name: destinationId, required: true, description: "Folder ID or a well-known name such as archive, inbox or deleteditems."}
+  - name: delete_message
+    description: Delete a message (it goes to Deleted Items).
+    method: DELETE
+    path: /me/messages/{id}
+    destructive: true
+    params:
+      - {name: id, required: true}
+  - name: list_events
+    description: Events of the default calendar; a repeating event appears once, as its series. For what happens in a time range use list_calendar_view.
+    path: /me/events
+    items: value
+    pick: [id, subject, start, end, location.displayName, organizer.emailAddress.address, attendees.emailAddress.address, isAllDay, isCancelled, type, webLink]
+    params:
+      - {name: top, as: "$top", type: integer, default: 20}
+      - {name: skip, as: "$skip", type: integer}
+      - {name: filter, as: "$filter", description: "OData filter, e.g. \"start/dateTime ge '2026-03-01T00:00:00'\"."}
+      - {name: orderby, as: "$orderby", description: "e.g. \"start/dateTime\"."}
+      - {name: select, as: "$select"}
+  - name: list_calendar_view
+    description: Everything on the default calendar between two times, with repeating events expanded into occurrences.
+    path: /me/calendarView
+    items: value
+    pick: [id, subject, start, end, location.displayName, organizer.emailAddress.address, attendees.emailAddress.address, isAllDay, isCancelled, seriesMasterId, webLink]
+    params:
+      - {name: startDateTime, required: true, description: "ISO 8601, e.g. 2026-03-01T00:00:00Z."}
+      - {name: endDateTime, required: true}
+      - {name: top, as: "$top", type: integer, default: 50}
+      - {name: skip, as: "$skip", type: integer}
+      - {name: orderby, as: "$orderby", description: "e.g. \"start/dateTime\"."}
+      - {name: select, as: "$select"}
+  - name: get_event
+    description: One calendar event.
+    path: /me/events/{id}
+    headers:
+      Prefer: outlook.body-content-type="text"
+    pick: [id, subject, body.content, start, end, location.displayName, organizer.emailAddress.address, attendees.emailAddress.address, attendees.status.response, isAllDay, isCancelled, recurrence, onlineMeeting.joinUrl, webLink]
+    params:
+      - {name: id, required: true}
+  - name: create_event
+    description: Add an event to the default calendar. Attendees get an invitation.
+    method: POST
+    path: /me/events
+    pick: [id, subject, start, end, webLink]
+    params:
+      - {name: subject, required: true}
+      - {name: start, type: object, required: true, description: "{\"dateTime\": \"2026-03-01T10:00:00\", \"timeZone\": \"Europe/Berlin\"}."}
+      - {name: end, type: object, required: true, description: Same shape as start.}
+      - {name: content, as: body.content, description: Description text.}
+      - {name: content_type, as: body.contentType, enum: [text, html]}
+      - {name: location, as: location.displayName}
+      - {name: attendees, type: array, description: "List of {\"emailAddress\": {\"address\": \"...\"}, \"type\": \"required\"} objects."}
+      - {name: isAllDay, type: boolean, description: Start and end must then be midnight.}
+      - {name: isOnlineMeeting, type: boolean}
+  - name: update_event
+    description: Change fields of an event; fields left out stay as they are.
+    method: PATCH
+    path: /me/events/{id}
+    pick: [id, subject, start, end, webLink]
+    params:
+      - {name: id, required: true}
+      - {name: subject}
+      - {name: start, type: object, description: "{\"dateTime\": ..., \"timeZone\": ...}."}
+      - {name: end, type: object}
+      - {name: content, as: body.content}
+      - {name: content_type, as: body.contentType, enum: [text, html]}
+      - {name: location, as: location.displayName}
+      - {name: attendees, type: array, description: The full new attendee list.}
+  - name: delete_event
+    description: Delete an event from the calendar.
+    method: DELETE
+    path: /me/events/{id}
+    destructive: true
+    params:
+      - {name: id, required: true}
+  - name: list_drive_root
+    description: Files and folders at the top of the user's OneDrive. File content is not covered.
+    path: /me/drive/root/children
+    items: value
+    pick: [id, name, size, lastModifiedDateTime, folder.childCount, file.mimeType, webUrl]
+    params:
+      - {name: top, as: "$top", type: integer, default: 50}
+      - {name: orderby, as: "$orderby", description: "e.g. \"name\" or \"lastModifiedDateTime desc\"."}
+      - {name: select, as: "$select"}
+  - name: list_drive_folder
+    description: Files and folders inside a OneDrive folder.
+    path: /me/drive/items/{item_id}/children
+    items: value
+    pick: [id, name, size, lastModifiedDateTime, folder.childCount, file.mimeType, webUrl]
+    params:
+      - {name: item_id, required: true, description: ID of the folder.}
+      - {name: top, as: "$top", type: integer, default: 50}
+      - {name: orderby, as: "$orderby"}
+      - {name: select, as: "$select"}
+  - name: get_drive_item
+    description: Metadata of one OneDrive file or folder.
+    path: /me/drive/items/{item_id}
+    pick: [id, name, size, createdDateTime, lastModifiedDateTime, parentReference.path, folder.childCount, file.mimeType, webUrl]
+    params:
+      - {name: item_id, required: true}
+  - name: search_drive
+    description: Search the user's OneDrive by file name and content.
+    path: /me/drive/root/search(q='{q}')
+    items: value
+    pick: [id, name, size, lastModifiedDateTime, parentReference.path, folder.childCount, file.mimeType, webUrl]
+    params:
+      - {name: q, required: true, description: Search words; no single quotes.}
+      - {name: top, as: "$top", type: integer, default: 25}
+      - {name: select, as: "$select"}
+  - name: list_chats
+    description: Teams chats the user is part of.
+    path: /me/chats
+    items: value
+    pick: [id, topic, chatType, lastUpdatedDateTime, webUrl]
+    params:
+      - {name: top, as: "$top", type: integer, default: 20, description: At most 50.}
+      - {name: filter, as: "$filter"}
+  - name: list_chat_messages
+    description: Messages of a Teams chat, newest first.
+    path: /chats/{chat_id}/messages
+    items: value
+    pick: [id, createdDateTime, from.user.displayName, body.content, messageType]
+    params:
+      - {name: chat_id, required: true}
+      - {name: top, as: "$top", type: integer, default: 20, description: At most 50.}
+  - name: send_chat_message
+    description: Post a message in a Teams chat.
+    method: POST
+    path: /chats/{chat_id}/messages
+    pick: [id, createdDateTime, webUrl]
+    params:
+      - {name: chat_id, required: true}
+      - {name: content, as: body.content, required: true}
+      - {name: content_type, as: body.contentType, enum: [text, html]}
+  - name: list_joined_teams
+    description: Teams the user is a member of.
+    path: /me/joinedTeams
+    items: value
+    pick: [id, displayName, description]
+  - name: list_channels
+    description: Channels of a team.
+    path: /teams/{team_id}/channels
+    items: value
+    pick: [id, displayName, description, membershipType, webUrl]
+    params:
+      - {name: team_id, required: true}
+  - name: send_channel_message
+    description: Post a new message in a Teams channel.
+    method: POST
+    path: /teams/{team_id}/channels/{channel_id}/messages
+    pick: [id, createdDateTime, webUrl]
+    params:
+      - {name: team_id, required: true}
+      - {name: channel_id, required: true}
+      - {name: content, as: body.content, required: true}
+      - {name: content_type, as: body.contentType, enum: [text, html]}

@@ -1,0 +1,230 @@
+name: todoist
+title: Todoist
+docs: https://developer.todoist.com/api/v1/
+base_url: https://api.todoist.com/api/v1
+auth:
+  type: bearer
+  help: Copy the API token from Todoist Settings, Integrations, Developer.
+oauth:
+  authorize_url: https://todoist.com/oauth/authorize
+  token_url: https://todoist.com/oauth/access_token
+  scopes: ["data:read_write"]
+  scope_separator: ","
+  pkce: false
+test: /user
+pagination:
+  type: cursor
+  cursor_path: next_cursor
+  cursor_param: cursor
+operations:
+  - name: get_user
+    description: The account the token belongs to.
+    path: /user
+    pick: [id, email, full_name, lang, inbox_project_id]
+  - name: list_projects
+    description: The user's projects.
+    path: /projects
+    paginate: true
+    items: results
+    pick: [id, name, parent_id, is_favorite, inbox_project, view_style]
+    params:
+      - {name: limit, type: integer, default: 50, description: "Results per page, at most 200."}
+  - name: get_project
+    description: One project.
+    path: /projects/{project_id}
+    params:
+      - {name: project_id, required: true}
+  - name: create_project
+    description: Create a project.
+    method: POST
+    path: /projects
+    pick: [id, name]
+    params:
+      - {name: name, required: true}
+      - {name: parent_id, description: Make it a sub-project of this project.}
+      - {name: color, description: "A Todoist color name, e.g. berry_red, blue, charcoal."}
+      - {name: is_favorite, type: boolean}
+      - {name: view_style, enum: [list, board, calendar]}
+  - name: update_project
+    description: Rename a project or change its color, favorite flag or view.
+    method: POST
+    path: /projects/{project_id}
+    pick: [id, name]
+    params:
+      - {name: project_id, required: true}
+      - {name: name}
+      - {name: color}
+      - {name: is_favorite, type: boolean}
+      - {name: view_style, enum: [list, board, calendar]}
+  - name: delete_project
+    description: Delete a project with all its sections and tasks.
+    method: DELETE
+    path: /projects/{project_id}
+    destructive: true
+    params:
+      - {name: project_id, required: true}
+  - name: list_sections
+    description: Sections, of one project or of all.
+    path: /sections
+    paginate: true
+    items: results
+    pick: [id, name, project_id]
+    params:
+      - {name: project_id}
+      - {name: limit, type: integer, default: 50}
+  - name: create_section
+    description: Add a section to a project.
+    method: POST
+    path: /sections
+    pick: [id, name, project_id]
+    params:
+      - {name: name, required: true}
+      - {name: project_id, required: true}
+  - name: list_tasks
+    description: Open tasks, optionally of one project, section, parent task or label. For Todoist filter expressions use filter_tasks.
+    path: /tasks
+    paginate: true
+    items: results
+    pick: [id, content, description, project_id, section_id, parent_id, labels, priority, due.date, due.string, due.is_recurring]
+    params:
+      - {name: project_id}
+      - {name: section_id}
+      - {name: parent_id}
+      - {name: label, description: A label name.}
+      - {name: ids, description: Comma-separated task IDs.}
+      - {name: limit, type: integer, default: 50, description: "Results per page, at most 200."}
+  - name: filter_tasks
+    description: Open tasks matching a Todoist filter expression.
+    path: /tasks/filter
+    paginate: true
+    items: results
+    pick: [id, content, description, project_id, section_id, parent_id, labels, priority, due.date, due.string, due.is_recurring]
+    params:
+      - {name: query, required: true, description: "Filter such as \"today | overdue\", \"p1 & #Work\" or \"due before: next week\"."}
+      - {name: lang, description: "Language of the filter when not English, e.g. de."}
+      - {name: limit, type: integer, default: 50}
+  - name: list_completed_tasks
+    description: Tasks completed in a time range of at most three months.
+    path: /tasks/completed/by_completion_date
+    paginate: true
+    items: items
+    pick: [id, content, project_id, section_id, parent_id, labels, priority, completed_at]
+    params:
+      - {name: since, required: true, description: "Start of the range, e.g. 2026-03-01T00:00:00Z."}
+      - {name: until, required: true, description: End of the range.}
+      - {name: project_id}
+      - {name: section_id}
+      - {name: limit, type: integer, default: 50}
+  - name: get_task
+    description: One task.
+    path: /tasks/{task_id}
+    params:
+      - {name: task_id, required: true}
+  - name: create_task
+    description: Create a task. Give at most one of due_string, due_date and due_datetime.
+    method: POST
+    path: /tasks
+    pick: [id, content, project_id, due.date, due.string]
+    params:
+      - {name: content, required: true, description: The task text; Markdown is allowed.}
+      - {name: description}
+      - {name: project_id, description: The Inbox when left out.}
+      - {name: section_id}
+      - {name: parent_id, description: Make it a subtask of this task.}
+      - {name: labels, type: array, description: List of label names.}
+      - {name: priority, type: integer, description: "1 (normal) to 4 (urgent, shown as P1 in the apps)."}
+      - {name: due_string, description: "Natural language, e.g. \"tomorrow at 12\" or \"every monday\"."}
+      - {name: due_date, description: "YYYY-MM-DD."}
+      - {name: due_datetime, description: "RFC 3339 time."}
+      - {name: due_lang, description: "Language of due_string when not English."}
+      - {name: assignee_id, description: For shared projects.}
+      - {name: duration, type: integer, description: Length; needs duration_unit.}
+      - {name: duration_unit, enum: [minute, day]}
+  - name: quick_add_task
+    description: Create a task from one line the way the Todoist quick-add box reads it, e.g. "Call Ann tomorrow 10am #Work p1 @phone".
+    method: POST
+    path: /tasks/quick
+    pick: [id, content, project_id, due.date, due.string]
+    params:
+      - {name: text, required: true}
+  - name: update_task
+    description: Change a task; only the given fields change.
+    method: POST
+    path: /tasks/{task_id}
+    pick: [id, content, due.date, due.string]
+    params:
+      - {name: task_id, required: true}
+      - {name: content}
+      - {name: description}
+      - {name: labels, type: array, description: The full new list of label names.}
+      - {name: priority, type: integer, description: "1 (normal) to 4 (urgent)."}
+      - {name: due_string, description: "Natural language date; \"no date\" removes it."}
+      - {name: due_date, description: "YYYY-MM-DD."}
+      - {name: due_datetime, description: "RFC 3339 time."}
+      - {name: due_lang}
+      - {name: assignee_id}
+  - name: move_task
+    description: Move a task to another project, section or parent task. Give exactly one target.
+    method: POST
+    path: /tasks/{task_id}/move
+    pick: [id, content, project_id, section_id, parent_id]
+    params:
+      - {name: task_id, required: true}
+      - {name: project_id}
+      - {name: section_id}
+      - {name: parent_id}
+  - name: close_task
+    description: Complete a task. A repeating task moves to its next date instead.
+    method: POST
+    path: /tasks/{task_id}/close
+    params:
+      - {name: task_id, required: true}
+  - name: reopen_task
+    description: Reopen a completed task.
+    method: POST
+    path: /tasks/{task_id}/reopen
+    params:
+      - {name: task_id, required: true}
+  - name: delete_task
+    description: Delete a task and its subtasks.
+    method: DELETE
+    path: /tasks/{task_id}
+    destructive: true
+    params:
+      - {name: task_id, required: true}
+  - name: list_comments
+    description: Comments on a task or on a project. Give task_id or project_id.
+    path: /comments
+    paginate: true
+    items: results
+    pick: [id, content, posted_at, posted_uid]
+    params:
+      - {name: task_id}
+      - {name: project_id}
+      - {name: limit, type: integer, default: 50}
+  - name: create_comment
+    description: Comment on a task or on a project. Give task_id or project_id.
+    method: POST
+    path: /comments
+    pick: [id, content, posted_at]
+    params:
+      - {name: content, required: true}
+      - {name: task_id}
+      - {name: project_id}
+  - name: list_labels
+    description: The user's personal labels.
+    path: /labels
+    paginate: true
+    items: results
+    pick: [id, name, color, is_favorite]
+    params:
+      - {name: limit, type: integer, default: 50}
+  - name: create_label
+    description: Create a personal label.
+    method: POST
+    path: /labels
+    pick: [id, name]
+    params:
+      - {name: name, required: true}
+      - {name: color}
+      - {name: is_favorite, type: boolean}

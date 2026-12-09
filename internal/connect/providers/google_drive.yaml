@@ -1,0 +1,181 @@
+name: google_drive
+title: Google Drive
+docs: https://developers.google.com/drive/api/reference/rest/v3
+base_url: https://www.googleapis.com/drive/v3
+auth:
+  type: bearer
+  help: Needs a Google Cloud OAuth client of type "Desktop app" (console.cloud.google.com, APIs and services, Credentials) in a project where the Google Drive API is enabled. Sign in with its client ID and secret.
+oauth:
+  authorize_url: https://accounts.google.com/o/oauth2/v2/auth
+  token_url: https://oauth2.googleapis.com/token
+  scopes: ["https://www.googleapis.com/auth/drive"]
+  params: {access_type: offline, prompt: consent}
+test: /files
+pagination:
+  type: cursor
+  cursor_path: nextPageToken
+  cursor_param: pageToken
+operations:
+  - name: get_about
+    description: The signed-in user and the storage quota.
+    path: /about
+    params:
+      - {name: fields, default: "user(displayName,emailAddress),storageQuota", description: Field mask; the API requires one.}
+  - name: list_files
+    description: Search or list files and folders. Uploading and downloading binary file content is not covered by this provider.
+    path: /files
+    paginate: true
+    items: files
+    params:
+      - {name: q, description: "Drive query, e.g. \"name contains 'report' and mimeType = 'application/vnd.google-apps.folder' and trashed = false\" or \"'<folderId>' in parents\"."}
+      - {name: pageSize, type: integer, default: 50, description: "Results per page, at most 1000."}
+      - {name: orderBy, description: "e.g. \"modifiedTime desc\", \"name\", \"folder,name\"."}
+      - {name: fields, default: "nextPageToken,files(id,name,mimeType,modifiedTime,size,parents,webViewLink,owners(emailAddress))", description: Field mask; keep nextPageToken in it or paging stops.}
+      - {name: corpora, enum: [user, drive, domain, allDrives]}
+      - {name: driveId, description: "A shared drive to search; needs corpora drive and both shared-drive flags."}
+      - {name: includeItemsFromAllDrives, type: boolean}
+      - {name: supportsAllDrives, type: boolean}
+      - {name: spaces, description: "drive (default) or appDataFolder."}
+  - name: get_file
+    description: Metadata of one file or folder (not its content).
+    path: /files/{fileId}
+    params:
+      - {name: fileId, required: true}
+      - {name: fields, default: "id,name,mimeType,description,size,createdTime,modifiedTime,parents,trashed,starred,webViewLink,owners(emailAddress),lastModifyingUser(emailAddress)"}
+      - {name: supportsAllDrives, type: boolean}
+  - name: get_file_text
+    description: The raw content of a stored text file (txt, csv, json, markdown and the like). Not for Google Docs, Sheets or Slides (use export_file) and not for binary files, which are not covered.
+    path: /files/{fileId}
+    params:
+      - {name: fileId, required: true}
+      - {name: alt, default: media, enum: [media]}
+      - {name: supportsAllDrives, type: boolean}
+  - name: export_file
+    description: A Google Docs, Sheets or Slides file converted to a text format. Works for text formats only; exports are limited to 10 MB.
+    path: /files/{fileId}/export
+    params:
+      - {name: fileId, required: true}
+      - {name: mimeType, required: true, description: "Target format, e.g. text/plain or text/markdown for Docs, text/csv for the first sheet of Sheets, text/plain for Slides."}
+  - name: create_file
+    description: Create a folder or an empty file from metadata only. Content upload is not covered; use a Google mime type such as application/vnd.google-apps.document for an empty Doc.
+    method: POST
+    path: /files
+    pick: [id, name, mimeType]
+    params:
+      - {name: name, required: true}
+      - {name: mimeType, description: "application/vnd.google-apps.folder for a folder, .document, .spreadsheet or .presentation for empty Google files."}
+      - {name: parents, type: array, description: "List with the ID of the folder to create it in; My Drive root when left out."}
+      - {name: description}
+      - {name: supportsAllDrives, in: query, type: boolean}
+  - name: update_file
+    description: Rename a file, change its description, star it, move it between folders, or put it in the trash (trashed true) and take it out again.
+    method: PATCH
+    path: /files/{fileId}
+    pick: [id, name, mimeType]
+    params:
+      - {name: fileId, required: true}
+      - {name: name}
+      - {name: description}
+      - {name: starred, type: boolean}
+      - {name: trashed, type: boolean}
+      - {name: addParents, in: query, description: "Comma-separated folder IDs to add; with removeParents this moves the file."}
+      - {name: removeParents, in: query, description: Comma-separated folder IDs to remove.}
+      - {name: supportsAllDrives, in: query, type: boolean}
+  - name: copy_file
+    description: Make a copy of a file (not of a folder).
+    method: POST
+    path: /files/{fileId}/copy
+    pick: [id, name, mimeType]
+    params:
+      - {name: fileId, required: true}
+      - {name: name, description: Name of the copy.}
+      - {name: parents, type: array, description: List with the ID of the target folder.}
+      - {name: supportsAllDrives, in: query, type: boolean}
+  - name: delete_file
+    description: Delete a file or folder for good, skipping the trash. A deleted folder takes everything in it along. To use the trash, call update_file with trashed true.
+    method: DELETE
+    path: /files/{fileId}
+    destructive: true
+    params:
+      - {name: fileId, required: true}
+      - {name: supportsAllDrives, type: boolean}
+  - name: list_permissions
+    description: Who a file or folder is shared with.
+    path: /files/{fileId}/permissions
+    paginate: true
+    items: permissions
+    params:
+      - {name: fileId, required: true}
+      - {name: fields, default: "nextPageToken,permissions(id,type,role,emailAddress,domain,displayName)"}
+      - {name: supportsAllDrives, type: boolean}
+  - name: create_permission
+    description: Share a file or folder with a user, group, domain or anyone with the link.
+    method: POST
+    path: /files/{fileId}/permissions
+    pick: [id, type, role]
+    params:
+      - {name: fileId, required: true}
+      - {name: role, required: true, enum: [reader, commenter, writer, fileOrganizer, organizer, owner]}
+      - {name: type, required: true, enum: [user, group, domain, anyone]}
+      - {name: emailAddress, description: For type user or group.}
+      - {name: domain, description: For type domain.}
+      - {name: sendNotificationEmail, in: query, type: boolean}
+      - {name: emailMessage, in: query, description: Text for the notification email.}
+      - {name: transferOwnership, in: query, type: boolean, description: Required true when role is owner.}
+      - {name: supportsAllDrives, in: query, type: boolean}
+  - name: update_permission
+    description: Change the role of an existing share.
+    method: PATCH
+    path: /files/{fileId}/permissions/{permissionId}
+    pick: [id, type, role]
+    params:
+      - {name: fileId, required: true}
+      - {name: permissionId, required: true}
+      - {name: role, required: true, enum: [reader, commenter, writer, fileOrganizer, organizer, owner]}
+      - {name: transferOwnership, in: query, type: boolean}
+      - {name: supportsAllDrives, in: query, type: boolean}
+  - name: delete_permission
+    description: Stop sharing a file or folder with someone.
+    method: DELETE
+    path: /files/{fileId}/permissions/{permissionId}
+    destructive: true
+    params:
+      - {name: fileId, required: true}
+      - {name: permissionId, required: true}
+      - {name: supportsAllDrives, type: boolean}
+  - name: list_comments
+    description: Comments on a file, with their replies.
+    path: /files/{fileId}/comments
+    paginate: true
+    items: comments
+    params:
+      - {name: fileId, required: true}
+      - {name: fields, default: "nextPageToken,comments(id,content,resolved,createdTime,author(displayName),quotedFileContent(value),replies(id,content,createdTime,author(displayName)))", description: Field mask; the API requires one.}
+      - {name: pageSize, type: integer, default: 20, description: At most 100.}
+      - {name: includeDeleted, type: boolean}
+  - name: create_comment
+    description: Add an unanchored comment to a file.
+    method: POST
+    path: /files/{fileId}/comments
+    params:
+      - {name: fileId, required: true}
+      - {name: content, required: true}
+      - {name: fields, in: query, default: "id,content,createdTime", description: Field mask; the API requires one.}
+  - name: list_revisions
+    description: Saved versions of a file.
+    path: /files/{fileId}/revisions
+    paginate: true
+    items: revisions
+    pick: [id, modifiedTime, mimeType, keepForever]
+    params:
+      - {name: fileId, required: true}
+      - {name: pageSize, type: integer, default: 100}
+  - name: list_drives
+    description: Shared drives the account is a member of.
+    path: /drives
+    paginate: true
+    items: drives
+    pick: [id, name]
+    params:
+      - {name: pageSize, type: integer, default: 50, description: At most 100.}
+      - {name: q, description: "Query, e.g. \"name contains 'team'\"."}

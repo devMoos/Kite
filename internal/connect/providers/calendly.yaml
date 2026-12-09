@@ -1,0 +1,165 @@
+name: calendly
+title: Calendly
+docs: https://developer.calendly.com/api-docs
+base_url: https://api.calendly.com
+auth:
+  type: bearer
+  help: Create a personal access token in Calendly under Integrations, API and webhooks. Most lists need the user or organization URI, which get_me returns.
+oauth:
+  authorize_url: https://auth.calendly.com/oauth/authorize
+  token_url: https://auth.calendly.com/oauth/token
+test: /users/me
+pagination:
+  type: cursor
+  cursor_path: pagination.next_page
+  cursor_param: page_token
+operations:
+  - name: get_me
+    description: The signed-in user, with the user URI and organization URI the other operations ask for.
+    path: /users/me
+    pick: [resource.uri, resource.name, resource.email, resource.scheduling_url, resource.timezone, resource.current_organization]
+  - name: get_user
+    description: One user of the organization.
+    path: /users/{uuid}
+    pick: [resource.uri, resource.name, resource.email, resource.scheduling_url, resource.timezone]
+    params:
+      - {name: uuid, required: true, description: The last part of the user URI.}
+  - name: list_organization_memberships
+    description: Members of an organization, or the memberships of one user.
+    path: /organization_memberships
+    paginate: true
+    items: collection
+    pick: [uri, role, user.uri, user.name, user.email]
+    params:
+      - {name: organization, description: Organization URI.}
+      - {name: user, description: User URI.}
+      - {name: email}
+      - {name: count, type: integer, default: 50, description: "Results per page, at most 100."}
+  - name: list_event_types
+    description: The kinds of meetings that can be booked with a user or in an organization.
+    path: /event_types
+    paginate: true
+    items: collection
+    pick: [uri, name, slug, active, duration, kind, scheduling_url, description_plain]
+    params:
+      - {name: user, description: User URI; this or organization is required.}
+      - {name: organization, description: Organization URI.}
+      - {name: active, type: boolean}
+      - {name: count, type: integer, default: 50}
+  - name: get_event_type
+    description: One event type.
+    path: /event_types/{uuid}
+    pick: [resource.uri, resource.name, resource.slug, resource.active, resource.duration, resource.kind, resource.scheduling_url, resource.description_plain, resource.custom_questions.name]
+    params:
+      - {name: uuid, required: true}
+  - name: list_available_times
+    description: Open slots of an event type in a range of at most seven days, starting in the future.
+    path: /event_type_available_times
+    items: collection
+    pick: [start_time, status, invitees_remaining, scheduling_url]
+    params:
+      - {name: event_type, required: true, description: Event type URI.}
+      - {name: start_time, required: true, description: "ISO 8601 UTC, e.g. 2026-03-01T00:00:00Z."}
+      - {name: end_time, required: true}
+  - name: list_user_busy_times
+    description: Times a user is busy (Calendly events and connected calendars) in a range of at most seven days.
+    path: /user_busy_times
+    items: collection
+    pick: [type, start_time, end_time, event.uri]
+    params:
+      - {name: user, required: true, description: User URI.}
+      - {name: start_time, required: true, description: ISO 8601 UTC.}
+      - {name: end_time, required: true}
+  - name: list_availability_schedules
+    description: A user's weekly working-hours schedules.
+    path: /user_availability_schedules
+    items: collection
+    pick: [uri, name, default, timezone, rules]
+    params:
+      - {name: user, required: true, description: User URI.}
+  - name: list_scheduled_events
+    description: Booked meetings of a user or an organization.
+    path: /scheduled_events
+    paginate: true
+    items: collection
+    pick: [uri, name, status, start_time, end_time, event_type, location.type, location.location, location.join_url, invitees_counter.total]
+    params:
+      - {name: user, description: User URI; this or organization is required.}
+      - {name: organization, description: Organization URI.}
+      - {name: invitee_email, description: Only meetings with this invitee.}
+      - {name: status, enum: [active, canceled]}
+      - {name: min_start_time, description: ISO 8601 UTC.}
+      - {name: max_start_time, description: ISO 8601 UTC.}
+      - {name: sort, description: "\"start_time:asc\" or \"start_time:desc\"."}
+      - {name: count, type: integer, default: 50, description: "Results per page, at most 100."}
+  - name: get_scheduled_event
+    description: One booked meeting.
+    path: /scheduled_events/{uuid}
+    pick: [resource.uri, resource.name, resource.status, resource.start_time, resource.end_time, resource.event_type, resource.location, resource.invitees_counter, resource.event_memberships.user_email, resource.cancellation]
+    params:
+      - {name: uuid, required: true, description: The last part of the event URI.}
+  - name: list_event_invitees
+    description: The people who booked a meeting, with their answers to the booking questions.
+    path: /scheduled_events/{uuid}/invitees
+    paginate: true
+    items: collection
+    pick: [uri, name, email, status, timezone, questions_and_answers, cancel_url, reschedule_url, created_at]
+    params:
+      - {name: uuid, required: true, description: UUID of the scheduled event.}
+      - {name: status, enum: [active, canceled]}
+      - {name: email}
+      - {name: count, type: integer, default: 50}
+  - name: get_invitee
+    description: One invitee of a meeting.
+    path: /scheduled_events/{event_uuid}/invitees/{invitee_uuid}
+    pick: [resource.uri, resource.name, resource.email, resource.status, resource.timezone, resource.questions_and_answers, resource.cancel_url, resource.reschedule_url]
+    params:
+      - {name: event_uuid, required: true}
+      - {name: invitee_uuid, required: true}
+  - name: cancel_event
+    description: Cancel a booked meeting; the invitees are told.
+    method: POST
+    path: /scheduled_events/{uuid}/cancellation
+    destructive: true
+    params:
+      - {name: uuid, required: true, description: UUID of the scheduled event.}
+      - {name: reason}
+  - name: create_scheduling_link
+    description: Create a single-use booking link for an event type.
+    method: POST
+    path: /scheduling_links
+    pick: [resource.booking_url, resource.owner]
+    params:
+      - {name: owner, required: true, description: Event type URI.}
+      - {name: owner_type, default: EventType, enum: [EventType]}
+      - {name: max_event_count, type: integer, default: 1, description: Must be 1.}
+  - name: list_webhooks
+    description: Webhook subscriptions of an organization or user.
+    path: /webhook_subscriptions
+    paginate: true
+    items: collection
+    pick: [uri, callback_url, events, scope, state, created_at]
+    params:
+      - {name: organization, required: true, description: Organization URI.}
+      - {name: scope, required: true, enum: [organization, user]}
+      - {name: user, description: User URI; required when scope is user.}
+      - {name: count, type: integer, default: 50}
+  - name: create_webhook
+    description: Subscribe an address to booking events.
+    method: POST
+    path: /webhook_subscriptions
+    pick: [resource.uri, resource.callback_url, resource.events, resource.scope]
+    params:
+      - {name: url, required: true, description: Address that receives the events.}
+      - {name: events, type: array, required: true, description: "e.g. [\"invitee.created\", \"invitee.canceled\"]."}
+      - {name: organization, required: true, description: Organization URI.}
+      - {name: scope, required: true, enum: [organization, user]}
+      - {name: user, description: User URI; required when scope is user.}
+      - {name: signing_key, description: Secret used to sign deliveries.}
+  - name: delete_webhook
+    description: Remove a webhook subscription.
+    method: DELETE
+    path: /webhook_subscriptions/{uuid}
+    destructive: true
+    params:
+      - {name: uuid, required: true}
