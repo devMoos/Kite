@@ -141,6 +141,17 @@ Service APIs as agent tools (see [CONNECTIONS.md](CONNECTIONS.md)). **No endpoin
 | `DELETE /connections/{name}` | forgets the connection and its credentials. Local only |
 | `GET /oauth/callback` | where the service sends the browser back after a sign-in. Needs no API key: it only accepts a loopback request whose `state` matches a sign-in started in the last ten minutes |
 
+## Webhooks
+
+See [CONNECTIONS.md](CONNECTIONS.md#webhooks).
+
+| Endpoint | Does |
+|---|---|
+| `GET /hooks` | `local`, `locked`, `kinds`, `hooks[{name, kind, workspace, task, permission, mode, budget_usd, events, created, path, last{at, event, result, session_id, detail}}]`. Never the secret. `result` is `started`, `ignored`, `duplicate`, `refused`, `limited`, `failed` or `ping` |
+| `POST /hooks` | body `{"name", "kind", "workspace", "task", "permission", "mode", "budget_usd", "events", "secret"}`: `201 {hook, path, secret}`; `secret` only when Kite made it. `full` permission is refused. Local only |
+| `DELETE /hooks/{name}` | removes a hook. Local only |
+| `POST /hooks/{name}` | the delivery a service sends. Needs no API key but a valid signature: `202 {session_id}`, `200` for a ping, a Slack URL check (`{challenge}`), an event the hook does not list (`ignored`) or a repeated delivery (`duplicate`); `401` for a bad signature or an unknown hook, `429` past 30 runs an hour |
+
 ## Apps, skills and background commands
 
 `POST /sessions` returns as soon as the session exists. Its apps start in the background and report through `plugin` events.

@@ -3,6 +3,9 @@ import type { KiteEvent } from "./events.js";
 import { parseSSE, type SSEMessage } from "./sse.js";
 import type {
   AddConnectionRequest,
+  AddHookRequest,
+  Hook,
+  HooksResponse,
   AddConnectionResponse,
   ConnectionProviderDetail,
   ConnectionsResponse,
@@ -262,6 +265,21 @@ export class KiteClient {
   /** `DELETE /connections/{name}`. Local only. */
   removeConnection(name: string): Promise<{ ok: boolean }> {
     return this.request("DELETE", `/connections/${encodeURIComponent(name)}`);
+  }
+
+  /** `GET /hooks`: webhooks that start tasks. */
+  hooks(): Promise<HooksResponse> {
+    return this.request("GET", "/hooks");
+  }
+
+  /** `POST /hooks`. Local only. `secret` is returned once when Kite made it. */
+  addHook(req: AddHookRequest): Promise<{ hook: Hook; path: string; secret?: string }> {
+    return this.request("POST", "/hooks", { body: req });
+  }
+
+  /** `DELETE /hooks/{name}`. Local only. */
+  removeHook(name: string): Promise<{ ok: boolean }> {
+    return this.request("DELETE", `/hooks/${encodeURIComponent(name)}`);
   }
 
   /** Invariants every new run in `workspace` gets. */

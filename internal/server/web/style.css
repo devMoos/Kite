@@ -1054,3 +1054,11 @@ kbd { font-family: var(--mono); font-size: 11px; min-width: 18px; height: 18px; 
 .conn-op code { background: transparent; padding: 0; overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 720px) { .conn-op { grid-template-columns: 1fr; gap: 2px; } .conn-tool, .conn-hint { display: none; } }
 .card-head .spacer, .conn-actions .spacer { flex: 1; }
+.conn-field textarea { border-radius: 10px; border: 0; background: var(--surface); box-shadow: 0 0 0 1px var(--line-strong); padding: 8px 12px; outline: none; font: inherit; font-size: 14px; color: var(--text); resize: vertical; }
+.conn-field textarea:focus { box-shadow: 0 0 0 2px var(--blue); }
+.conn-field .sel { max-width: none; }
+.conn-hook { margin-bottom: 12px; display: grid; gap: 12px; }
+.conn-hook .conn-grid { margin-bottom: 0; }
+.conn-secret { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding-left: 0; margin-bottom: 12px; }
+.conn-secret code { word-break: break-all; }
+@media (max-width: 720px) { .conn-addr span, .conn-last { display: none; } }

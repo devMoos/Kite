@@ -35,6 +35,27 @@ Subagents get the connections too. One that only investigates gets the operation
 
 The page shows each service with its logo, from [svg-logos](https://github.com/gilbarbara/logos) (CC0) and [Simple Icons](https://simpleicons.org) (CC0). The logos are trademarks of their owners and only identify the service a connection reaches. Freshdesk, Klaviyo and Pipedrive are in neither set and show a letter.
 
+## Webhooks
+
+A webhook lets a service start a task: a new GitHub issue, a Slack mention, a paid Stripe invoice.
+
+```
+kite hook add issues --kind github --workspace ~/code/app --on issues.opened \
+  --task "Triage {{event}}: find the code it is about and suggest a fix."
+kite hook                      # list, with the address to give the service
+kite hook test issues          # sends a signed sample delivery to the running kite serve
+kite hook remove issues
+```
+
+The service calls `POST /hooks/<name>` on `kite serve`. It must reach that address over the network: run the server on a reachable address or behind a tunnel of your choice. The dashboard's Connections page lists the hooks, adds them and shows each one's last delivery.
+
+- **Signature.** `github` checks `X-Hub-Signature-256`; `slack` checks `X-Slack-Signature` with `X-Slack-Request-Timestamp` and answers Slack's URL check; `stripe` checks `Stripe-Signature`; `generic` checks `X-Kite-Signature: sha256=<HMAC-SHA256(secret, timestamp + "." + body)>` with `X-Kite-Timestamp`. A delivery without a valid signature is refused, the same way as one to a hook that does not exist. Without `--secret-env`, Kite makes the secret and shows it once; for Slack and Stripe give theirs.
+- **Replays.** Slack, Stripe and generic signatures older than five minutes are refused. A delivery ID seen in the last 24 hours starts nothing.
+- **Limits.** At most 30 runs per hook an hour; bodies over 1 MB are refused; each run has a budget (`--budget`, 1 USD by default).
+- **Permission.** A hook runs unattended, so `read-only` is the default and `workspace-write` the most it may have. Anything that would ask still asks: the run waits in the dashboard.
+- **Payload.** The task gets the payload (first 16 KB) inside a `<webhook_payload>` block, with the instruction to treat it as data. `{{event}}` and `{{payload}}` in the task text are filled in; `--on` limits the events (`issues` covers `issues.opened`).
+- The last delivery of each hook is kept in memory; the run itself, with a `hook` event naming the delivery, is stored like any other.
+
 ## Credentials
 
 - Stored in the vault's own space (`connections.enc` in the Kite directory), encrypted with the vault's master key. A passphrase on the vault (`kite secrets lock`) covers connections too.

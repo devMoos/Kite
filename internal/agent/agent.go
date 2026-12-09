@@ -535,6 +535,10 @@ func (a *Agent) ToolNames() []string { return tools.SortedNames(a.reg) }
 // SetMode changes the router mode for later runs.
 func (a *Agent) SetMode(m string) { a.opts.Mode = m; a.sess.Mode = m }
 
+// Note records an event in the session on behalf of its host, e.g. the
+// webhook delivery that started it.
+func (a *Agent) Note(typ string, data map[string]any) { a.emit(typ, data) }
+
 func (a *Agent) emit(typ string, data map[string]any) {
 	ev := Event{SessionID: a.sess.ID, Type: typ, Time: time.Now(), Data: data}
 	if t := a.traj.Load(); t != nil {

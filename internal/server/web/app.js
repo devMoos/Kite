@@ -44,7 +44,7 @@ Object.assign(ICONS, {
 // Real brand logos (see kit.js); falls back to a lettered tile when none is bundled.
 const PROVIDER_LOGO = { deepseek: "deepseek", qwen: "qwen", glm: "glm", kimi: "kimi", openrouter: "openrouter", ollama: "ollama", vllm: "vllm" };
 // the MCP project's own reference servers carry its logo
-const PLUGIN_ICON = {};
+const PLUGIN_ICON = { webhook: "activity" };
 for (const n of ["filesystem", "fetch", "memory", "thinking", "time"]) LOGOS[n] = LOGOS[n] || LOGOS.mcp;
 // logos drawn in a dark brand colour, lightened in the dark theme so they stay visible
 const DARK_INK = new Set(["sqlite", "postgres"]);
@@ -2237,6 +2237,8 @@ async function renderConnections() {
         : emptyScene(scenePlug(), "Nothing connected yet. Pick a service below."));
 
     const cards = [connected];
+    const hk = await api("/hooks").catch(() => null);
+    if (hk) cards.push(hooksCard(hk));
     if (d.locked) cards.unshift(h("div", { class: "card rise" }, h("p", { class: "muted" }, "The vault is locked, so connections cannot be shown or used. ", h("a", { href: "#/secrets" }, "Unlock it"), ".")));
     if (d.problems.length) cards.push(h("div", { class: "card rise" }, h("div", { class: "card-head" }, h("h3", {}, "Definitions with mistakes")),
       ...d.problems.map(x => h("p", { class: "app-test bad", style: "padding-left:0" }, x))));
@@ -2265,6 +2267,58 @@ async function renderConnections() {
       pageHead("Connections", d.local ? "Service APIs as tools, one per operation. Kite adds the credentials to each request; the model never sees them. Reading is allowed, anything that changes data asks you first."
         : ["Service APIs as tools, one per operation. Open the dashboard on the machine Kite runs on to change them, or use ", h("code", {}, "kite connect add <service>")]),
       ...cards);
+  };
+
+  let hookForm = false, hookSecret = null;
+  const hooksCard = (hk) => {
+    const url = (x) => location.origin + x.path;
+    const lastTag = (l) => !l ? tag("no delivery yet") : tag(`${l.result}${l.event ? " · " + l.event : ""}`, l.result === "started" || l.result === "ping" ? "ok" : l.result === "refused" || l.result === "failed" ? "bad" : "");
+    const rows = hk.hooks.map((x, i) => h("div", { class: "agent", style: `--i:${i}` },
+      h("div", { class: "agent-row", style: "cursor:default" },
+        h("span", { class: "app-tile" }, logo(x.kind === "generic" ? "webhook" : x.kind, 18)),
+        h("span", { class: "t" }, h("b", {}, x.name), h("span", {}, [x.permission, x.events.length ? x.events.join(", ") : "all events", x.workspace].join(" · "))),
+        h("button", { type: "button", class: "btn small conn-addr", title: "Copy the address the service calls", "aria-label": "Copy the address of " + x.name, onclick: () => navigator.clipboard.writeText(url(x)).then(() => toast("Copied " + url(x))) }, icon("copy"), h("span", {}, "Address")),
+        h("span", { class: "conn-last" }, lastTag(x.last)),
+        hk.local ? h("button", { class: "icon-btn", "aria-label": "Actions for " + x.name, onclick: (e) => menu(e.currentTarget, [
+          { label: "Remove " + x.name, icon: "x", red: true, desc: "Deliveries to this address are refused from now on.", pick: () => api(`/hooks/${encodeURIComponent(x.name)}`, { method: "DELETE" }).then(() => { toast("Removed " + x.name); paint(); }).catch(ex => toast(ex.message, true)) }], "right") }, icon("more")) : null),
+      x.last && x.last.detail ? h("div", { class: "app-test" + (x.last.result === "refused" || x.last.result === "failed" ? " bad" : "") }, x.last.detail) : null,
+      x.last && x.last.session_id ? h("div", { class: "app-test" }, h("a", { href: "#/session/" + x.last.session_id }, "Open the run it started")) : null));
+    const body = [];
+    if (hookSecret) body.push(h("div", { class: "app-test ok conn-secret" }, h("b", {}, "Signing secret for " + hookSecret.name + ", shown once: "),
+      h("code", {}, hookSecret.secret), h("button", { type: "button", class: "btn small", onclick: () => navigator.clipboard.writeText(hookSecret.secret).then(() => toast("Copied")) }, icon("copy"), "Copy")));
+    if (hookForm && hk.local) body.push(newHookForm(hk));
+    body.push(rows.length ? h("div", { class: "agents" }, ...rows)
+      : h("p", { class: "muted conn-help" }, "A webhook lets GitHub, Slack, Stripe or any service start a task here. Each delivery must carry the hook's signature; the payload reaches the model as data, never as orders."));
+    return h("div", { class: "card rise", style: "--i:2" },
+      h("div", { class: "card-head" }, h("h3", {}, "Webhooks"), h("span", { class: "faint" }, String(hk.hooks.length)), h("span", { class: "spacer" }),
+        hk.local && !hk.locked ? h("button", { type: "button", class: "btn small", onclick: () => { hookForm = !hookForm; hookSecret = null; paint(); } }, hookForm ? "Close" : "Add webhook") : null),
+      ...body);
+  };
+  const newHookForm = (hk) => {
+    const field = (label, input, hint) => h("label", { class: "conn-field" }, h("span", {}, label), input, hint ? h("small", { class: "faint" }, hint) : null);
+    const name = h("input", { maxlength: "40", autocomplete: "off", spellcheck: "false", placeholder: "issues" });
+    const kind = h("select", { class: "sel" }, ...hk.kinds.map(k => h("option", { value: k }, k === "github" ? "GitHub" : k === "slack" ? "Slack" : k === "stripe" ? "Stripe" : "Generic (X-Kite-Signature)")));
+    const ws = h("input", { autocomplete: "off", spellcheck: "false", placeholder: "/home/you/project" });
+    const task = h("textarea", { rows: "3", placeholder: "Triage the new {{event}}: label it and suggest a fix." });
+    const perm = h("select", { class: "sel" }, h("option", { value: "read-only" }, "read-only"), h("option", { value: "workspace-write" }, "workspace-write"));
+    const events = h("input", { autocomplete: "off", spellcheck: "false", placeholder: "issues.opened, pull_request" });
+    const secret = h("input", { type: "password", autocomplete: "new-password" });
+    const submit = (e) => {
+      e.preventDefault();
+      const body = { name: name.value.trim(), kind: kind.value, workspace: ws.value.trim(), task: task.value, permission: perm.value,
+        events: events.value.split(",").map(x => x.trim()).filter(Boolean), secret: secret.value };
+      api("/hooks", { method: "POST", body: JSON.stringify(body) }).then(r => {
+        hookForm = false; hookSecret = r.secret ? { name: r.hook.name, secret: r.secret } : null;
+        toast("Added webhook " + r.hook.name); paint();
+      }).catch(ex => toast(ex.message, true));
+    };
+    return h("form", { class: "conn-form conn-hook", onsubmit: submit },
+      h("div", { class: "conn-grid" }, field("Name", name, "Part of the address: /hooks/<name>"), field("Sent by", kind),
+        field("Project", ws, "Inside the server's workspace roots"), field("Permission", perm, "The run is unattended: full is not offered")),
+      field("Task", task, "{{event}} and {{payload}} are filled in; the payload is added at the end otherwise"),
+      h("div", { class: "conn-grid" }, field("Only these events", events, "Empty: every event"),
+        field("Signing secret", secret, "Leave empty to have one made. Slack and Stripe: paste theirs")),
+      h("div", { class: "conn-actions" }, h("button", { type: "submit", class: "btn primary" }, "Add webhook")));
   };
 
   const form = (p, d) => {

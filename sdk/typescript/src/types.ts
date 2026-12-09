@@ -581,3 +581,41 @@ export interface ConnectionTest {
   ms?: number;
   error?: string;
 }
+
+/** A webhook as `GET /hooks` lists it. Never its secret. */
+export interface Hook {
+  name: string;
+  kind: "github" | "slack" | "stripe" | "generic";
+  workspace: string;
+  task: string;
+  permission: "read-only" | "workspace-write";
+  mode?: string;
+  budget_usd?: number;
+  events: string[];
+  created: string;
+  /** Where the service sends deliveries: `POST {server}{path}`. */
+  path: string;
+  last?: { at: string; event?: string; result: string; session_id?: string; detail?: string };
+}
+
+/** `GET /hooks`. */
+export interface HooksResponse {
+  local: boolean;
+  locked: boolean;
+  kinds: string[];
+  hooks: Hook[];
+}
+
+/** Body of `POST /hooks`. Accepted only from the Kite machine itself. */
+export interface AddHookRequest {
+  name: string;
+  kind?: "github" | "slack" | "stripe" | "generic";
+  workspace: string;
+  task: string;
+  permission?: "read-only" | "workspace-write";
+  mode?: string;
+  budget_usd?: number;
+  events?: string[];
+  /** Leave out to have Kite make one; it is returned once. */
+  secret?: string;
+}

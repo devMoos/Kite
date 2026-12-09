@@ -42,6 +42,7 @@ type Server struct {
 	failed  *limiter
 	streams streamTokens
 	logins  logins
+	hooks   hookState
 	mux     *http.ServeMux
 }
 
@@ -82,6 +83,7 @@ func (s *Server) routes() {
 		writeJSON(w, 200, map[string]any{"ok": true, "version": version.Version})
 	})
 	m.HandleFunc("GET /oauth/callback", s.oauthCallback)
+	m.HandleFunc("POST /hooks/{name}", s.deliver)
 	api := func(pattern string, h http.HandlerFunc) {
 		m.Handle(pattern, s.auth(h))
 	}
@@ -107,6 +109,9 @@ func (s *Server) routes() {
 	api("GET /memory", s.memoryList)
 	api("GET /files", s.listFiles)
 	api("POST /auth/stream-token", s.streamToken)
+	api("GET /hooks", s.listHooks)
+	api("POST /hooks", s.addHook)
+	api("DELETE /hooks/{name}", s.removeHook)
 	s.extraRoutes(api)
 	s.mux = m
 }
@@ -193,54 +198,59 @@ func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "invalid JSON: "+err.Error())
 		return
 	}
-	if req.Workspace == "" {
-		writeErr(w, 400, "workspace is required (absolute path to a project directory)")
+	_, sess, code, err := s.launch(r.Context(), req, apiKey(r).ID)
+	if err != nil {
+		writeErr(w, code, err.Error())
 		return
+	}
+	writeJSON(w, 201, sess)
+}
+
+// launch checks a session request, creates the session and starts its task.
+// It returns the HTTP status to answer with when it fails.
+func (s *Server) launch(ctx context.Context, req createReq, keyID string) (*run, store.Session, int, error) {
+	fail := func(code int, format string, args ...any) (*run, store.Session, int, error) {
+		return nil, store.Session{}, code, fmt.Errorf(format, args...)
+	}
+	if req.Workspace == "" {
+		return fail(400, "workspace is required (absolute path to a project directory)")
 	}
 	if st, err := os.Stat(req.Workspace); err != nil || !st.IsDir() {
-		writeErr(w, 400, "workspace does not exist or is not a directory")
-		return
+		return fail(400, "workspace does not exist or is not a directory")
 	}
 	if err := s.checkWorkspace(req.Workspace); err != nil {
-		writeErr(w, 400, err.Error())
-		return
+		return fail(400, "%s", err.Error())
 	}
 	cfg := s.deps.Config
 	if req.Permission == "" {
 		req.Permission = cfg.Policy.Permission
 	}
 	if config.PermissionRank(req.Permission) < 0 {
-		writeErr(w, 400, fmt.Sprintf("permission must be one of %v", config.Permissions))
-		return
+		return fail(400, "permission must be one of %v", config.Permissions)
 	}
 	if config.PermissionRank(req.Permission) > config.PermissionRank(cfg.Server.MaxPermission) {
-		writeErr(w, 403, fmt.Sprintf("permission %q exceeds server.max_permission %q", req.Permission, cfg.Server.MaxPermission))
-		return
+		return fail(403, "permission %q exceeds server.max_permission %q", req.Permission, cfg.Server.MaxPermission)
 	}
 	if req.Mode != "" && !validMode(req.Mode) {
-		writeErr(w, 400, fmt.Sprintf("mode must be one of %v", config.Modes))
-		return
+		return fail(400, "mode must be one of %v", config.Modes)
 	}
 	if len(req.Invariants) > 16 {
-		writeErr(w, 400, "at most 16 invariants")
-		return
+		return fail(400, "at most 16 invariants")
 	}
 	for _, inv := range req.Invariants {
 		if !agent.ValidInvariant(inv) {
-			writeErr(w, 400, fmt.Sprintf("invalid invariant %q: use no_write:<glob>, only_write:<glob>, no_command:<text> or no_network", inv))
-			return
+			return fail(400, "invalid invariant %q: use no_write:<glob>, only_write:<glob>, no_command:<text> or no_network", inv)
 		}
 	}
 	rn := &run{approvals: map[string]chan agent.Approval{}, pending: map[string]agent.ApprovalRequest{}}
 	deps := s.deps
 	deps.Approver = &apiApprover{run: rn}
 	deps.Sink = s.sink
-	a, err := agent.New(r.Context(), deps, req.Workspace, req.Permission, agent.Options{
-		Mode: req.Mode, Pin: req.Model, BudgetUSD: req.BudgetUSD, NoVerify: req.NoVerify, OffPeak: req.OffPeak, Invariants: s.workspaceInvariants(r.Context(), req.Workspace, req.Invariants), APIKeyID: apiKey(r).ID,
+	a, err := agent.New(ctx, deps, req.Workspace, req.Permission, agent.Options{
+		Mode: req.Mode, Pin: req.Model, BudgetUSD: req.BudgetUSD, NoVerify: req.NoVerify, OffPeak: req.OffPeak, Invariants: s.workspaceInvariants(ctx, req.Workspace, req.Invariants), APIKeyID: keyID,
 	})
 	if err != nil {
-		writeErr(w, 400, err.Error())
-		return
+		return fail(400, "%s", err.Error())
 	}
 	rn.agent = a
 	s.mu.Lock()
@@ -250,7 +260,7 @@ func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
 	if req.Task != "" {
 		s.start(rn, req.Task)
 	}
-	writeJSON(w, 201, snapshot)
+	return rn, snapshot, 0, nil
 }
 
 func validMode(m string) bool {

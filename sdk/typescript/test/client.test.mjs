@@ -341,11 +341,17 @@ test("connections use the documented routes", async () => {
   await c.addConnection({ provider: "github", token: "t", name: "work" });
   await c.testConnection("work");
   await c.removeConnection("work");
+  await c.hooks();
+  await c.addHook({ name: "gh", kind: "github", workspace: "/w", task: "t" });
+  await c.removeHook("gh");
   assert.deepEqual(seen, [
     ["GET", "/connections", undefined],
     ["GET", "/connections/providers/github", undefined],
     ["POST", "/connections", { provider: "github", token: "t", name: "work" }],
     ["POST", "/connections/work/test", undefined],
     ["DELETE", "/connections/work", undefined],
+    ["GET", "/hooks", undefined],
+    ["POST", "/hooks", { name: "gh", kind: "github", workspace: "/w", task: "t" }],
+    ["DELETE", "/hooks/gh", undefined],
   ]);
 });
