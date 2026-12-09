@@ -10,6 +10,8 @@ Thanks for helping. This page covers how the repository is organised, how a chan
 | `feature/<topic>`, `fix/<topic>`, `docs/<topic>` | Short-lived work branches, opened from `main` and merged back through a pull request. Deleted after the merge. |
 | `claude/<topic>` | Branches written by Claude Code sessions. They follow the same rules as any other work branch. |
 
+The branch and tag rules are kept as code in [`scripts/repo-settings.sh`](scripts/repo-settings.sh), which a repository admin runs once with the GitHub CLI.
+
 Releases are tags on `main` (`v0.2.0`, `v0.3.0`, …), not branches. A fix for an older release, if one is ever needed, goes on `release/v0.x` cut from that tag.
 
 ## Making a change
