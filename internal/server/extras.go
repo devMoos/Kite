@@ -329,6 +329,11 @@ func (s *Server) addGuard(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) removeGuard(w http.ResponseWriter, r *http.Request) {
+	// a guard protects every later run in the project; a limited key may
+	// add one but not take one away
+	if limitedKey(w, r) {
+		return
+	}
 	q := r.URL.Query()
 	if err := s.checkWorkspace(q.Get("workspace")); err != nil {
 		writeErr(w, 400, err.Error())

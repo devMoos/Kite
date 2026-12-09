@@ -268,6 +268,10 @@ export interface ApiKey {
   /** Zero time ("0001-01-01T00:00:00Z") if never used. */
   last_used: string;
   revoked: boolean;
+  /** Made over the API: cannot make, list or revoke other keys, nor remove guards. */
+  limited?: boolean;
+  /** The key that made this one, for a limited key. */
+  created_by?: string;
 }
 
 /** `POST /keys`. */

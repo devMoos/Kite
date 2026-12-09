@@ -153,7 +153,32 @@ func (s *Store) migrate() error {
 	if _, err := s.db.Exec(schema); err != nil {
 		return err
 	}
-	_, err := s.db.Exec(schemaExtras)
+	if _, err := s.db.Exec(schemaExtras); err != nil {
+		return err
+	}
+	return s.addColumn("api_keys", "created_by", "TEXT NOT NULL DEFAULT ''")
+}
+
+// addColumn adds a column to a table that an older Kite created without it.
+func (s *Store) addColumn(table, column, def string) error {
+	rows, err := s.db.Query(`SELECT name FROM pragma_table_info(?)`, table)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var n string
+		if err := rows.Scan(&n); err != nil {
+			return err
+		}
+		if n == column {
+			return nil
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	_, err = s.db.Exec(`ALTER TABLE ` + table + ` ADD COLUMN ` + column + ` ` + def)
 	return err
 }
 
@@ -696,18 +721,29 @@ type APIKey struct {
 	CreatedAt time.Time `json:"created_at"`
 	LastUsed  time.Time `json:"last_used,omitempty"`
 	Revoked   bool      `json:"revoked"`
+	// CreatedBy is the key that made this one over the API; empty for keys
+	// made with "kite keys create". Such a key is limited: it cannot make,
+	// list or revoke other keys.
+	CreatedBy string `json:"created_by,omitempty"`
+	Limited   bool   `json:"limited"`
 }
 
 // CreateAPIKey creates a key and returns the plaintext token once.
 func (s *Store) CreateAPIKey(ctx context.Context, name string) (*APIKey, string, error) {
+	return s.CreateAPIKeyBy(ctx, name, "")
+}
+
+// CreateAPIKeyBy creates a key on behalf of another key (by its ID). The new
+// key is limited when createdBy is set.
+func (s *Store) CreateAPIKeyBy(ctx context.Context, name, createdBy string) (*APIKey, string, error) {
 	raw := make([]byte, 24)
 	if _, err := rand.Read(raw); err != nil {
 		return nil, "", err
 	}
 	token := "kite_" + hex.EncodeToString(raw)
-	k := &APIKey{ID: NewID("key"), Name: name, Prefix: token[:13], CreatedAt: time.Now()}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO api_keys(id,name,prefix,hash,created_at) VALUES(?,?,?,?,?)`,
-		k.ID, k.Name, k.Prefix, hashToken(token), k.CreatedAt.UnixMilli())
+	k := &APIKey{ID: NewID("key"), Name: name, Prefix: token[:13], CreatedAt: time.Now(), CreatedBy: createdBy, Limited: createdBy != ""}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO api_keys(id,name,prefix,hash,created_at,created_by) VALUES(?,?,?,?,?,?)`,
+		k.ID, k.Name, k.Prefix, hashToken(token), k.CreatedAt.UnixMilli(), createdBy)
 	if err != nil {
 		return nil, "", err
 	}
@@ -719,8 +755,8 @@ func (s *Store) VerifyAPIKey(ctx context.Context, token string) (*APIKey, error)
 	var k APIKey
 	var c, l int64
 	var rev int
-	err := s.db.QueryRowContext(ctx, `SELECT id,name,prefix,created_at,last_used,revoked FROM api_keys WHERE hash=?`, hashToken(token)).
-		Scan(&k.ID, &k.Name, &k.Prefix, &c, &l, &rev)
+	err := s.db.QueryRowContext(ctx, `SELECT id,name,prefix,created_at,last_used,revoked,created_by FROM api_keys WHERE hash=?`, hashToken(token)).
+		Scan(&k.ID, &k.Name, &k.Prefix, &c, &l, &rev, &k.CreatedBy)
 	if errors.Is(err, sql.ErrNoRows) || rev != 0 {
 		return nil, ErrNotFound
 	}
@@ -728,13 +764,14 @@ func (s *Store) VerifyAPIKey(ctx context.Context, token string) (*APIKey, error)
 		return nil, err
 	}
 	k.CreatedAt = time.UnixMilli(c)
+	k.Limited = k.CreatedBy != ""
 	_, _ = s.db.ExecContext(ctx, `UPDATE api_keys SET last_used=? WHERE id=?`, time.Now().UnixMilli(), k.ID)
 	return &k, nil
 }
 
 // ListAPIKeys returns keys without secrets.
 func (s *Store) ListAPIKeys(ctx context.Context) ([]APIKey, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id,name,prefix,created_at,last_used,revoked FROM api_keys ORDER BY created_at`)
+	rows, err := s.db.QueryContext(ctx, `SELECT id,name,prefix,created_at,last_used,revoked,created_by FROM api_keys ORDER BY created_at`)
 	if err != nil {
 		return nil, err
 	}
@@ -744,10 +781,11 @@ func (s *Store) ListAPIKeys(ctx context.Context) ([]APIKey, error) {
 		var k APIKey
 		var c, l int64
 		var rev int
-		if err := rows.Scan(&k.ID, &k.Name, &k.Prefix, &c, &l, &rev); err != nil {
+		if err := rows.Scan(&k.ID, &k.Name, &k.Prefix, &c, &l, &rev, &k.CreatedBy); err != nil {
 			return nil, err
 		}
 		k.CreatedAt = time.UnixMilli(c)
+		k.Limited = k.CreatedBy != ""
 		if l > 0 {
 			k.LastUsed = time.UnixMilli(l)
 		}
@@ -765,6 +803,13 @@ func (s *Store) RevokeAPIKey(ctx context.Context, idOrPrefix string) (bool, erro
 	}
 	n, _ := res.RowsAffected()
 	return n > 0, nil
+}
+
+// APIKeyActive reports whether the key with this ID exists and is not revoked.
+func (s *Store) APIKeyActive(ctx context.Context, id string) bool {
+	var rev int
+	err := s.db.QueryRowContext(ctx, `SELECT revoked FROM api_keys WHERE id=?`, id).Scan(&rev)
+	return err == nil && rev == 0
 }
 
 // CountActiveAPIKeys returns how many keys are usable.

@@ -3,8 +3,12 @@ package server
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -175,5 +179,95 @@ func TestStreamToken(t *testing.T) {
 	}
 	if got := request(s, "GET", "/sessions/ses_x/events?stream_token=kst_bogus", "", nil).Code; got != 401 {
 		t.Errorf("bogus stream token: %d", got)
+	}
+}
+
+// A key made over the API cannot make, list or revoke other keys, so a leaked
+// key cannot leave behind a replacement that outlives its revocation.
+func TestKeysMadeOverTheAPIAreLimited(t *testing.T) {
+	s, st := accessServer(t)
+	ctx := context.Background()
+	admin, adminTok, _ := st.CreateAPIKey(ctx, "admin")
+	rec := request(s, "POST", "/keys", adminTok, map[string]string{"name": "child"})
+	if rec.Code != 201 {
+		t.Fatalf("admin create: %d %s", rec.Code, rec.Body)
+	}
+	var made struct {
+		Key   store.APIKey `json:"key"`
+		Token string       `json:"token"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &made)
+	if !made.Key.Limited || made.Key.CreatedBy != admin.ID {
+		t.Fatalf("key made over the API: %+v", made.Key)
+	}
+	if got := request(s, "POST", "/keys", made.Token, map[string]string{"name": "grandchild"}).Code; got != 403 {
+		t.Errorf("limited key made a key: %d", got)
+	}
+	if got := request(s, "POST", "/keys/"+admin.ID+"/revoke", made.Token, nil).Code; got != 403 {
+		t.Errorf("limited key revoked a key: %d", got)
+	}
+	rec = request(s, "GET", "/keys", made.Token, nil)
+	var seen []store.APIKey
+	_ = json.Unmarshal(rec.Body.Bytes(), &seen)
+	if rec.Code != 200 || len(seen) != 1 || seen[0].ID != made.Key.ID {
+		t.Errorf("limited key listed %d keys: %s", len(seen), rec.Body)
+	}
+	ws := t.TempDir()
+	if got := request(s, "DELETE", "/guards?workspace="+url.QueryEscape(ws)+"&invariant=x", made.Token, nil).Code; got != 403 {
+		t.Errorf("limited key removed a guard: %d", got)
+	}
+	// it still does ordinary work
+	if got := request(s, "GET", "/sessions", made.Token, nil).Code; got != 200 {
+		t.Errorf("limited key cannot list its sessions: %d", got)
+	}
+	rec = request(s, "GET", "/keys", adminTok, nil)
+	_ = json.Unmarshal(rec.Body.Bytes(), &seen)
+	if len(seen) != 2 {
+		t.Errorf("admin sees %d keys", len(seen))
+	}
+}
+
+// Revoking a key also ends the stream tokens it asked for.
+func TestStreamTokenDiesWithItsKey(t *testing.T) {
+	s, st := accessServer(t)
+	ctx := context.Background()
+	k, key, _ := st.CreateAPIKey(ctx, "a")
+	rec := request(s, "POST", "/auth/stream-token", key, nil)
+	var out struct {
+		Token string `json:"stream_token"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &out)
+	if _, err := st.RevokeAPIKey(ctx, k.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := request(s, "GET", "/sessions/ses_x/events?stream_token="+out.Token, "", nil).Code; got != 401 {
+		t.Errorf("stream token of a revoked key: %d", got)
+	}
+}
+
+// A database made by an older Kite gets the new column without losing keys.
+func TestOldKeyTableIsMigrated(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "kite.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := sha256.Sum256([]byte("kite_old"))
+	if _, err := db.Exec(`CREATE TABLE api_keys (id TEXT PRIMARY KEY, name TEXT NOT NULL, prefix TEXT NOT NULL, hash TEXT NOT NULL UNIQUE,
+		created_at INTEGER NOT NULL, last_used INTEGER NOT NULL DEFAULT 0, revoked INTEGER NOT NULL DEFAULT 0);
+		INSERT INTO api_keys(id,name,prefix,hash,created_at) VALUES('key_1','old','kite_old',?,1)`, hex.EncodeToString(h[:])); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	for i := 0; i < 2; i++ { // the second open must find the column and leave it
+		st, err := store.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		k, err := st.VerifyAPIKey(context.Background(), "kite_old")
+		st.Close()
+		if err != nil || k.Limited {
+			t.Fatalf("open %d: old key %+v %v", i, k, err)
+		}
 	}
 }

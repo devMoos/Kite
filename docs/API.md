@@ -189,9 +189,9 @@ Changing apps or creating skills runs commands or writes files on the Kite machi
 | `GET /audit` | recent permission decisions across sessions |
 | `GET /models` | models with provider, id, context window, prices, tiers, `available` (key present) |
 | `GET /plugins` | installed MCP plugins and the catalog |
-| `GET /keys` | API keys (name, prefix, created, last used, revoked); never the key itself |
-| `POST /keys` | body `{"name": "ci"}`: creates a key, returns `{"key": {…}, "token": "kite_…"}`. The token is shown only once |
-| `POST /keys/{id}/revoke` | revokes a key by id or prefix (`409` for the key making the request) |
+| `GET /keys` | API keys (name, prefix, created, last used, revoked, `limited`, `created_by`); never the key itself. A limited key sees only itself |
+| `POST /keys` | body `{"name": "ci"}`: creates a key, returns `{"key": {…}, "token": "kite_…"}`. The token is shown only once. A key made this way is **limited**: it works for sessions and everything else, but `POST /keys`, revoking and `DELETE /guards` answer `403` for it. Keys made with `kite keys create` are not limited |
+| `POST /keys/{id}/revoke` | revokes a key by id or prefix (`409` for the key making the request). Stream tokens the key asked for stop working with it |
 | `GET /memory?workspace=/path` | persistent memory entries for a project |
 | `GET /files?workspace=/path&q=text` | up to 20 file paths in the project that match `q`, for `@` mentions in the dashboard. Names only, never contents; hidden files and dependency folders are skipped |
 | `GET /api/health` | `{"ok": true, "version": "…"}` (no auth) |

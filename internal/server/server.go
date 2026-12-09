@@ -132,7 +132,9 @@ func (s *Server) auth(next http.HandlerFunc) http.Handler {
 			// token (POST /auth/stream-token); the key itself is still
 			// accepted in ?token= for older clients.
 			if st := r.URL.Query().Get("stream_token"); st != "" {
-				if k = s.streams.key(st); k == nil {
+				// a stream token dies with the key that asked for it
+				if k = s.streams.key(st); k == nil || !s.deps.Store.APIKeyActive(r.Context(), k.ID) {
+					k = nil
 					s.failed.allow(ip)
 					writeErr(w, 401, "stream token is unknown or expired")
 					return
@@ -619,16 +621,39 @@ func (s *Server) plugins(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"installed": nonNil(ms), "catalog": mcp.CatalogNames(), "catalog_info": info, "local": localRequest(r)})
 }
 
+// A key made over the API is limited: it sees only itself and cannot make or
+// revoke keys. Otherwise one leaked key could mint replacements that survive
+// its own revocation.
+func limitedKey(w http.ResponseWriter, r *http.Request) bool {
+	if k := apiKey(r); k != nil && k.Limited {
+		writeErr(w, 403, "this key was made over the API and cannot manage keys; use a key made with `kite keys create`")
+		return true
+	}
+	return false
+}
+
 func (s *Server) keys(w http.ResponseWriter, r *http.Request) {
 	ks, err := s.deps.Store.ListAPIKeys(r.Context())
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
 	}
+	if cur := apiKey(r); cur != nil && cur.Limited {
+		own := []store.APIKey{}
+		for _, k := range ks {
+			if k.ID == cur.ID {
+				own = append(own, k)
+			}
+		}
+		ks = own
+	}
 	writeJSON(w, 200, nonNil(ks))
 }
 
 func (s *Server) createKey(w http.ResponseWriter, r *http.Request) {
+	if limitedKey(w, r) {
+		return
+	}
 	var req struct {
 		Name string `json:"name"`
 	}
@@ -636,7 +661,11 @@ func (s *Server) createKey(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, `body must be {"name": "..."}`)
 		return
 	}
-	k, token, err := s.deps.Store.CreateAPIKey(r.Context(), strings.TrimSpace(req.Name))
+	by := ""
+	if cur := apiKey(r); cur != nil {
+		by = cur.ID
+	}
+	k, token, err := s.deps.Store.CreateAPIKeyBy(r.Context(), strings.TrimSpace(req.Name), by)
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
@@ -645,6 +674,9 @@ func (s *Server) createKey(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) revokeKey(w http.ResponseWriter, r *http.Request) {
+	if limitedKey(w, r) {
+		return
+	}
 	id := r.PathValue("id")
 	if cur := apiKey(r); cur != nil && (cur.ID == id || cur.Prefix == id) {
 		writeErr(w, 409, "refusing to revoke the key used for this request")
