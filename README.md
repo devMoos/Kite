@@ -195,7 +195,7 @@ A TypeScript SDK (no dependencies, Node 18+ and browsers) is in [`sdk/typescript
 ## Status
 
 Kite is an early MVP (`0.1.0-dev`). Known limits:
-- OS-level isolation is on by default where the platform offers it: bubblewrap on Linux, `sandbox-exec` on macOS, a job object on Windows (file restriction there is opt-in, `sandbox.isolation: strict`). `kite doctor` shows what is active. CI runs real commands under each of them.
+- OS-level isolation is on by default where the platform offers it: bubblewrap on Linux (Landlock where bubblewrap cannot start), `sandbox-exec` on macOS, a job object with a low-integrity token on Windows. `kite doctor` shows what is active. CI runs real commands under each of them.
 - There is no team/Postgres mode yet: one user, SQLite.
 - Model prices in the default config must be verified against the providers.
 

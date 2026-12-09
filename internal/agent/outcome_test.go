@@ -291,9 +291,13 @@ func testShellWritesAreTracked(t *testing.T, iso string, plan sandbox.IsolationP
 	defer func(n int64) { tools.TreeMaxSpool = n }(tools.TreeMaxSpool)
 	tools.TreeMaxSpool = 0
 	fake := &fakeProvider{aux: func(kind string, req llm.Request) string { return "{}" }}
+	said := "" // what the command printed, for a failure's message
 	fake.script = func(n int, req llm.Request) (string, []llm.ToolCall) {
 		if n == 1 {
 			return "", []llm.ToolCall{call("c1", "run_shell", map[string]any{"command": "echo generated > made.txt && echo more >> existing.txt && printf x >> guarded.bin"})}
+		}
+		if last := req.Messages[len(req.Messages)-1]; last.Role == "tool" {
+			said = last.Content
 		}
 		return "Done.", nil
 	}
@@ -342,7 +346,7 @@ func testShellWritesAreTracked(t *testing.T, iso string, plan sandbox.IsolationP
 		return
 	}
 	if res.Trajectory == nil || res.Trajectory.OK {
-		t.Fatalf("a shell write into a guarded path went unnoticed: %+v", res.Trajectory)
+		t.Fatalf("a shell write into a guarded path went unnoticed (the command said %q): violations %+v", said, res.Trajectory.Violations)
 	}
 	if !strings.Contains(res.Trajectory.Violations[0].Rule, "no_write:guarded.bin") {
 		t.Fatalf("violations: %+v", res.Trajectory.Violations)
