@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -22,6 +23,28 @@ type Client struct {
 	APIKey  string
 	Headers map[string]string
 	HTTP    *http.Client
+	// Idle is how long a request may go without a single byte from the
+	// provider before it is given up (default 3 minutes).
+	Idle time.Duration
+}
+
+// ErrStalled is returned when a provider accepted a request and then went
+// silent. The request can be tried again.
+var ErrStalled = errors.New("the provider stopped sending: no data for too long")
+
+// idleReader resets a timer on every read that brings data.
+type idleReader struct {
+	r     io.Reader
+	timer *time.Timer
+	idle  time.Duration
+}
+
+func (i *idleReader) Read(p []byte) (int, error) {
+	n, err := i.r.Read(p)
+	if n > 0 {
+		i.timer.Reset(i.idle)
+	}
+	return n, err
 }
 
 // NewClient builds a client. timeout bounds a whole request including streaming.
@@ -67,6 +90,23 @@ func (c *Client) Chat(ctx context.Context, req Request, onDelta func(Delta)) (*R
 	if err != nil {
 		return nil, err
 	}
+	// A stream that is open but silent would otherwise hold a run until the
+	// whole-request timeout, several times over with retries.
+	idle := c.Idle
+	if idle <= 0 {
+		idle = 3 * time.Minute
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var stalled atomic.Bool
+	timer := time.AfterFunc(idle, func() { stalled.Store(true); cancel() })
+	defer timer.Stop()
+	fail := func(err error) error {
+		if stalled.Load() {
+			return ErrStalled
+		}
+		return err
+	}
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/chat/completions", bytes.NewReader(body))
 	if err != nil {
 		return nil, err
@@ -82,21 +122,24 @@ func (c *Client) Chat(ctx context.Context, req Request, onDelta func(Delta)) (*R
 	}
 	resp, err := c.HTTP.Do(httpReq)
 	if err != nil {
-		return nil, err
+		return nil, fail(err)
 	}
 	defer resp.Body.Close()
+	timer.Reset(idle)
+	stream := &idleReader{r: resp.Body, timer: timer, idle: idle}
 	if resp.StatusCode/100 != 2 {
-		b, _ := io.ReadAll(io.LimitReader(resp.Body, 8192))
+		b, _ := io.ReadAll(io.LimitReader(stream, 8192))
 		return nil, &APIError{Status: resp.StatusCode, Body: strings.TrimSpace(string(b))}
 	}
 	ct := resp.Header.Get("Content-Type")
 	if strings.Contains(ct, "application/json") {
 		// Some servers ignore stream=true.
-		return decodeWhole(resp.Body, onDelta)
+		whole, err := decodeWhole(stream, onDelta)
+		return whole, fail(err)
 	}
-	out, err := decodeStream(resp.Body, onDelta)
+	out, err := decodeStream(stream, onDelta)
 	if err != nil {
-		return nil, err
+		return nil, fail(err)
 	}
 	if out.Usage.TotalTokens == 0 {
 		out.Usage = Usage{
