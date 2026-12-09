@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Fixed
+
+- **render_page.** A Chrome that runs past its time limit (as its first start on a freshly booted, busy machine can) is stopped together with all its child processes and tried once more, instead of failing with "signal: killed" and leaving processes behind. When it also fails, the error says so plainly and shows Chrome's last real message rather than D-Bus noise.
+
 ## [0.2.0] - 2026-12-09
 
 The first published release.
