@@ -1,0 +1,101 @@
+name: openai
+title: OpenAI
+docs: https://platform.openai.com/docs/api-reference
+base_url: https://api.openai.com/v1
+auth:
+  type: bearer
+  help: Create an API key at platform.openai.com/api-keys. A project key with restricted permissions is enough for reading models, files and batches.
+test: /models
+pagination:
+  type: cursor
+  last_item: id
+  cursor_param: after
+  more_path: has_more
+operations:
+  - name: list_models
+    description: Models the key can use.
+    path: /models
+    items: data
+    pick: [id, owned_by, created]
+  - name: get_model
+    description: One model.
+    path: /models/{model}
+    params:
+      - {name: model, required: true}
+  - name: create_response
+    description: Ask a model for an answer (Responses API). Costs tokens on the account.
+    method: POST
+    path: /responses
+    pick: [id, model, status, output_text, output, usage, error]
+    params:
+      - {name: model, required: true, description: "e.g. gpt-5-mini"}
+      - {name: input, required: true, description: The prompt.}
+      - {name: instructions, description: System instructions.}
+      - {name: max_output_tokens, type: integer}
+      - {name: temperature, type: number}
+  - name: create_embedding
+    description: Embedding vectors for one text or a list of texts. Costs tokens on the account.
+    method: POST
+    path: /embeddings
+    pick: [model, usage, data]
+    params:
+      - {name: model, required: true, description: "e.g. text-embedding-3-small"}
+      - {name: input, required: true, description: "A text, or a list of texts as a JSON array."}
+      - {name: dimensions, type: integer}
+  - name: moderate
+    description: Check text for content the usage policies do not allow. Free.
+    method: POST
+    path: /moderations
+    read_only: true
+    pick: [id, model, results]
+    params:
+      - {name: input, required: true}
+      - {name: model, default: omni-moderation-latest}
+  - name: list_files
+    description: Files uploaded to the account (for batches, fine-tuning, assistants).
+    path: /files
+    paginate: true
+    items: data
+    pick: [id, filename, purpose, bytes, created_at, status]
+    params:
+      - {name: purpose, description: "e.g. batch, fine-tune, assistants"}
+      - {name: limit, type: integer, default: 100}
+  - name: get_file
+    description: One file's details.
+    path: /files/{file_id}
+    params:
+      - {name: file_id, required: true}
+  - name: delete_file
+    description: Delete an uploaded file.
+    method: DELETE
+    path: /files/{file_id}
+    destructive: true
+    params:
+      - {name: file_id, required: true}
+  - name: list_batches
+    description: Batch jobs, newest first.
+    path: /batches
+    paginate: true
+    items: data
+    pick: [id, status, endpoint, input_file_id, output_file_id, error_file_id, request_counts, created_at, completed_at]
+    params:
+      - {name: limit, type: integer, default: 20}
+  - name: get_batch
+    description: One batch job with its progress.
+    path: /batches/{batch_id}
+    params:
+      - {name: batch_id, required: true}
+  - name: cancel_batch
+    description: Cancel a batch job that is still running.
+    method: POST
+    path: /batches/{batch_id}/cancel
+    params:
+      - {name: batch_id, required: true}
+  - name: list_vector_stores
+    description: Vector stores of the account.
+    path: /vector_stores
+    paginate: true
+    items: data
+    pick: [id, name, status, file_counts, usage_bytes, created_at]
+    params:
+      - {name: limit, type: integer, default: 20}

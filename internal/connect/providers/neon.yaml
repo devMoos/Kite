@@ -1,0 +1,89 @@
+name: neon
+title: Neon
+docs: https://api-docs.neon.tech/reference/getting-started-with-neon-api
+base_url: https://console.neon.tech/api/v2
+auth:
+  type: bearer
+  help: Create an API key in the Neon Console (Account settings, API keys), or an organization key for an organization's projects.
+test: /users/me
+pagination:
+  type: cursor
+  cursor_path: pagination.cursor
+  cursor_param: cursor
+operations:
+  - name: get_me
+    description: The account the key belongs to.
+    path: /users/me
+    pick: [id, email, name, plan]
+  - name: list_projects
+    description: Projects the key can reach.
+    path: /projects
+    paginate: true
+    items: projects
+    pick: [id, name, region_id, pg_version, created_at, updated_at]
+    params:
+      - {name: search, description: Words in the project name or ID.}
+      - {name: org_id}
+      - {name: limit, type: integer, default: 50}
+  - name: get_project
+    description: One project.
+    path: /projects/{project_id}
+    params:
+      - {name: project_id, required: true}
+  - name: list_branches
+    description: Branches of a project.
+    path: /projects/{project_id}/branches
+    items: branches
+    pick: [id, name, parent_id, current_state, default, logical_size, created_at]
+    params:
+      - {name: project_id, required: true}
+  - name: create_branch
+    description: Branch a project's data, optionally from another branch, with a compute to reach it.
+    method: POST
+    path: /projects/{project_id}/branches
+    pick: [branch.id, branch.name, endpoints]
+    params:
+      - {name: project_id, required: true}
+      - {name: name, as: branch.name}
+      - {name: parent_id, as: branch.parent_id, description: The branch to start from; the default branch otherwise.}
+      - {name: endpoints, type: array, default: [{type: read_write}], description: "Computes to add, e.g. [{\"type\":\"read_write\"}]"}
+  - name: delete_branch
+    description: Delete a branch and its data.
+    method: DELETE
+    path: /projects/{project_id}/branches/{branch_id}
+    destructive: true
+    params:
+      - {name: project_id, required: true}
+      - {name: branch_id, required: true}
+  - name: list_databases
+    description: Databases on a branch.
+    path: /projects/{project_id}/branches/{branch_id}/databases
+    items: databases
+    pick: [id, name, owner_name, created_at]
+    params:
+      - {name: project_id, required: true}
+      - {name: branch_id, required: true}
+  - name: list_roles
+    description: Postgres roles on a branch (without passwords).
+    path: /projects/{project_id}/branches/{branch_id}/roles
+    items: roles
+    pick: [name, protected, created_at]
+    params:
+      - {name: project_id, required: true}
+      - {name: branch_id, required: true}
+  - name: list_endpoints
+    description: Computes of a project and their state.
+    path: /projects/{project_id}/endpoints
+    items: endpoints
+    pick: [id, branch_id, type, current_state, autoscaling_limit_min_cu, autoscaling_limit_max_cu, host]
+    params:
+      - {name: project_id, required: true}
+  - name: list_operations
+    description: Recent operations of a project.
+    path: /projects/{project_id}/operations
+    paginate: true
+    items: operations
+    pick: [id, action, status, branch_id, created_at, error]
+    params:
+      - {name: project_id, required: true}
+      - {name: limit, type: integer, default: 20}

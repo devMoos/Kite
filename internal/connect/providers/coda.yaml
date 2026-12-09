@@ -1,0 +1,91 @@
+name: coda
+title: Coda
+docs: https://coda.io/developers/apis/v1
+base_url: https://coda.io/apis/v1
+auth:
+  type: bearer
+  help: Generate an API token in Coda (Account settings, API settings).
+test: /whoami
+pagination:
+  type: cursor
+  cursor_path: nextPageToken
+  cursor_param: pageToken
+operations:
+  - name: whoami
+    description: The user the token belongs to.
+    path: /whoami
+    pick: [name, loginId, workspace.name]
+  - name: list_docs
+    description: Docs the token can reach.
+    path: /docs
+    paginate: true
+    items: items
+    pick: [id, name, browserLink, owner, updatedAt]
+    params:
+      - {name: query, description: Words in the doc name.}
+      - {name: isOwner, type: boolean}
+      - {name: limit, type: integer, default: 50}
+  - name: get_doc
+    description: One doc.
+    path: /docs/{doc_id}
+    params:
+      - {name: doc_id, required: true}
+  - name: list_pages
+    description: Pages of a doc.
+    path: /docs/{doc_id}/pages
+    paginate: true
+    items: items
+    pick: [id, name, browserLink, parent.name]
+    params:
+      - {name: doc_id, required: true}
+  - name: list_tables
+    description: Tables and views of a doc.
+    path: /docs/{doc_id}/tables
+    paginate: true
+    items: items
+    pick: [id, name, tableType, browserLink]
+    params:
+      - {name: doc_id, required: true}
+  - name: list_columns
+    description: Columns of a table.
+    path: /docs/{doc_id}/tables/{table}/columns
+    items: items
+    pick: [id, name, format.type, calculated]
+    params:
+      - {name: doc_id, required: true}
+      - {name: table, required: true, description: Table ID or name.}
+  - name: list_rows
+    description: Rows of a table, values keyed by column name.
+    path: /docs/{doc_id}/tables/{table}/rows
+    paginate: true
+    items: items
+    pick: [id, name, values, updatedAt]
+    params:
+      - {name: doc_id, required: true}
+      - {name: table, required: true, description: Table ID or name.}
+      - {name: query, description: "A filter like \"Status\":\"Done\" (column:value)."}
+      - {name: useColumnNames, type: boolean, default: true}
+      - {name: limit, type: integer, default: 100}
+  - name: upsert_rows
+    description: Add rows, or update the rows that match keyColumns.
+    method: POST
+    path: /docs/{doc_id}/tables/{table}/rows
+    params:
+      - {name: doc_id, required: true}
+      - {name: table, required: true}
+      - {name: rows, type: array, required: true, description: "[{\"cells\":[{\"column\":\"Name\",\"value\":\"Ann\"}]}]"}
+      - {name: keyColumns, type: array, description: Columns that identify an existing row.}
+  - name: delete_row
+    description: Delete a row.
+    method: DELETE
+    path: /docs/{doc_id}/tables/{table}/rows/{row}
+    destructive: true
+    params:
+      - {name: doc_id, required: true}
+      - {name: table, required: true}
+      - {name: row, required: true, description: Row ID or name.}
+  - name: get_mutation_status
+    description: Whether a change Coda accepted has been applied.
+    path: /mutationStatus/{request_id}
+    params:
+      - {name: request_id, required: true}

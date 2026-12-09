@@ -1,0 +1,61 @@
+name: clickhouse
+title: ClickHouse Cloud
+docs: https://clickhouse.com/docs/cloud/manage/api/api-overview
+base_url: https://api.clickhouse.cloud/v1
+auth:
+  type: basic
+  help: Create an API key in ClickHouse Cloud (Organization, API keys). Its key ID is the --user value, its secret the token.
+test: /organizations
+operations:
+  - name: list_organizations
+    description: Organizations the key belongs to.
+    path: /organizations
+    items: result
+    pick: [id, name, createdAt]
+  - name: get_organization
+    description: One organization.
+    path: /organizations/{organization_id}
+    params:
+      - {name: organization_id, required: true}
+  - name: list_services
+    description: Services (clusters) of an organization.
+    path: /organizations/{organization_id}/services
+    items: result
+    pick: [id, name, provider, region, state, tier, endpoints, idleScaling, minReplicaMemoryGb, maxReplicaMemoryGb]
+    params:
+      - {name: organization_id, required: true}
+  - name: get_service
+    description: One service.
+    path: /organizations/{organization_id}/services/{service_id}
+    params:
+      - {name: organization_id, required: true}
+      - {name: service_id, required: true}
+  - name: set_service_state
+    description: Start or stop a service.
+    method: PATCH
+    path: /organizations/{organization_id}/services/{service_id}/state
+    params:
+      - {name: organization_id, required: true}
+      - {name: service_id, required: true}
+      - {name: command, enum: [start, stop], required: true}
+  - name: list_members
+    description: Members of an organization.
+    path: /organizations/{organization_id}/members
+    items: result
+    pick: [userId, name, email, role, joinedAt]
+    params:
+      - {name: organization_id, required: true}
+  - name: list_api_keys
+    description: API keys of an organization (never their secrets).
+    path: /organizations/{organization_id}/keys
+    items: result
+    pick: [id, name, state, roles, keySuffix, createdAt, expireAt, usedAt]
+    params:
+      - {name: organization_id, required: true}
+  - name: get_usage_cost
+    description: Cost per day and service between two dates (at most 31 days).
+    path: /organizations/{organization_id}/usageCost
+    params:
+      - {name: organization_id, required: true}
+      - {name: from_date, required: true, description: YYYY-MM-DD}
+      - {name: to_date, required: true, description: YYYY-MM-DD}

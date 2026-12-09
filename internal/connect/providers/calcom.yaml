@@ -1,0 +1,75 @@
+name: calcom
+title: Cal.com
+docs: https://cal.com/docs/api-reference/v2/introduction
+base_url: https://api.cal.com/v2
+auth:
+  type: bearer
+  help: Create an API key in Cal.com (Settings, Developer, API keys).
+test: /me
+pagination:
+  type: offset
+  offset_param: skip
+  limit_param: take
+operations:
+  - name: get_me
+    description: The account the key belongs to.
+    path: /me
+    pick: [data.id, data.username, data.email, data.timeZone]
+  - name: list_bookings
+    description: Bookings, filtered by status.
+    path: /bookings
+    headers: {cal-api-version: "2024-08-13"}
+    paginate: true
+    items: data
+    pick: [uid, title, status, start, end, attendees, eventTypeId, meetingUrl, location]
+    params:
+      - {name: status, enum: [upcoming, recurring, past, cancelled, unconfirmed]}
+      - {name: attendeeEmail}
+      - {name: afterStart, description: "ISO 8601 date-time"}
+      - {name: beforeEnd, description: "ISO 8601 date-time"}
+      - {name: take, type: integer, default: 50}
+  - name: get_booking
+    description: One booking.
+    path: /bookings/{uid}
+    headers: {cal-api-version: "2024-08-13"}
+    params:
+      - {name: uid, required: true}
+  - name: cancel_booking
+    description: Cancel a booking; the attendees are told.
+    method: POST
+    path: /bookings/{uid}/cancel
+    headers: {cal-api-version: "2024-08-13"}
+    destructive: true
+    params:
+      - {name: uid, required: true}
+      - {name: reason, as: cancellationReason}
+  - name: reschedule_booking
+    description: Move a booking to another start time.
+    method: POST
+    path: /bookings/{uid}/reschedule
+    headers: {cal-api-version: "2024-08-13"}
+    params:
+      - {name: uid, required: true}
+      - {name: start, required: true, description: "New start, ISO 8601 in UTC"}
+      - {name: reason, as: reschedulingReason}
+  - name: list_event_types
+    description: Event types of the account.
+    path: /event-types
+    headers: {cal-api-version: "2024-06-14"}
+    items: data
+    pick: [id, title, slug, lengthInMinutes, hidden]
+  - name: list_schedules
+    description: Availability schedules.
+    path: /schedules
+    headers: {cal-api-version: "2024-06-11"}
+    items: data
+    pick: [id, name, timeZone, isDefault, availability]
+  - name: get_slots
+    description: Free slots of an event type between two dates.
+    path: /slots
+    headers: {cal-api-version: "2024-09-04"}
+    params:
+      - {name: eventTypeId, type: integer, required: true}
+      - {name: start, required: true, description: "ISO 8601 date or date-time"}
+      - {name: end, required: true}
+      - {name: timeZone}

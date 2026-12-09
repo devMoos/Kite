@@ -33,7 +33,7 @@ The same over HTTP ([API.md](API.md#connections)): `GET /connections`, `GET /con
 
 Subagents get the connections too. One that only investigates gets the operations that read; a writer gets all of them, behind the same approval.
 
-The page shows each service with its logo, from [svg-logos](https://github.com/gilbarbara/logos) (CC0) and [Simple Icons](https://simpleicons.org) (CC0). The logos are trademarks of their owners and only identify the service a connection reaches. Freshdesk, Klaviyo and Pipedrive are in neither set and show a letter.
+The page shows each service with its logo, from [svg-logos](https://github.com/gilbarbara/logos) (CC0) and [Simple Icons](https://simpleicons.org) (CC0). The logos are trademarks of their owners and only identify the service a connection reaches. Freshdesk, Freshservice, Klaviyo, Pipedrive and Cal.com have no usable mark there and show a letter.
 
 ## Webhooks
 

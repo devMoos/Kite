@@ -1,0 +1,104 @@
+name: box
+title: Box
+docs: https://developer.box.com/reference/
+base_url: https://api.box.com/2.0
+auth:
+  type: bearer
+  help: A developer token from your app in the Box Developer Console (valid one hour), or sign in with your OAuth app's client ID.
+oauth:
+  authorize_url: https://account.box.com/api/oauth2/authorize
+  token_url: https://api.box.com/oauth2/token
+  pkce: false
+test: /users/me
+pagination:
+  type: offset
+  offset_param: offset
+  limit_param: limit
+operations:
+  - name: get_me
+    description: The user the token belongs to.
+    path: /users/me
+    pick: [id, name, login, space_used, space_amount]
+  - name: list_folder_items
+    description: Files and folders in a folder. The root folder is 0.
+    path: /folders/{folder_id}/items
+    paginate: true
+    items: entries
+    pick: [type, id, name, size, modified_at]
+    params:
+      - {name: folder_id, default: "0"}
+      - {name: limit, type: integer, default: 100}
+      - {name: fields, default: "name,size,modified_at"}
+  - name: get_folder
+    description: One folder's details.
+    path: /folders/{folder_id}
+    pick: [id, name, path_collection.entries, item_collection.total_count, owned_by.login, shared_link.url]
+    params:
+      - {name: folder_id, required: true}
+  - name: get_file
+    description: One file's details.
+    path: /files/{file_id}
+    pick: [id, name, size, created_at, modified_at, path_collection.entries, owned_by.login, shared_link.url, sha1]
+    params:
+      - {name: file_id, required: true}
+  - name: search
+    description: Search names, descriptions and contents.
+    path: /search
+    paginate: true
+    items: entries
+    pick: [type, id, name, size, modified_at, parent.name]
+    params:
+      - {name: query, required: true}
+      - {name: type, enum: [file, folder, web_link]}
+      - {name: file_extensions, description: "Comma-separated, e.g. pdf,docx"}
+      - {name: limit, type: integer, default: 50}
+  - name: create_folder
+    description: Create a folder.
+    method: POST
+    path: /folders
+    pick: [id, name]
+    params:
+      - {name: name, required: true}
+      - {name: parent_id, as: parent.id, default: "0", description: The folder to create it in; 0 is the root.}
+  - name: rename_file
+    description: Rename a file, change its description or move it to another folder.
+    method: PUT
+    path: /files/{file_id}
+    pick: [id, name, parent.id]
+    params:
+      - {name: file_id, required: true}
+      - {name: name}
+      - {name: description}
+      - {name: parent_id, as: parent.id, description: Move it to this folder.}
+  - name: copy_file
+    description: Copy a file into a folder.
+    method: POST
+    path: /files/{file_id}/copy
+    pick: [id, name, parent.id]
+    params:
+      - {name: file_id, required: true}
+      - {name: parent_id, as: parent.id, required: true}
+      - {name: name, description: A new name for the copy.}
+  - name: delete_file
+    description: Move a file to the trash.
+    method: DELETE
+    path: /files/{file_id}
+    destructive: true
+    params:
+      - {name: file_id, required: true}
+  - name: add_comment
+    description: Comment on a file.
+    method: POST
+    path: /comments
+    fixed: {item.type: file}
+    pick: [id, message, created_at]
+    params:
+      - {name: file_id, as: item.id, required: true}
+      - {name: message, required: true}
+  - name: list_collaborations
+    description: Who a folder is shared with.
+    path: /folders/{folder_id}/collaborations
+    items: entries
+    pick: [id, role, status, accessible_by.name, accessible_by.login]
+    params:
+      - {name: folder_id, required: true}

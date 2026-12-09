@@ -1,0 +1,93 @@
+name: freshservice
+title: Freshservice
+docs: https://api.freshservice.com/
+base_url: https://{domain}.freshservice.com/api/v2
+vars:
+  - {name: domain, description: "The part before .freshservice.com in your service desk address."}
+auth:
+  type: basic
+  help: "Pass your API key as --user <api key> (Profile settings, API key) and enter X when asked for the token: Freshservice takes the key as the user name and ignores the password."
+test: /tickets?per_page=1
+pagination:
+  type: page
+  page_param: page
+  limit_param: per_page
+operations:
+  - name: list_tickets
+    description: Tickets, newest first. Status 2 is open, 3 pending, 4 resolved, 5 closed; priority runs from 1 (low) to 4 (urgent).
+    path: /tickets
+    paginate: true
+    items: tickets
+    pick: [id, subject, status, priority, type, requester_id, responder_id, group_id, department_id, due_by, created_at, updated_at]
+    params:
+      - {name: filter, enum: [new_and_my_open, watching, spam, deleted]}
+      - {name: updated_since, description: "ISO 8601 date-time"}
+      - {name: per_page, type: integer, default: 30}
+  - name: get_ticket
+    description: One ticket with its description.
+    path: /tickets/{ticket_id}
+    pick: [ticket.id, ticket.subject, ticket.description_text, ticket.status, ticket.priority, ticket.requester_id, ticket.responder_id, ticket.tags, ticket.created_at]
+    params:
+      - {name: ticket_id, type: integer, required: true}
+  - name: create_ticket
+    description: Open a ticket for a requester.
+    method: POST
+    path: /tickets
+    pick: [ticket.id, ticket.subject, ticket.status]
+    params:
+      - {name: email, required: true, description: The requester's email address.}
+      - {name: subject, required: true}
+      - {name: description, required: true, description: HTML allowed.}
+      - {name: priority, type: integer, default: 1}
+      - {name: status, type: integer, default: 2}
+      - {name: source, type: integer, default: 2, description: "1 email, 2 portal, 3 phone"}
+  - name: update_ticket
+    description: Change a ticket's status, priority, agent or group.
+    method: PUT
+    path: /tickets/{ticket_id}
+    pick: [ticket.id, ticket.status, ticket.priority, ticket.responder_id]
+    params:
+      - {name: ticket_id, type: integer, required: true}
+      - {name: status, type: integer}
+      - {name: priority, type: integer}
+      - {name: responder_id, type: integer}
+      - {name: group_id, type: integer}
+  - name: add_note
+    description: Add a note to a ticket, private by default.
+    method: POST
+    path: /tickets/{ticket_id}/notes
+    pick: [conversation.id, conversation.private]
+    params:
+      - {name: ticket_id, type: integer, required: true}
+      - {name: body, required: true, description: HTML allowed.}
+      - {name: private, type: boolean, default: true}
+  - name: list_agents
+    description: Agents of the service desk.
+    path: /agents
+    paginate: true
+    items: agents
+    pick: [id, first_name, last_name, email, active]
+  - name: list_requesters
+    description: Requesters (people who open tickets).
+    path: /requesters
+    paginate: true
+    items: requesters
+    pick: [id, first_name, last_name, primary_email, department_ids, active]
+  - name: list_assets
+    description: Assets in the CMDB.
+    path: /assets
+    paginate: true
+    items: assets
+    pick: [id, display_id, name, asset_type_id, asset_tag, user_id, location_id, impact]
+  - name: list_changes
+    description: Change requests.
+    path: /changes
+    paginate: true
+    items: changes
+    pick: [id, subject, status, priority, risk, change_type, planned_start_date, planned_end_date]
+  - name: list_problems
+    description: Problems.
+    path: /problems
+    paginate: true
+    items: problems
+    pick: [id, subject, status, priority, impact, due_by]

@@ -1,0 +1,87 @@
+name: anthropic
+title: Anthropic
+docs: https://docs.anthropic.com/en/api/overview
+base_url: https://api.anthropic.com/v1
+auth:
+  type: header
+  name: x-api-key
+  prefix: ""
+  help: Create an API key in the Claude Console (Settings, API keys).
+headers:
+  anthropic-version: "2023-06-01"
+test: /models
+pagination:
+  type: cursor
+  cursor_path: last_id
+  cursor_param: after_id
+  more_path: has_more
+operations:
+  - name: list_models
+    description: Models the key can use, newest first.
+    path: /models
+    paginate: true
+    items: data
+    pick: [id, display_name, created_at]
+    params:
+      - {name: limit, type: integer, default: 100}
+  - name: get_model
+    description: One model.
+    path: /models/{model_id}
+    params:
+      - {name: model_id, required: true}
+  - name: create_message
+    description: Ask a model for an answer (Messages API). Costs tokens on the account.
+    method: POST
+    path: /messages
+    pick: [id, model, content, stop_reason, usage]
+    params:
+      - {name: model, required: true, description: "A model ID from list_models"}
+      - {name: max_tokens, type: integer, default: 1024}
+      - {name: messages, type: array, required: true, description: "Conversation, e.g. [{\"role\":\"user\",\"content\":\"Hello\"}]"}
+      - {name: system, description: System prompt.}
+      - {name: temperature, type: number}
+  - name: count_tokens
+    description: How many input tokens a request would use. Free.
+    method: POST
+    path: /messages/count_tokens
+    read_only: true
+    params:
+      - {name: model, required: true}
+      - {name: messages, type: array, required: true}
+      - {name: system}
+  - name: list_message_batches
+    description: Message batches, newest first.
+    path: /messages/batches
+    paginate: true
+    items: data
+    pick: [id, processing_status, request_counts, created_at, ended_at, results_url]
+    params:
+      - {name: limit, type: integer, default: 20}
+  - name: get_message_batch
+    description: One message batch with its progress.
+    path: /messages/batches/{batch_id}
+    params:
+      - {name: batch_id, required: true}
+  - name: cancel_message_batch
+    description: Cancel a message batch that is still processing.
+    method: POST
+    path: /messages/batches/{batch_id}/cancel
+    params:
+      - {name: batch_id, required: true}
+  - name: list_files
+    description: Files uploaded with the Files API.
+    path: /files
+    headers: {anthropic-beta: files-api-2025-04-14}
+    paginate: true
+    items: data
+    pick: [id, filename, mime_type, size_bytes, created_at]
+    params:
+      - {name: limit, type: integer, default: 100}
+  - name: delete_file
+    description: Delete an uploaded file.
+    method: DELETE
+    path: /files/{file_id}
+    headers: {anthropic-beta: files-api-2025-04-14}
+    destructive: true
+    params:
+      - {name: file_id, required: true}

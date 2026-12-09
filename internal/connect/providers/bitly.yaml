@@ -1,0 +1,56 @@
+name: bitly
+title: Bitly
+docs: https://dev.bitly.com/api-reference
+base_url: https://api-ssl.bitly.com/v4
+auth:
+  type: bearer
+  help: Generate an access token in Bitly (Settings, Developer settings, API).
+test: /user
+pagination:
+  type: cursor
+  cursor_path: pagination.next
+operations:
+  - name: get_user
+    description: The account, with its default group.
+    path: /user
+    pick: [login, name, default_group_guid, is_active]
+  - name: list_organizations
+    description: Organizations of the account.
+    path: /organizations
+    items: organizations
+    pick: [guid, name, tier, is_active]
+  - name: list_groups
+    description: Groups the account belongs to.
+    path: /groups
+    items: groups
+    pick: [guid, name, organization_guid, is_active]
+  - name: list_bitlinks
+    description: Short links of a group, newest first.
+    path: /groups/{group_guid}/bitlinks
+    paginate: true
+    items: links
+    pick: [id, link, long_url, title, tags, created_at, archived]
+    params:
+      - {name: group_guid, required: true}
+      - {name: query, description: Words in the title or link.}
+      - {name: size, type: integer, default: 50}
+  - name: shorten
+    description: Make a short link for a long URL.
+    method: POST
+    path: /shorten
+    pick: [id, link, long_url]
+    params:
+      - {name: long_url, required: true}
+      - {name: domain, description: "A custom domain; bit.ly by default."}
+      - {name: group_guid}
+  - name: create_bitlink
+    description: Make a short link with a title and tags.
+    method: POST
+    path: /bitlinks
+    pick: [id, link, long_url, title, tags]
+    params:
+      - {name: long_url, required: true}
+      - {name: title}
+      - {name: tags, type: array}
+      - {name: domain}
+      - {name: group_guid}

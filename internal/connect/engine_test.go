@@ -332,3 +332,63 @@ operations:
 		t.Fatal("the Microsoft definition must follow @odata.nextLink")
 	}
 }
+
+// A few new built-in definitions, pointed at a local stand-in: the headers,
+// account values and body shapes their services expect.
+func TestNewBuiltinsSendWhatTheServiceExpects(t *testing.T) {
+	type got struct{ method, path, query, auth, key, version, beta, body string }
+	var last got
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		last = got{r.Method, r.URL.Path, r.URL.RawQuery, r.Header.Get("Authorization"), r.Header.Get("x-api-key"), r.Header.Get("anthropic-version"), r.Header.Get("anthropic-beta"), string(b)}
+		io.WriteString(w, `{"data":[],"has_more":false}`)
+	}))
+	defer srv.Close()
+	cat := LoadCatalog("")
+	use := func(name string, conn *Connection) *Client {
+		p, ok := cat.Get(name)
+		if !ok {
+			t.Fatalf("%s missing", name)
+		}
+		cp := *p
+		cp.BaseURL = srv.URL
+		conn.Provider = name
+		c := NewClient(&cp, conn, nil)
+		c.wait = func(context.Context, time.Duration) error { return nil }
+		return c
+	}
+	c := use("anthropic", &Connection{Name: "a", Token: "sk-ant-test-123456"})
+	if _, err := call(t, c, "count_tokens", `{"model":"m","messages":[{"role":"user","content":"hi"}]}`); err != nil {
+		t.Fatal(err)
+	}
+	if last.key != "sk-ant-test-123456" || last.auth != "" || last.version != "2023-06-01" || !strings.Contains(last.body, `"messages":[{`) {
+		t.Errorf("anthropic: %+v", last)
+	}
+	if _, err := call(t, c, "list_files", ""); err != nil {
+		t.Fatal(err)
+	}
+	if last.beta == "" {
+		t.Error("anthropic files: no beta header")
+	}
+	c = use("mixpanel", &Connection{Name: "m", User: "svc.user", Token: "secret-123456", Vars: map[string]string{"project_id": "42"}})
+	if _, err := call(t, c, "event_names", ""); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(last.query, "project_id=42") || !strings.HasPrefix(last.auth, "Basic ") {
+		t.Errorf("mixpanel: %+v", last)
+	}
+	c = use("box", &Connection{Name: "b", Token: "box-token-123456"})
+	if _, err := call(t, c, "add_comment", `{"file_id":"9","message":"ok"}`); err != nil {
+		t.Fatal(err)
+	}
+	if last.body != `{"item":{"id":"9","type":"file"},"message":"ok"}` {
+		t.Errorf("box comment body: %s", last.body)
+	}
+	c = use("miro", &Connection{Name: "mi", Token: "miro-token-123456"})
+	if _, err := call(t, c, "create_sticky_note", `{"board_id":"b1","content":"Hi","x":10}`); err != nil {
+		t.Fatal(err)
+	}
+	if last.path != "/boards/b1/sticky_notes" || !strings.Contains(last.body, `"data":{"content":"Hi"}`) || !strings.Contains(last.body, `"position":{"x":10}`) {
+		t.Errorf("miro: %+v", last)
+	}
+}

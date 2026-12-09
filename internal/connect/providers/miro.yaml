@@ -1,0 +1,107 @@
+name: miro
+title: Miro
+docs: https://developers.miro.com/reference/api-reference
+base_url: https://api.miro.com/v2
+auth:
+  type: bearer
+  help: Create an app in Miro (Profile settings, Your apps), install it to your team with the boards:read and boards:write scopes and copy its access token; or sign in with the app's client ID.
+oauth:
+  authorize_url: https://miro.com/oauth/authorize
+  token_url: https://api.miro.com/v1/oauth/token
+  pkce: false
+test: /boards?limit=1
+pagination:
+  type: cursor
+  cursor_path: cursor
+  cursor_param: cursor
+operations:
+  - name: list_boards
+    description: Boards the token can reach. Continue with a larger offset.
+    path: /boards
+    items: data
+    pick: [id, name, description, viewLink, modifiedAt, owner.name]
+    params:
+      - {name: query, description: Words in the board name.}
+      - {name: team_id}
+      - {name: limit, type: integer, default: 20}
+      - {name: offset, type: integer}
+  - name: get_board
+    description: One board.
+    path: /boards/{board_id}
+    pick: [id, name, description, viewLink, createdAt, modifiedAt, owner.name, team.name]
+    params:
+      - {name: board_id, required: true}
+  - name: create_board
+    description: Create a board.
+    method: POST
+    path: /boards
+    pick: [id, name, viewLink]
+    params:
+      - {name: name, required: true}
+      - {name: description}
+      - {name: team_id, as: teamId}
+  - name: list_items
+    description: Items on a board, optionally of one type.
+    path: /boards/{board_id}/items
+    paginate: true
+    items: data
+    pick: [id, type, data, position.x, position.y, parent.id, modifiedAt]
+    params:
+      - {name: board_id, required: true}
+      - {name: type, enum: [sticky_note, card, text, shape, frame, image, document, embed, app_card]}
+      - {name: limit, type: integer, default: 50}
+  - name: get_item
+    description: One item on a board.
+    path: /boards/{board_id}/items/{item_id}
+    params:
+      - {name: board_id, required: true}
+      - {name: item_id, required: true}
+  - name: create_sticky_note
+    description: Add a sticky note to a board.
+    method: POST
+    path: /boards/{board_id}/sticky_notes
+    pick: [id, data.content, position.x, position.y]
+    params:
+      - {name: board_id, required: true}
+      - {name: content, as: data.content, required: true}
+      - {name: shape, as: data.shape, enum: [square, rectangle]}
+      - {name: color, as: style.fillColor, description: "e.g. light_yellow, light_green, light_blue, red"}
+      - {name: x, as: position.x, type: number}
+      - {name: y, as: position.y, type: number}
+  - name: create_card
+    description: Add a card to a board.
+    method: POST
+    path: /boards/{board_id}/cards
+    pick: [id, data.title, position.x, position.y]
+    params:
+      - {name: board_id, required: true}
+      - {name: title, as: data.title, required: true}
+      - {name: description, as: data.description}
+      - {name: due_date, as: data.dueDate, description: "ISO 8601 date-time"}
+      - {name: x, as: position.x, type: number}
+      - {name: y, as: position.y, type: number}
+  - name: create_text
+    description: Add a text item to a board.
+    method: POST
+    path: /boards/{board_id}/texts
+    pick: [id, data.content]
+    params:
+      - {name: board_id, required: true}
+      - {name: content, as: data.content, required: true}
+      - {name: x, as: position.x, type: number}
+      - {name: y, as: position.y, type: number}
+  - name: delete_item
+    description: Remove an item from a board.
+    method: DELETE
+    path: /boards/{board_id}/items/{item_id}
+    destructive: true
+    params:
+      - {name: board_id, required: true}
+      - {name: item_id, required: true}
+  - name: list_members
+    description: Who a board is shared with.
+    path: /boards/{board_id}/members
+    items: data
+    pick: [id, name, role]
+    params:
+      - {name: board_id, required: true}

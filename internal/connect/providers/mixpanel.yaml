@@ -1,0 +1,68 @@
+name: mixpanel
+title: Mixpanel
+docs: https://developer.mixpanel.com/reference/overview
+base_url: https://{host}/api
+vars:
+  - {name: host, description: "mixpanel.com, or eu.mixpanel.com / in.mixpanel.com for projects stored there", default: mixpanel.com}
+  - {name: project_id, description: "The project ID (Project settings, Overview)."}
+auth:
+  type: basic
+  help: Create a service account (Organization settings, Service accounts) with access to the project. Its user name is the --user value, its secret the token.
+query:
+  project_id: "{project_id}"
+test: /app/me
+operations:
+  - name: get_me
+    description: The service account and the projects it can reach.
+    path: /app/me
+  - name: event_names
+    description: The most common event names in the project.
+    path: /query/events/names
+    params:
+      - {name: type, enum: [general, unique, average], default: general}
+      - {name: limit, type: integer, default: 100}
+  - name: event_counts
+    description: Counts of events by day, week or month.
+    path: /query/events
+    params:
+      - {name: event, required: true, description: "A JSON array of event names, e.g. [\"Sign up\"]"}
+      - {name: type, enum: [general, unique, average], default: general}
+      - {name: unit, enum: [minute, hour, day, week, month], default: day}
+      - {name: from_date, required: true, description: YYYY-MM-DD}
+      - {name: to_date, required: true, description: YYYY-MM-DD}
+  - name: segmentation
+    description: One event over time, optionally split by a property.
+    path: /query/segmentation
+    params:
+      - {name: event, required: true}
+      - {name: from_date, required: true, description: YYYY-MM-DD}
+      - {name: to_date, required: true, description: YYYY-MM-DD}
+      - {name: "on", description: "A property to split by, e.g. properties[\"$browser\"]"}
+      - {name: where, description: A filter expression.}
+      - {name: unit, enum: [minute, hour, day, month]}
+      - {name: type, enum: [general, unique, average]}
+  - name: list_funnels
+    description: Saved funnels.
+    path: /query/funnels/list
+  - name: funnel
+    description: Conversion of a saved funnel.
+    path: /query/funnels
+    params:
+      - {name: funnel_id, type: integer, required: true}
+      - {name: from_date, required: true, description: YYYY-MM-DD}
+      - {name: to_date, required: true, description: YYYY-MM-DD}
+      - {name: unit, enum: [day, week, month]}
+  - name: retention
+    description: Retention of users who did one event and came back.
+    path: /query/retention
+    params:
+      - {name: from_date, required: true, description: YYYY-MM-DD}
+      - {name: to_date, required: true, description: YYYY-MM-DD}
+      - {name: born_event, description: The first event; any event when empty.}
+      - {name: event, description: The returning event.}
+      - {name: unit, enum: [day, week, month]}
+  - name: list_cohorts
+    description: Saved cohorts.
+    path: /query/cohorts/list
+    method: POST
+    read_only: true
