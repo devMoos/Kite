@@ -1,0 +1,197 @@
+name: discord
+title: Discord
+docs: https://discord.com/developers/docs/reference
+base_url: https://discord.com/api/v10
+auth:
+  type: header
+  name: Authorization
+  prefix: "Bot "
+  help: "The bot token from the Bot page of your application in the Discord Developer Portal; the bot must be invited to the server, and listing members or reading message text needs the matching privileged intents."
+test: /users/@me
+operations:
+  - name: get_me
+    description: The bot's own user.
+    path: /users/@me
+    pick: [id, username, global_name, bot]
+  - name: list_my_guilds
+    description: Servers (guilds) the bot is in.
+    path: /users/@me/guilds
+    pick: [id, name, owner, approximate_member_count]
+    params:
+      - {name: limit, type: integer, default: 100, description: "At most 200."}
+      - {name: after, description: Only guilds with an ID above this one.}
+      - {name: before, description: Only guilds with an ID below this one.}
+      - {name: with_counts, type: boolean}
+  - name: get_guild
+    description: One server.
+    path: /guilds/{guild_id}
+    pick: [id, name, description, owner_id, approximate_member_count, approximate_presence_count, premium_tier, preferred_locale]
+    params:
+      - {name: guild_id, required: true}
+      - {name: with_counts, type: boolean, default: true}
+  - name: list_guild_channels
+    description: Channels of a server (threads not included). Type 0 is text, 2 voice, 4 category, 5 announcement, 15 forum.
+    path: /guilds/{guild_id}/channels
+    pick: [id, name, type, parent_id, position, topic]
+    params:
+      - {name: guild_id, required: true}
+  - name: list_guild_roles
+    description: Roles of a server.
+    path: /guilds/{guild_id}/roles
+    pick: [id, name, color, position, managed, mentionable]
+    params:
+      - {name: guild_id, required: true}
+  - name: list_guild_members
+    description: Members of a server (needs the Server Members intent).
+    path: /guilds/{guild_id}/members
+    pick: [user.id, user.username, user.global_name, user.bot, nick, roles, joined_at]
+    params:
+      - {name: guild_id, required: true}
+      - {name: limit, type: integer, default: 100, description: "At most 1000."}
+      - {name: after, description: "Continue after this user ID (the highest of the previous page)."}
+  - name: search_guild_members
+    description: Members of a server whose username or nickname starts with the query.
+    path: /guilds/{guild_id}/members/search
+    pick: [user.id, user.username, user.global_name, nick, roles, joined_at]
+    params:
+      - {name: guild_id, required: true}
+      - {name: query, required: true}
+      - {name: limit, type: integer, default: 25, description: "At most 1000."}
+  - name: get_guild_member
+    description: One member of a server.
+    path: /guilds/{guild_id}/members/{user_id}
+    pick: [user.id, user.username, user.global_name, user.bot, nick, roles, joined_at, communication_disabled_until]
+    params:
+      - {name: guild_id, required: true}
+      - {name: user_id, required: true}
+  - name: add_member_role
+    description: Give a role to a member.
+    method: PUT
+    path: /guilds/{guild_id}/members/{user_id}/roles/{role_id}
+    params:
+      - {name: guild_id, required: true}
+      - {name: user_id, required: true}
+      - {name: role_id, required: true}
+  - name: remove_member_role
+    description: Take a role away from a member.
+    method: DELETE
+    path: /guilds/{guild_id}/members/{user_id}/roles/{role_id}
+    destructive: true
+    params:
+      - {name: guild_id, required: true}
+      - {name: user_id, required: true}
+      - {name: role_id, required: true}
+  - name: get_channel
+    description: One channel or thread.
+    path: /channels/{channel_id}
+    pick: [id, name, type, guild_id, parent_id, topic, last_message_id, thread_metadata.archived, thread_metadata.locked]
+    params:
+      - {name: channel_id, required: true}
+  - name: create_channel
+    description: Create a channel in a server.
+    method: POST
+    path: /guilds/{guild_id}/channels
+    pick: [id, name, type, parent_id]
+    params:
+      - {name: guild_id, required: true}
+      - {name: name, required: true}
+      - {name: type, type: integer, description: "0 text (default), 2 voice, 4 category, 5 announcement, 15 forum."}
+      - {name: topic}
+      - {name: parent_id, description: ID of the category to put the channel in.}
+  - name: list_messages
+    description: Messages of a channel or thread, newest first.
+    path: /channels/{channel_id}/messages
+    pick: [id, author.id, author.username, content, timestamp, edited_timestamp, message_reference.message_id, thread.id, attachments.url, reactions.emoji.name]
+    params:
+      - {name: channel_id, required: true}
+      - {name: limit, type: integer, default: 50, description: "At most 100."}
+      - {name: before, description: Only messages before this message ID.}
+      - {name: after, description: Only messages after this message ID.}
+      - {name: around, description: Messages around this message ID.}
+  - name: get_message
+    description: One message.
+    path: /channels/{channel_id}/messages/{message_id}
+    pick: [id, channel_id, author.id, author.username, content, timestamp, edited_timestamp, message_reference.message_id, thread.id, attachments.url, embeds.title, embeds.description, reactions.emoji.name, reactions.count]
+    params:
+      - {name: channel_id, required: true}
+      - {name: message_id, required: true}
+  - name: send_message
+    description: Post a message in a channel or thread.
+    method: POST
+    path: /channels/{channel_id}/messages
+    pick: [id, channel_id, timestamp]
+    params:
+      - {name: channel_id, required: true}
+      - {name: content, description: "Message text, at most 2000 characters; required unless embeds are given."}
+      - {name: embeds, type: array, description: "Embed objects (title, description, url, color, fields)."}
+      - {name: reply_to, as: message_reference.message_id, description: ID of a message in the same channel to reply to.}
+      - {name: tts, type: boolean}
+  - name: edit_message
+    description: Change the text or embeds of a message the bot sent.
+    method: PATCH
+    path: /channels/{channel_id}/messages/{message_id}
+    pick: [id, channel_id, edited_timestamp]
+    params:
+      - {name: channel_id, required: true}
+      - {name: message_id, required: true}
+      - {name: content}
+      - {name: embeds, type: array}
+  - name: delete_message
+    description: Delete a message for good.
+    method: DELETE
+    path: /channels/{channel_id}/messages/{message_id}
+    destructive: true
+    params:
+      - {name: channel_id, required: true}
+      - {name: message_id, required: true}
+  - name: add_reaction
+    description: React to a message as the bot.
+    method: PUT
+    path: /channels/{channel_id}/messages/{message_id}/reactions/{emoji}/@me
+    params:
+      - {name: channel_id, required: true}
+      - {name: message_id, required: true}
+      - {name: emoji, required: true, description: "The emoji character itself, or name:id for a custom emoji."}
+  - name: remove_own_reaction
+    description: Remove the bot's own reaction from a message.
+    method: DELETE
+    path: /channels/{channel_id}/messages/{message_id}/reactions/{emoji}/@me
+    destructive: true
+    params:
+      - {name: channel_id, required: true}
+      - {name: message_id, required: true}
+      - {name: emoji, required: true, description: "The emoji character itself, or name:id for a custom emoji."}
+  - name: start_thread_from_message
+    description: Start a thread on an existing message.
+    method: POST
+    path: /channels/{channel_id}/messages/{message_id}/threads
+    pick: [id, name, parent_id]
+    params:
+      - {name: channel_id, required: true}
+      - {name: message_id, required: true}
+      - {name: name, required: true, description: "Thread name, at most 100 characters."}
+      - {name: auto_archive_duration, type: integer, description: "Minutes of inactivity before archiving: 60, 1440, 4320 or 10080."}
+  - name: start_thread
+    description: Start a thread in a text channel that is not attached to a message.
+    method: POST
+    path: /channels/{channel_id}/threads
+    pick: [id, name, parent_id]
+    params:
+      - {name: channel_id, required: true}
+      - {name: name, required: true}
+      - {name: type, type: integer, default: 11, description: "11 public thread, 12 private thread."}
+      - {name: auto_archive_duration, type: integer, description: "Minutes of inactivity before archiving: 60, 1440, 4320 or 10080."}
+  - name: list_active_threads
+    description: Threads of a server that are not archived.
+    path: /guilds/{guild_id}/threads/active
+    items: threads
+    pick: [id, name, parent_id, owner_id, message_count, member_count, last_message_id]
+    params:
+      - {name: guild_id, required: true}
+  - name: create_dm
+    description: Open the direct message channel with a user; send_message then takes its ID.
+    method: POST
+    path: /users/@me/channels
+    pick: [id, type]
+    params:
+      - {name: recipient_id, required: true, description: User ID.}

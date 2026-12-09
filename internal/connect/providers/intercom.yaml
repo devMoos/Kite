@@ -1,0 +1,205 @@
+name: intercom
+title: Intercom
+docs: https://developers.intercom.com/docs/references/rest-api/api.intercom.io/
+base_url: https://api.intercom.io
+auth:
+  type: bearer
+  help: "The access token of an app in the Intercom Developer Hub (Configure, Authentication); it acts with that app's permissions in your workspace."
+oauth:
+  authorize_url: https://app.intercom.com/oauth
+  token_url: https://api.intercom.io/auth/eagle/token
+headers:
+  Intercom-Version: "2.11"
+test: /me
+pagination:
+  type: cursor
+  cursor_path: pages.next.starting_after
+  cursor_param: starting_after
+operations:
+  - name: get_me
+    description: The admin and workspace the token belongs to.
+    path: /me
+    pick: [id, name, email, app.id_code, app.name, app.region]
+  - name: list_admins
+    description: Teammates of the workspace.
+    path: /admins
+    items: admins
+    pick: [id, name, email, away_mode_enabled, team_ids]
+  - name: list_teams
+    description: Teams of the workspace.
+    path: /teams
+    items: teams
+    pick: [id, name, admin_ids]
+  - name: list_contacts
+    description: Contacts (users and leads).
+    path: /contacts
+    paginate: true
+    items: data
+    pick: [id, role, name, email, phone, external_id, created_at, last_seen_at]
+    params:
+      - {name: per_page, type: integer, default: 50, description: "At most 150."}
+  - name: get_contact
+    description: One contact.
+    path: /contacts/{id}
+    pick: [id, role, name, email, phone, external_id, owner_id, created_at, updated_at, last_seen_at, unsubscribed_from_emails, custom_attributes, location.city, location.country]
+    params:
+      - {name: id, required: true}
+  - name: search_contacts
+    description: Find contacts by their fields.
+    method: POST
+    path: /contacts/search
+    read_only: true
+    items: data
+    pick: [id, role, name, email, phone, external_id, created_at, last_seen_at]
+    params:
+      - {name: query, type: object, required: true, description: "A filter such as {\"field\": \"email\", \"operator\": \"=\", \"value\": \"a@example.com\"}, or {\"operator\": \"AND\", \"value\": [filters]}."}
+      - {name: per_page, as: pagination.per_page, type: integer, default: 50}
+      - {name: starting_after, as: pagination.starting_after, description: Continue from pages.next.starting_after of a previous answer.}
+  - name: create_contact
+    description: Create a user or a lead.
+    method: POST
+    path: /contacts
+    pick: [id, role, email, name]
+    params:
+      - {name: role, enum: [user, lead]}
+      - {name: email}
+      - {name: external_id, description: Your own identifier for the person.}
+      - {name: name}
+      - {name: phone}
+      - {name: custom_attributes, type: object}
+  - name: update_contact
+    description: Change a contact's fields.
+    method: PUT
+    path: /contacts/{id}
+    pick: [id, role, email, name]
+    params:
+      - {name: id, required: true}
+      - {name: email}
+      - {name: name}
+      - {name: phone}
+      - {name: external_id}
+      - {name: owner_id, type: integer, description: ID of the admin who owns the contact.}
+      - {name: unsubscribed_from_emails, type: boolean}
+      - {name: custom_attributes, type: object}
+  - name: delete_contact
+    description: Delete a contact for good.
+    method: DELETE
+    path: /contacts/{id}
+    destructive: true
+    params:
+      - {name: id, required: true}
+  - name: list_contact_notes
+    description: Internal notes on a contact.
+    path: /contacts/{id}/notes
+    items: data
+    pick: [id, body, author.name, created_at]
+    params:
+      - {name: id, required: true}
+  - name: add_contact_note
+    description: Write an internal note on a contact.
+    method: POST
+    path: /contacts/{id}/notes
+    pick: [id, body, created_at]
+    params:
+      - {name: id, required: true}
+      - {name: body, required: true}
+      - {name: admin_id, description: ID of the admin writing the note.}
+  - name: list_tags
+    description: Tags of the workspace.
+    path: /tags
+    items: data
+    pick: [id, name]
+  - name: tag_contact
+    description: Put a tag on a contact.
+    method: POST
+    path: /contacts/{contact_id}/tags
+    pick: [id, name]
+    params:
+      - {name: contact_id, required: true}
+      - {name: id, required: true, description: Tag ID.}
+  - name: list_conversations
+    description: Conversations of the workspace.
+    path: /conversations
+    paginate: true
+    items: conversations
+    pick: [id, title, state, open, read, priority, created_at, updated_at, waiting_since, admin_assignee_id, team_assignee_id, source.author.email, source.subject, contacts.contacts.id]
+    params:
+      - {name: per_page, type: integer, default: 20, description: "At most 150."}
+  - name: get_conversation
+    description: One conversation with all its parts (messages, notes, assignments).
+    path: /conversations/{id}
+    pick: [id, title, state, open, priority, created_at, updated_at, admin_assignee_id, team_assignee_id, source.author.email, source.author.name, source.subject, source.body, contacts.contacts.id, tags.tags.name, conversation_parts.conversation_parts.id, conversation_parts.conversation_parts.part_type, conversation_parts.conversation_parts.body, conversation_parts.conversation_parts.author.name, conversation_parts.conversation_parts.author.type, conversation_parts.conversation_parts.created_at]
+    params:
+      - {name: id, required: true}
+      - {name: display_as, enum: [plaintext], description: plaintext returns message bodies without HTML.}
+  - name: search_conversations
+    description: Find conversations by their fields.
+    method: POST
+    path: /conversations/search
+    read_only: true
+    items: conversations
+    pick: [id, title, state, open, priority, created_at, updated_at, admin_assignee_id, team_assignee_id, source.author.email, source.subject]
+    params:
+      - {name: query, type: object, required: true, description: "A filter such as {\"field\": \"state\", \"operator\": \"=\", \"value\": \"open\"}, or {\"operator\": \"AND\", \"value\": [filters]}."}
+      - {name: per_page, as: pagination.per_page, type: integer, default: 20}
+      - {name: starting_after, as: pagination.starting_after, description: Continue from pages.next.starting_after of a previous answer.}
+  - name: reply_to_conversation
+    description: Answer a conversation as an admin, or add an internal note to it.
+    method: POST
+    path: /conversations/{id}/reply
+    pick: [id, state, updated_at]
+    params:
+      - {name: id, required: true}
+      - {name: message_type, required: true, enum: [comment, note], description: "comment is visible to the customer; note is internal."}
+      - {name: type, default: admin, enum: [admin]}
+      - {name: admin_id, required: true, description: ID of the admin who replies.}
+      - {name: body, required: true, description: Text or HTML.}
+  - name: manage_conversation
+    description: Close, snooze, reopen or assign a conversation.
+    method: POST
+    path: /conversations/{id}/parts
+    pick: [id, state, admin_assignee_id, team_assignee_id, snoozed_until]
+    params:
+      - {name: id, required: true}
+      - {name: message_type, required: true, enum: [close, snoozed, open, assignment]}
+      - {name: type, default: admin, enum: [admin]}
+      - {name: admin_id, required: true, description: ID of the admin doing this.}
+      - {name: assignee_id, description: "For assignment: the admin or team to assign to; 0 unassigns."}
+      - {name: snoozed_until, type: integer, description: "For snoozed: Unix time to reopen at."}
+      - {name: body, description: Optional message to go with a close or assignment.}
+  - name: send_message
+    description: Start an outgoing in-app message or email from an admin to a contact.
+    method: POST
+    path: /messages
+    pick: [id, message_type, conversation_id, created_at]
+    params:
+      - {name: message_type, required: true, enum: [inapp, email]}
+      - {name: subject, description: Required for email.}
+      - {name: body, required: true}
+      - {name: template, enum: [plain, personal], description: "Email style; required for email."}
+      - {name: from_type, as: from.type, default: admin, enum: [admin]}
+      - {name: from_id, as: from.id, required: true, description: ID of the sending admin.}
+      - {name: to_type, as: to.type, required: true, enum: [user, lead]}
+      - {name: to_id, as: to.id, required: true, description: ID of the contact.}
+  - name: list_companies
+    description: Companies of the workspace.
+    path: /companies
+    items: data
+    pick: [id, company_id, name, plan.name, user_count, session_count, monthly_spend, created_at, last_request_at]
+    params:
+      - {name: per_page, type: integer, default: 50}
+      - {name: page, type: integer}
+  - name: get_company
+    description: One company.
+    path: /companies/{id}
+    pick: [id, company_id, name, plan.name, website, industry, size, user_count, session_count, monthly_spend, created_at, last_request_at, custom_attributes]
+    params:
+      - {name: id, required: true, description: "Intercom's ID of the company (not your own company_id)."}
+  - name: list_articles
+    description: Help center articles.
+    path: /articles
+    items: data
+    pick: [id, title, description, state, author_id, url, created_at, updated_at]
+    params:
+      - {name: per_page, type: integer, default: 50}
+      - {name: page, type: integer}

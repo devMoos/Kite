@@ -1,0 +1,177 @@
+name: mailgun
+title: Mailgun
+docs: https://documentation.mailgun.com/docs/mailgun/api-reference/
+base_url: https://{host}/v3
+vars:
+  - {name: domain, description: "Your sending domain as registered at Mailgun, e.g. mg.example.com."}
+  - {name: host, description: "API host: api.mailgun.net (US) or api.eu.mailgun.net (EU).", default: api.mailgun.net}
+auth:
+  type: basic
+  help: "Pass --user api and, as the token, a private API key from the Mailgun dashboard (Account, API Security, API keys)."
+encoding: form
+test: /domains
+pagination:
+  type: cursor
+  cursor_path: paging.next
+operations:
+  - name: list_domains
+    description: Sending domains of the account.
+    path: /domains
+    items: items
+    pick: [name, state, type, created_at, spam_action, web_scheme]
+    params:
+      - {name: limit, type: integer, default: 100}
+      - {name: skip, type: integer, description: How many domains to skip.}
+  - name: send_message
+    description: Send an email from the connection's domain. Give text, html or a template.
+    method: POST
+    path: /{domain}/messages
+    params:
+      - {name: from, required: true, description: "Sender, e.g. \"Ann <ann@mg.example.com>\"."}
+      - {name: to, required: true, description: Recipient addresses separated by commas.}
+      - {name: cc}
+      - {name: bcc}
+      - {name: subject, required: true}
+      - {name: text, description: Plain-text body.}
+      - {name: html, description: HTML body.}
+      - {name: template, description: Name of a stored template to use as the body.}
+      - {name: template_variables, as: "t:variables", description: JSON object (as text) with the values for the template.}
+      - {name: reply_to, as: "h:Reply-To"}
+      - {name: tag, as: "o:tag", type: array, description: Up to three tags for statistics.}
+      - {name: delivery_time, as: "o:deliverytime", description: "Send later, as an RFC 2822 date."}
+      - {name: test_mode, as: "o:testmode", type: boolean, description: Accept the message but do not deliver it.}
+  - name: list_events
+    description: Log of what happened to messages of the domain (accepted, delivered, failed, opened, clicked and so on).
+    path: /{domain}/events
+    paginate: true
+    items: items
+    pick: [id, event, timestamp, recipient, severity, reason, "message.headers.message-id", message.headers.subject, message.headers.from, delivery-status.message, delivery-status.code]
+    params:
+      - {name: event, description: "Event type or filter, e.g. failed or \"delivered OR opened\"."}
+      - {name: recipient, description: Only events for this address.}
+      - {name: begin, description: Start of the range (RFC 2822 date or Unix time).}
+      - {name: end, description: End of the range.}
+      - {name: ascending, enum: ["yes", "no"], description: Direction when only begin or end is given.}
+      - {name: limit, type: integer, default: 100, description: "At most 300."}
+  - name: get_stats
+    description: Totals per event type for the domain over a period.
+    path: /{domain}/stats/total
+    params:
+      - {name: event, type: array, required: true, description: "Event types to count: accepted, delivered, failed, opened, clicked, unsubscribed, complained, stored."}
+      - {name: start, description: Start of the period (RFC 2822 date or Unix time).}
+      - {name: end}
+      - {name: resolution, enum: [hour, day, month]}
+      - {name: duration, description: "Period ending now, e.g. 7d or 1m; overrides start."}
+  - name: list_bounces
+    description: Addresses of the domain's bounce list.
+    path: /{domain}/bounces
+    paginate: true
+    items: items
+    pick: [address, code, error, created_at]
+    params:
+      - {name: limit, type: integer, default: 100, description: "At most 1000."}
+  - name: get_bounce
+    description: The bounce record of one address.
+    path: /{domain}/bounces/{address}
+    pick: [address, code, error, created_at]
+    params:
+      - {name: address, required: true}
+  - name: add_bounce
+    description: Put an address on the bounce list, so no mail is sent to it.
+    method: POST
+    path: /{domain}/bounces
+    params:
+      - {name: address, required: true}
+      - {name: code, type: integer, description: "SMTP error code; 550 when left out."}
+      - {name: error, description: Reason text.}
+  - name: delete_bounce
+    description: Take an address off the bounce list, so mail to it is attempted again.
+    method: DELETE
+    path: /{domain}/bounces/{address}
+    destructive: true
+    params:
+      - {name: address, required: true}
+  - name: list_unsubscribes
+    description: Addresses that unsubscribed from the domain's mail.
+    path: /{domain}/unsubscribes
+    paginate: true
+    items: items
+    pick: [address, tags, created_at]
+    params:
+      - {name: limit, type: integer, default: 100, description: "At most 1000."}
+  - name: add_unsubscribe
+    description: Mark an address as unsubscribed.
+    method: POST
+    path: /{domain}/unsubscribes
+    params:
+      - {name: address, required: true}
+      - {name: tag, description: "Unsubscribe only from mail with this tag; * (the default) means everything."}
+  - name: delete_unsubscribe
+    description: Remove an address from the unsubscribe list.
+    method: DELETE
+    path: /{domain}/unsubscribes/{address}
+    destructive: true
+    params:
+      - {name: address, required: true}
+  - name: list_complaints
+    description: Addresses that reported the domain's mail as spam.
+    path: /{domain}/complaints
+    paginate: true
+    items: items
+    pick: [address, created_at]
+    params:
+      - {name: limit, type: integer, default: 100, description: "At most 1000."}
+  - name: list_templates
+    description: Stored message templates of the domain.
+    path: /{domain}/templates
+    paginate: true
+    items: items
+    pick: [name, description, createdAt]
+    params:
+      - {name: limit, type: integer, default: 100}
+  - name: list_mailing_lists
+    description: Mailing lists of the account.
+    path: /lists/pages
+    paginate: true
+    items: items
+    pick: [address, name, description, members_count, access_level, created_at]
+    params:
+      - {name: limit, type: integer, default: 100}
+  - name: create_mailing_list
+    description: Create a mailing list.
+    method: POST
+    path: /lists
+    params:
+      - {name: address, required: true, description: "The list's own address, e.g. news@mg.example.com."}
+      - {name: name}
+      - {name: description}
+      - {name: access_level, enum: [readonly, members, everyone], description: Who may post to the list.}
+  - name: list_mailing_list_members
+    description: Members of a mailing list.
+    path: /lists/{list_address}/members/pages
+    paginate: true
+    items: items
+    pick: [address, name, subscribed, vars]
+    params:
+      - {name: list_address, required: true}
+      - {name: subscribed, enum: ["yes", "no"]}
+      - {name: limit, type: integer, default: 100}
+  - name: add_mailing_list_member
+    description: Add an address to a mailing list.
+    method: POST
+    path: /lists/{list_address}/members
+    params:
+      - {name: list_address, required: true}
+      - {name: address, required: true}
+      - {name: name}
+      - {name: vars, description: JSON object (as text) with extra values kept for the member.}
+      - {name: subscribed, enum: ["yes", "no"]}
+      - {name: upsert, enum: ["yes", "no"], description: "yes updates a member that already exists instead of failing."}
+  - name: delete_mailing_list_member
+    description: Remove an address from a mailing list.
+    method: DELETE
+    path: /lists/{list_address}/members/{member_address}
+    destructive: true
+    params:
+      - {name: list_address, required: true}
+      - {name: member_address, required: true}

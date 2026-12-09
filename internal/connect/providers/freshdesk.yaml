@@ -1,0 +1,205 @@
+name: freshdesk
+title: Freshdesk
+docs: https://developers.freshdesk.com/api/
+base_url: https://{domain}.freshdesk.com/api/v2
+vars:
+  - {name: domain, description: "The part before .freshdesk.com in your helpdesk address."}
+auth:
+  type: basic
+  help: "Pass your API key as --user <api key> (it is on your Profile Settings page in Freshdesk) and enter X when asked for the token: Freshdesk takes the key as the user name and ignores the password."
+test: /agents/me
+pagination:
+  type: page
+  page_param: page
+  limit_param: per_page
+operations:
+  - name: get_me
+    description: The agent the API key belongs to.
+    path: /agents/me
+    pick: [id, contact.name, contact.email, available, occasional]
+  - name: list_tickets
+    description: Tickets, by default those created in the last 30 days. Status 2 is open, 3 pending, 4 resolved, 5 closed; priority runs from 1 (low) to 4 (urgent).
+    path: /tickets
+    paginate: true
+    pick: [id, subject, status, priority, type, requester_id, responder_id, group_id, company_id, tags, due_by, created_at, updated_at]
+    params:
+      - {name: filter, enum: [new_and_my_open, watching, spam, deleted], description: A predefined filter.}
+      - {name: requester_id, type: integer}
+      - {name: email, description: Only tickets of the requester with this address.}
+      - {name: company_id, type: integer}
+      - {name: updated_since, description: "ISO 8601 time; also lifts the 30 day limit."}
+      - {name: order_by, enum: [created_at, due_by, updated_at, status]}
+      - {name: order_type, enum: [asc, desc]}
+      - {name: include, description: "Extra data: requester, stats, description (comma-separated)."}
+      - {name: per_page, type: integer, default: 30, description: "At most 100."}
+  - name: search_tickets
+    description: Find tickets with a field query. Answers 30 per page, at most 10 pages.
+    path: /search/tickets
+    paginate: true
+    items: results
+    pick: [id, subject, status, priority, type, requester_id, responder_id, group_id, tags, created_at, updated_at]
+    params:
+      - {name: query, required: true, description: "The condition wrapped in double quotes, e.g. \"status:2 AND priority:>2\" or \"tag:'billing'\"; the double quotes are part of the value."}
+  - name: get_ticket
+    description: One ticket with its description.
+    path: /tickets/{id}
+    pick: [id, subject, description_text, status, priority, type, source, requester_id, responder_id, group_id, company_id, tags, cc_emails, due_by, created_at, updated_at, requester.name, requester.email, conversations.id, conversations.body_text, conversations.private, conversations.user_id, conversations.created_at]
+    params:
+      - {name: id, type: integer, required: true}
+      - {name: include, description: "Extra data: conversations, requester, company, stats (comma-separated)."}
+  - name: create_ticket
+    description: Open a ticket. Give email or requester_id to say who it is for.
+    method: POST
+    path: /tickets
+    pick: [id, subject, status, priority]
+    params:
+      - {name: subject, required: true}
+      - {name: description, required: true, description: The ticket's text as HTML.}
+      - {name: email, description: "The requester's address; a contact is created when it is unknown."}
+      - {name: requester_id, type: integer}
+      - {name: status, type: integer, default: 2, description: "2 open, 3 pending, 4 resolved, 5 closed."}
+      - {name: priority, type: integer, default: 1, description: "1 low, 2 medium, 3 high, 4 urgent."}
+      - {name: type, description: "Ticket type, e.g. Question, Incident, Problem."}
+      - {name: responder_id, type: integer, description: Agent to assign to.}
+      - {name: group_id, type: integer}
+      - {name: tags, type: array}
+      - {name: cc_emails, type: array}
+  - name: update_ticket
+    description: Change a ticket's fields.
+    method: PUT
+    path: /tickets/{id}
+    pick: [id, subject, status, priority, updated_at]
+    params:
+      - {name: id, type: integer, required: true}
+      - {name: subject}
+      - {name: description}
+      - {name: status, type: integer, description: "2 open, 3 pending, 4 resolved, 5 closed."}
+      - {name: priority, type: integer, description: "1 low, 2 medium, 3 high, 4 urgent."}
+      - {name: type}
+      - {name: responder_id, type: integer}
+      - {name: group_id, type: integer}
+      - {name: tags, type: array, description: Replaces all tags of the ticket.}
+  - name: delete_ticket
+    description: Move a ticket to the trash.
+    method: DELETE
+    path: /tickets/{id}
+    destructive: true
+    params:
+      - {name: id, type: integer, required: true}
+  - name: list_ticket_conversations
+    description: Replies and notes of a ticket.
+    path: /tickets/{id}/conversations
+    paginate: true
+    pick: [id, body_text, private, incoming, user_id, from_email, to_emails, created_at]
+    params:
+      - {name: id, type: integer, required: true}
+      - {name: per_page, type: integer, default: 30, description: "At most 100."}
+  - name: reply_to_ticket
+    description: Send a reply to the requester of a ticket.
+    method: POST
+    path: /tickets/{id}/reply
+    pick: [id, ticket_id, created_at]
+    params:
+      - {name: id, type: integer, required: true}
+      - {name: body, required: true, description: The reply as HTML.}
+      - {name: cc_emails, type: array}
+      - {name: bcc_emails, type: array}
+  - name: add_ticket_note
+    description: Add a note to a ticket, private unless said otherwise.
+    method: POST
+    path: /tickets/{id}/notes
+    pick: [id, ticket_id, private, created_at]
+    params:
+      - {name: id, type: integer, required: true}
+      - {name: body, required: true, description: The note as HTML.}
+      - {name: private, type: boolean, default: true}
+      - {name: notify_emails, type: array, description: Agents to notify about the note.}
+  - name: list_contacts
+    description: Contacts (customers).
+    path: /contacts
+    paginate: true
+    pick: [id, name, email, phone, mobile, company_id, active, created_at, updated_at]
+    params:
+      - {name: email}
+      - {name: phone}
+      - {name: mobile}
+      - {name: company_id, type: integer}
+      - {name: state, enum: [verified, unverified, blocked, deleted]}
+      - {name: updated_since, description: ISO 8601 time.}
+      - {name: per_page, type: integer, default: 30, description: "At most 100."}
+  - name: search_contacts
+    description: Find contacts with a field query. Answers 30 per page, at most 10 pages.
+    path: /search/contacts
+    paginate: true
+    items: results
+    pick: [id, name, email, phone, company_id, active]
+    params:
+      - {name: query, required: true, description: "The condition wrapped in double quotes, e.g. \"email:'ann@example.com'\"; the double quotes are part of the value."}
+  - name: get_contact
+    description: One contact.
+    path: /contacts/{id}
+    pick: [id, name, email, phone, mobile, company_id, job_title, address, description, tags, active, created_at, updated_at]
+    params:
+      - {name: id, type: integer, required: true}
+  - name: create_contact
+    description: Create a contact. One of email, phone or mobile is needed besides the name.
+    method: POST
+    path: /contacts
+    pick: [id, name, email]
+    params:
+      - {name: name, required: true}
+      - {name: email}
+      - {name: phone}
+      - {name: mobile}
+      - {name: company_id, type: integer}
+      - {name: job_title}
+      - {name: description}
+      - {name: tags, type: array}
+  - name: update_contact
+    description: Change a contact's fields.
+    method: PUT
+    path: /contacts/{id}
+    pick: [id, name, email, updated_at]
+    params:
+      - {name: id, type: integer, required: true}
+      - {name: name}
+      - {name: email}
+      - {name: phone}
+      - {name: mobile}
+      - {name: company_id, type: integer}
+      - {name: job_title}
+      - {name: description}
+      - {name: tags, type: array}
+  - name: list_companies
+    description: Companies.
+    path: /companies
+    paginate: true
+    pick: [id, name, domains, description, created_at, updated_at]
+    params:
+      - {name: per_page, type: integer, default: 30, description: "At most 100."}
+  - name: get_company
+    description: One company.
+    path: /companies/{id}
+    pick: [id, name, domains, description, note, health_score, account_tier, renewal_date, industry, created_at, updated_at]
+    params:
+      - {name: id, type: integer, required: true}
+  - name: list_agents
+    description: Agents of the helpdesk.
+    path: /agents
+    paginate: true
+    pick: [id, contact.name, contact.email, available, occasional, group_ids, ticket_scope]
+    params:
+      - {name: email}
+      - {name: state, enum: [fulltime, occasional]}
+      - {name: per_page, type: integer, default: 30, description: "At most 100."}
+  - name: list_groups
+    description: Agent groups.
+    path: /groups
+    paginate: true
+    pick: [id, name, description, agent_ids]
+    params:
+      - {name: per_page, type: integer, default: 30, description: "At most 100."}
+  - name: list_ticket_fields
+    description: Ticket fields, with the choices of drop-downs.
+    path: /ticket_fields
+    pick: [id, name, label, type, required_for_agents, choices]

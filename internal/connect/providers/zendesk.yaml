@@ -1,0 +1,206 @@
+name: zendesk
+title: Zendesk
+docs: https://developer.zendesk.com/api-reference/
+base_url: https://{subdomain}.zendesk.com/api/v2
+vars:
+  - {name: subdomain, description: "The part before .zendesk.com in your Zendesk address."}
+auth:
+  type: basic
+  help: "Pass --user <your email>/token (the text /token follows the address) and, as the token, an API token created in Admin Center under Apps and integrations, APIs, Zendesk API."
+test: /users/me.json
+pagination:
+  type: cursor
+  cursor_path: meta.after_cursor
+  cursor_param: "page[after]"
+  more_path: meta.has_more
+operations:
+  - name: get_me
+    description: The user the connection signs in as.
+    path: /users/me.json
+    pick: [user.id, user.name, user.email, user.role, user.time_zone]
+  - name: search
+    description: Search tickets, users and organizations with Zendesk's search syntax.
+    path: /search.json
+    items: results
+    pick: [id, result_type, subject, name, email, status, priority, requester_id, assignee_id, created_at, updated_at, url]
+    params:
+      - {name: query, required: true, description: "Search query, e.g. \"type:ticket status:open assignee:me\" or \"type:user ann@example.com\"."}
+      - {name: sort_by, enum: [updated_at, created_at, priority, status, ticket_type]}
+      - {name: sort_order, enum: [asc, desc]}
+      - {name: per_page, type: integer, default: 50, description: "At most 100."}
+      - {name: page, type: integer}
+  - name: list_tickets
+    description: Tickets of the account.
+    path: /tickets.json
+    paginate: true
+    items: tickets
+    pick: [id, subject, status, priority, type, requester_id, assignee_id, group_id, organization_id, tags, created_at, updated_at]
+    params:
+      - {name: sort, enum: [updated_at, "-updated_at", id, "-id"], description: A leading minus sorts newest first.}
+      - {name: page_size, as: "page[size]", type: integer, default: 100, description: "Results per page, at most 100."}
+      - {name: page_after, as: "page[after]", description: "Where to continue: the page[after] value a previous call reported under next."}
+  - name: get_ticket
+    description: One ticket with its description.
+    path: /tickets/{id}.json
+    pick: [ticket.id, ticket.subject, ticket.description, ticket.status, ticket.priority, ticket.type, ticket.requester_id, ticket.submitter_id, ticket.assignee_id, ticket.group_id, ticket.organization_id, ticket.tags, ticket.via.channel, ticket.due_at, ticket.created_at, ticket.updated_at]
+    params:
+      - {name: id, type: integer, required: true}
+  - name: list_ticket_comments
+    description: The conversation of a ticket, public replies and internal notes.
+    path: /tickets/{id}/comments.json
+    paginate: true
+    items: comments
+    pick: [id, author_id, body, public, created_at, attachments.file_name, attachments.content_url]
+    params:
+      - {name: id, type: integer, required: true}
+      - {name: page_size, as: "page[size]", type: integer, default: 100}
+      - {name: page_after, as: "page[after]", description: "Where to continue: the page[after] value a previous call reported under next."}
+  - name: create_ticket
+    description: Open a ticket.
+    method: POST
+    path: /tickets.json
+    pick: [ticket.id, ticket.subject, ticket.status, ticket.url]
+    params:
+      - {name: subject, as: ticket.subject, required: true}
+      - {name: comment, as: ticket.comment.body, required: true, description: The first message of the ticket.}
+      - {name: public, as: ticket.comment.public, type: boolean, description: false makes the first message an internal note.}
+      - {name: requester_id, as: ticket.requester_id, type: integer, description: "User the ticket is for; the connection's user when left out."}
+      - {name: requester_email, as: ticket.requester.email, description: "Instead of requester_id: the requester's address (a user is created when unknown)."}
+      - {name: requester_name, as: ticket.requester.name}
+      - {name: assignee_id, as: ticket.assignee_id, type: integer}
+      - {name: group_id, as: ticket.group_id, type: integer}
+      - {name: priority, as: ticket.priority, enum: [low, normal, high, urgent]}
+      - {name: type, as: ticket.type, enum: [problem, incident, question, task]}
+      - {name: status, as: ticket.status, enum: [new, open, pending, hold, solved]}
+      - {name: tags, as: ticket.tags, type: array}
+  - name: update_ticket
+    description: Change a ticket's fields, and optionally add a reply or an internal note.
+    method: PUT
+    path: /tickets/{id}.json
+    pick: [ticket.id, ticket.subject, ticket.status, ticket.updated_at]
+    params:
+      - {name: id, type: integer, required: true}
+      - {name: comment, as: ticket.comment.body, description: Text of a reply or note to add.}
+      - {name: public, as: ticket.comment.public, type: boolean, description: "true sends the comment to the requester; false keeps it internal."}
+      - {name: subject, as: ticket.subject}
+      - {name: status, as: ticket.status, enum: [open, pending, hold, solved, closed]}
+      - {name: priority, as: ticket.priority, enum: [low, normal, high, urgent]}
+      - {name: type, as: ticket.type, enum: [problem, incident, question, task]}
+      - {name: assignee_id, as: ticket.assignee_id, type: integer}
+      - {name: group_id, as: ticket.group_id, type: integer}
+      - {name: tags, as: ticket.tags, type: array, description: Replaces all tags of the ticket.}
+  - name: delete_ticket
+    description: Delete a ticket (it stays in Deleted tickets for 30 days).
+    method: DELETE
+    path: /tickets/{id}.json
+    destructive: true
+    params:
+      - {name: id, type: integer, required: true}
+  - name: list_users
+    description: Users of the account (customers, agents and admins).
+    path: /users.json
+    paginate: true
+    items: users
+    pick: [id, name, email, role, organization_id, suspended, created_at, last_login_at]
+    params:
+      - {name: role, enum: [end-user, agent, admin]}
+      - {name: page_size, as: "page[size]", type: integer, default: 100}
+      - {name: page_after, as: "page[after]", description: "Where to continue: the page[after] value a previous call reported under next."}
+  - name: get_user
+    description: One user.
+    path: /users/{id}.json
+    pick: [user.id, user.name, user.email, user.phone, user.role, user.organization_id, user.suspended, user.time_zone, user.tags, user.notes, user.created_at, user.last_login_at]
+    params:
+      - {name: id, type: integer, required: true}
+  - name: search_users
+    description: Find users by name, email address or another property.
+    path: /users/search.json
+    items: users
+    pick: [id, name, email, role, organization_id, suspended]
+    params:
+      - {name: query, required: true, description: "A name or address, or search syntax such as \"role:agent\"."}
+      - {name: per_page, type: integer, default: 50}
+      - {name: page, type: integer}
+  - name: create_user
+    description: Create a user.
+    method: POST
+    path: /users.json
+    pick: [user.id, user.name, user.email, user.role]
+    params:
+      - {name: name, as: user.name, required: true}
+      - {name: email, as: user.email}
+      - {name: role, as: user.role, enum: [end-user, agent, admin]}
+      - {name: organization_id, as: user.organization_id, type: integer}
+      - {name: phone, as: user.phone}
+  - name: list_user_requested_tickets
+    description: Tickets a user has requested.
+    path: /users/{id}/tickets/requested.json
+    paginate: true
+    items: tickets
+    pick: [id, subject, status, priority, assignee_id, created_at, updated_at]
+    params:
+      - {name: id, type: integer, required: true}
+      - {name: page_size, as: "page[size]", type: integer, default: 100}
+      - {name: page_after, as: "page[after]", description: "Where to continue: the page[after] value a previous call reported under next."}
+  - name: list_organizations
+    description: Organizations of the account.
+    path: /organizations.json
+    paginate: true
+    items: organizations
+    pick: [id, name, domain_names, tags, created_at]
+    params:
+      - {name: page_size, as: "page[size]", type: integer, default: 100}
+      - {name: page_after, as: "page[after]", description: "Where to continue: the page[after] value a previous call reported under next."}
+  - name: get_organization
+    description: One organization.
+    path: /organizations/{id}.json
+    pick: [organization.id, organization.name, organization.domain_names, organization.details, organization.notes, organization.group_id, organization.tags, organization.created_at]
+    params:
+      - {name: id, type: integer, required: true}
+  - name: list_groups
+    description: Agent groups.
+    path: /groups.json
+    paginate: true
+    items: groups
+    pick: [id, name, description, default, deleted]
+    params:
+      - {name: page_size, as: "page[size]", type: integer, default: 100}
+      - {name: page_after, as: "page[after]", description: "Where to continue: the page[after] value a previous call reported under next."}
+  - name: list_views
+    description: Ticket views (saved filters).
+    path: /views.json
+    paginate: true
+    items: views
+    pick: [id, title, active, position]
+    params:
+      - {name: page_size, as: "page[size]", type: integer, default: 100}
+      - {name: page_after, as: "page[after]", description: "Where to continue: the page[after] value a previous call reported under next."}
+  - name: list_view_tickets
+    description: The tickets a view currently shows.
+    path: /views/{id}/tickets.json
+    paginate: true
+    items: tickets
+    pick: [id, subject, status, priority, requester_id, assignee_id, created_at, updated_at]
+    params:
+      - {name: id, type: integer, required: true}
+      - {name: page_size, as: "page[size]", type: integer, default: 100}
+      - {name: page_after, as: "page[after]", description: "Where to continue: the page[after] value a previous call reported under next."}
+  - name: list_ticket_fields
+    description: System and custom ticket fields, with the options of drop-downs.
+    path: /ticket_fields.json
+    paginate: true
+    items: ticket_fields
+    pick: [id, title, type, active, required, custom_field_options.name, custom_field_options.value]
+    params:
+      - {name: page_size, as: "page[size]", type: integer, default: 100}
+      - {name: page_after, as: "page[after]", description: "Where to continue: the page[after] value a previous call reported under next."}
+  - name: search_help_center_articles
+    description: Search the help center's articles.
+    path: /help_center/articles/search.json
+    items: results
+    pick: [id, title, html_url, section_id, draft, updated_at, snippet]
+    params:
+      - {name: query, required: true}
+      - {name: locale, description: "e.g. en-us."}
+      - {name: per_page, type: integer, default: 25}
+      - {name: page, type: integer}

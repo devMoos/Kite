@@ -1014,6 +1014,10 @@ func (c *Client) Test(ctx context.Context) error {
 	if c.P.Test == "" {
 		return errors.New("this provider has no test request; try one of its read operations")
 	}
-	_, err := c.Raw(ctx, "GET", c.P.Test, nil, nil)
+	path, err := expandVars(c.P, c.Conn, c.P.Test)
+	if err != nil {
+		return err
+	}
+	_, err = c.Raw(ctx, "GET", path, nil, nil)
 	return err
 }

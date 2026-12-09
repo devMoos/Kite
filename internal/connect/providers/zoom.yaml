@@ -1,0 +1,182 @@
+name: zoom
+title: Zoom
+docs: https://developers.zoom.us/docs/api/
+base_url: https://api.zoom.us/v2
+auth:
+  type: bearer
+  help: "An access token of a Zoom OAuth or Server-to-Server OAuth app from the Zoom App Marketplace (tokens last one hour, so signing in with the app's client ID is the practical way), with meeting, user and cloud recording scopes."
+oauth:
+  authorize_url: https://zoom.us/oauth/authorize
+  token_url: https://zoom.us/oauth/token
+  client_auth: basic
+test: /users/me
+pagination:
+  type: cursor
+  cursor_path: next_page_token
+  cursor_param: next_page_token
+operations:
+  - name: get_me
+    description: The user the token belongs to.
+    path: /users/me
+    pick: [id, email, first_name, last_name, display_name, type, timezone, pmi, personal_meeting_url, account_id]
+  - name: list_users
+    description: Users of the account (needs an admin-level scope).
+    path: /users
+    paginate: true
+    items: users
+    pick: [id, email, first_name, last_name, display_name, type, status, dept, last_login_time]
+    params:
+      - {name: status, enum: [active, inactive, pending]}
+      - {name: page_size, type: integer, default: 100, description: "At most 300."}
+  - name: get_user
+    description: One user.
+    path: /users/{user_id}
+    pick: [id, email, first_name, last_name, display_name, type, status, timezone, dept, pmi, personal_meeting_url]
+    params:
+      - {name: user_id, required: true, description: "User ID or email address, or me."}
+  - name: list_meetings
+    description: Meetings a user has scheduled.
+    path: /users/{user_id}/meetings
+    paginate: true
+    items: meetings
+    pick: [id, uuid, topic, type, start_time, duration, timezone, join_url, agenda]
+    params:
+      - {name: user_id, required: true, default: me, description: "User ID or email address, or me."}
+      - {name: type, enum: [scheduled, live, upcoming, upcoming_meetings, previous_meetings]}
+      - {name: from, description: Start day (YYYY-MM-DD).}
+      - {name: to, description: End day (YYYY-MM-DD).}
+      - {name: page_size, type: integer, default: 100, description: "At most 300."}
+  - name: get_meeting
+    description: One meeting with its settings and join address.
+    path: /meetings/{meeting_id}
+    pick: [id, uuid, topic, type, status, start_time, duration, timezone, agenda, host_id, host_email, join_url, password, settings.waiting_room, settings.join_before_host, settings.auto_recording, occurrences.occurrence_id, occurrences.start_time, occurrences.status]
+    params:
+      - {name: meeting_id, required: true}
+      - {name: occurrence_id, description: One occurrence of a recurring meeting.}
+  - name: create_meeting
+    description: Schedule a meeting for a user.
+    method: POST
+    path: /users/{user_id}/meetings
+    pick: [id, topic, start_time, duration, timezone, join_url, start_url, password]
+    params:
+      - {name: user_id, required: true, default: me, description: "User ID or email address, or me."}
+      - {name: topic, required: true}
+      - {name: type, type: integer, default: 2, description: "1 instant, 2 scheduled, 3 recurring without fixed time, 8 recurring with fixed time."}
+      - {name: start_time, description: "Start, e.g. 2025-03-01T15:00:00 in the given timezone, or with Z for UTC."}
+      - {name: duration, type: integer, description: Length in minutes.}
+      - {name: timezone, description: "e.g. Europe/Berlin; the user's own when left out."}
+      - {name: agenda}
+      - {name: password, description: "Passcode, at most 10 characters."}
+      - {name: settings, type: object, description: "Options such as {\"waiting_room\": true, \"join_before_host\": false, \"auto_recording\": \"cloud\"}."}
+  - name: update_meeting
+    description: Change a meeting's topic, time or settings.
+    method: PATCH
+    path: /meetings/{meeting_id}
+    params:
+      - {name: meeting_id, required: true}
+      - {name: occurrence_id, in: query, description: Change one occurrence only.}
+      - {name: topic}
+      - {name: start_time}
+      - {name: duration, type: integer}
+      - {name: timezone}
+      - {name: agenda}
+      - {name: password}
+      - {name: settings, type: object}
+  - name: delete_meeting
+    description: Delete (cancel) a meeting.
+    method: DELETE
+    path: /meetings/{meeting_id}
+    destructive: true
+    params:
+      - {name: meeting_id, required: true}
+      - {name: occurrence_id, description: Delete one occurrence only.}
+      - {name: schedule_for_reminder, type: boolean, description: Tell the host by email.}
+      - {name: cancel_meeting_reminder, type: boolean, description: Tell the registrants by email.}
+  - name: end_meeting
+    description: End a meeting that is running, for everyone.
+    method: PUT
+    path: /meetings/{meeting_id}/status
+    destructive: true
+    params:
+      - {name: meeting_id, required: true}
+      - {name: action, default: end, enum: [end]}
+  - name: get_meeting_invitation
+    description: The invitation text of a meeting.
+    path: /meetings/{meeting_id}/invitation
+    params:
+      - {name: meeting_id, required: true}
+  - name: list_meeting_registrants
+    description: People registered for a meeting.
+    path: /meetings/{meeting_id}/registrants
+    paginate: true
+    items: registrants
+    pick: [id, email, first_name, last_name, status, create_time, join_url]
+    params:
+      - {name: meeting_id, required: true}
+      - {name: status, enum: [pending, approved, denied]}
+      - {name: page_size, type: integer, default: 100, description: "At most 300."}
+  - name: add_meeting_registrant
+    description: Register a person for a meeting that has registration turned on.
+    method: POST
+    path: /meetings/{meeting_id}/registrants
+    pick: [id, registrant_id, join_url, start_time, topic]
+    params:
+      - {name: meeting_id, required: true}
+      - {name: email, required: true}
+      - {name: first_name, required: true}
+      - {name: last_name}
+  - name: get_past_meeting
+    description: Summary of a meeting that has ended (times, duration, number of participants).
+    path: /past_meetings/{meeting_id}
+    pick: [id, uuid, topic, host_id, user_name, user_email, start_time, end_time, duration, total_minutes, participants_count]
+    params:
+      - {name: meeting_id, required: true, description: Meeting ID (its latest instance) or the UUID of one instance.}
+  - name: list_past_meeting_participants
+    description: Who attended a meeting that has ended.
+    path: /past_meetings/{meeting_id}/participants
+    paginate: true
+    items: participants
+    pick: [id, name, user_email, join_time, leave_time, duration]
+    params:
+      - {name: meeting_id, required: true, description: Meeting ID or the UUID of one instance.}
+      - {name: page_size, type: integer, default: 100, description: "At most 300."}
+  - name: list_recordings
+    description: Cloud recordings of a user's meetings, by default of the last day.
+    path: /users/{user_id}/recordings
+    paginate: true
+    items: meetings
+    pick: [id, uuid, topic, start_time, duration, recording_count, total_size, share_url, recording_files.id, recording_files.file_type, recording_files.recording_type, recording_files.download_url]
+    params:
+      - {name: user_id, required: true, default: me, description: "User ID or email address, or me."}
+      - {name: from, description: "Start day (YYYY-MM-DD); the range may span at most a month."}
+      - {name: to, description: End day (YYYY-MM-DD).}
+      - {name: page_size, type: integer, default: 30, description: "At most 300."}
+  - name: get_meeting_recordings
+    description: The cloud recording files of one meeting.
+    path: /meetings/{meeting_id}/recordings
+    pick: [id, uuid, topic, start_time, duration, total_size, share_url, recording_files.id, recording_files.file_type, recording_files.recording_type, recording_files.file_size, recording_files.play_url, recording_files.download_url]
+    params:
+      - {name: meeting_id, required: true, description: Meeting ID or the UUID of one instance.}
+  - name: delete_meeting_recordings
+    description: Delete all cloud recording files of a meeting.
+    method: DELETE
+    path: /meetings/{meeting_id}/recordings
+    destructive: true
+    params:
+      - {name: meeting_id, required: true}
+      - {name: action, enum: [trash, delete], description: "trash (the default) can be undone for 30 days; delete is for good."}
+  - name: list_webinars
+    description: Webinars a user has scheduled.
+    path: /users/{user_id}/webinars
+    paginate: true
+    items: webinars
+    pick: [id, uuid, topic, type, start_time, duration, timezone, join_url]
+    params:
+      - {name: user_id, required: true, default: me, description: "User ID or email address, or me."}
+      - {name: page_size, type: integer, default: 100, description: "At most 300."}
+  - name: get_webinar
+    description: One webinar.
+    path: /webinars/{webinar_id}
+    pick: [id, uuid, topic, type, start_time, duration, timezone, agenda, host_id, join_url]
+    params:
+      - {name: webinar_id, required: true}

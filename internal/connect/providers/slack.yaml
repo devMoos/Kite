@@ -1,0 +1,269 @@
+name: slack
+title: Slack
+docs: https://api.slack.com/methods
+base_url: https://slack.com/api
+auth:
+  type: bearer
+  help: "A bot token (xoxb-...) from your Slack app's OAuth & Permissions page, with scopes such as channels:read, channels:history, chat:write, users:read; search needs a user token (xoxp-...) with search:read."
+oauth:
+  authorize_url: https://slack.com/oauth/v2/authorize
+  token_url: https://slack.com/api/oauth.v2.access
+  scope_separator: ","
+  scopes:
+    - channels:read
+    - groups:read
+    - im:read
+    - mpim:read
+    - channels:history
+    - groups:history
+    - im:history
+    - mpim:history
+    - channels:join
+    - channels:manage
+    - chat:write
+    - users:read
+    - users:read.email
+    - reactions:write
+    - pins:write
+    - files:read
+ok_field: ok
+error_field: error
+test: /auth.test
+pagination:
+  type: cursor
+  cursor_path: response_metadata.next_cursor
+  cursor_param: cursor
+operations:
+  - name: whoami
+    description: The workspace, user and bot the token belongs to.
+    path: /auth.test
+    pick: [team, team_id, user, user_id, bot_id, url]
+  - name: list_channels
+    description: Channels of the workspace. Public channels only unless types says otherwise.
+    path: /conversations.list
+    paginate: true
+    items: channels
+    pick: [id, name, is_private, is_archived, is_member, num_members, topic.value, purpose.value]
+    params:
+      - {name: types, description: "Comma-separated: public_channel, private_channel, mpim, im."}
+      - {name: exclude_archived, type: boolean, default: true}
+      - {name: limit, type: integer, default: 200, description: "Results per page, at most 1000."}
+  - name: list_my_channels
+    description: Conversations the token's user or bot (or another user) is a member of.
+    path: /users.conversations
+    paginate: true
+    items: channels
+    pick: [id, name, is_private, is_archived, is_im, user]
+    params:
+      - {name: user, description: "A user ID; the token's own identity when left out."}
+      - {name: types, description: "Comma-separated: public_channel, private_channel, mpim, im."}
+      - {name: exclude_archived, type: boolean, default: true}
+      - {name: limit, type: integer, default: 200}
+  - name: get_channel
+    description: One channel or conversation.
+    path: /conversations.info
+    pick: [channel.id, channel.name, channel.is_private, channel.is_archived, channel.is_member, channel.num_members, channel.topic.value, channel.purpose.value, channel.created, channel.creator]
+    params:
+      - {name: channel, required: true, description: "Channel ID, e.g. C0123456789."}
+      - {name: include_num_members, type: boolean}
+  - name: list_channel_members
+    description: User IDs of the members of a conversation.
+    path: /conversations.members
+    paginate: true
+    items: members
+    params:
+      - {name: channel, required: true, description: Channel ID.}
+      - {name: limit, type: integer, default: 200}
+  - name: list_channel_messages
+    description: Messages of a conversation, newest first. The bot must be a member of the channel.
+    path: /conversations.history
+    paginate: true
+    items: messages
+    pick: [ts, user, bot_id, subtype, text, thread_ts, reply_count, reactions.name, files.name]
+    params:
+      - {name: channel, required: true, description: Channel ID.}
+      - {name: oldest, description: Only messages after this timestamp (Unix seconds or a message ts).}
+      - {name: latest, description: Only messages before this timestamp.}
+      - {name: inclusive, type: boolean, description: Include the messages at oldest and latest themselves.}
+      - {name: limit, type: integer, default: 100, description: "Results per page, at most 999."}
+  - name: list_thread_replies
+    description: A thread, the parent message first and then its replies.
+    path: /conversations.replies
+    paginate: true
+    items: messages
+    pick: [ts, user, bot_id, text, thread_ts, reactions.name]
+    params:
+      - {name: channel, required: true, description: Channel ID.}
+      - {name: ts, required: true, description: The ts of the thread's parent message.}
+      - {name: oldest}
+      - {name: latest}
+      - {name: limit, type: integer, default: 100}
+  - name: join_channel
+    description: Make the token's bot or user a member of a public channel.
+    method: POST
+    path: /conversations.join
+    pick: [channel.id, channel.name]
+    params:
+      - {name: channel, required: true, description: Channel ID.}
+  - name: create_channel
+    description: Create a public or private channel.
+    method: POST
+    path: /conversations.create
+    pick: [channel.id, channel.name]
+    params:
+      - {name: name, required: true, description: "Lower-case, no spaces, at most 80 characters."}
+      - {name: is_private, type: boolean}
+  - name: invite_to_channel
+    description: Add users to a channel.
+    method: POST
+    path: /conversations.invite
+    pick: [channel.id, channel.name]
+    params:
+      - {name: channel, required: true, description: Channel ID.}
+      - {name: users, required: true, description: Comma-separated user IDs.}
+  - name: set_channel_topic
+    description: Change the topic of a channel.
+    method: POST
+    path: /conversations.setTopic
+    pick: [channel.id, channel.topic.value]
+    params:
+      - {name: channel, required: true, description: Channel ID.}
+      - {name: topic, required: true}
+  - name: open_direct_message
+    description: Open (or find) the direct or group message conversation with one or more users; returns its channel ID.
+    method: POST
+    path: /conversations.open
+    pick: [channel.id]
+    params:
+      - {name: users, required: true, description: Comma-separated user IDs (one for a direct message).}
+  - name: post_message
+    description: Send a message to a channel, a direct message or a thread.
+    method: POST
+    path: /chat.postMessage
+    pick: [channel, ts, message.text]
+    params:
+      - {name: channel, required: true, description: Channel ID (a user ID sends a direct message).}
+      - {name: text, description: "Message text in Slack's mrkdwn; required unless blocks are given."}
+      - {name: blocks, type: array, description: Block Kit blocks.}
+      - {name: thread_ts, description: "The ts of the parent message, to reply in its thread."}
+      - {name: reply_broadcast, type: boolean, description: Also show a thread reply in the channel.}
+      - {name: unfurl_links, type: boolean}
+  - name: post_ephemeral_message
+    description: Send a message only one user of a channel can see.
+    method: POST
+    path: /chat.postEphemeral
+    pick: [message_ts]
+    params:
+      - {name: channel, required: true, description: Channel ID.}
+      - {name: user, required: true, description: ID of the user who sees the message.}
+      - {name: text, required: true}
+      - {name: thread_ts}
+  - name: schedule_message
+    description: Send a message to a channel at a later time.
+    method: POST
+    path: /chat.scheduleMessage
+    pick: [channel, scheduled_message_id, post_at]
+    params:
+      - {name: channel, required: true, description: Channel ID.}
+      - {name: text, required: true}
+      - {name: post_at, type: integer, required: true, description: "When to send, as Unix seconds."}
+      - {name: thread_ts}
+  - name: update_message
+    description: Change the text or blocks of a message the token's bot or user posted.
+    method: POST
+    path: /chat.update
+    pick: [channel, ts, text]
+    params:
+      - {name: channel, required: true, description: Channel ID.}
+      - {name: ts, required: true, description: The ts of the message.}
+      - {name: text}
+      - {name: blocks, type: array}
+  - name: delete_message
+    description: Delete a message for good.
+    method: POST
+    path: /chat.delete
+    destructive: true
+    pick: [channel, ts]
+    params:
+      - {name: channel, required: true, description: Channel ID.}
+      - {name: ts, required: true, description: The ts of the message.}
+  - name: get_message_permalink
+    description: The permanent link of a message.
+    path: /chat.getPermalink
+    pick: [permalink]
+    params:
+      - {name: channel, required: true, description: Channel ID.}
+      - {name: message_ts, required: true, description: The ts of the message.}
+  - name: add_reaction
+    description: Add an emoji reaction to a message.
+    method: POST
+    path: /reactions.add
+    params:
+      - {name: channel, required: true, description: Channel ID.}
+      - {name: timestamp, required: true, description: The ts of the message.}
+      - {name: name, required: true, description: "Emoji name without colons, e.g. thumbsup."}
+  - name: remove_reaction
+    description: Remove the token's own emoji reaction from a message.
+    method: POST
+    path: /reactions.remove
+    params:
+      - {name: channel, required: true, description: Channel ID.}
+      - {name: timestamp, required: true, description: The ts of the message.}
+      - {name: name, required: true, description: Emoji name without colons.}
+  - name: pin_message
+    description: Pin a message to its channel.
+    method: POST
+    path: /pins.add
+    params:
+      - {name: channel, required: true, description: Channel ID.}
+      - {name: timestamp, required: true, description: The ts of the message.}
+  - name: list_users
+    description: People and bots of the workspace.
+    path: /users.list
+    paginate: true
+    items: members
+    pick: [id, name, real_name, profile.display_name, profile.email, profile.title, is_bot, deleted, tz]
+    params:
+      - {name: limit, type: integer, default: 200}
+  - name: get_user
+    description: One user.
+    path: /users.info
+    pick: [user.id, user.name, user.real_name, user.profile.display_name, user.profile.email, user.profile.title, user.is_bot, user.is_admin, user.deleted, user.tz]
+    params:
+      - {name: user, required: true, description: "User ID, e.g. U0123456789."}
+  - name: find_user_by_email
+    description: The user with an email address (needs the users:read.email scope).
+    path: /users.lookupByEmail
+    pick: [user.id, user.name, user.real_name, user.profile.display_name, user.profile.email, user.deleted]
+    params:
+      - {name: email, required: true}
+  - name: search_messages
+    description: Search messages with Slack's search syntax. Works only with a user token that has search:read, not with a bot token.
+    path: /search.messages
+    items: messages.matches
+    pick: [ts, text, username, user, channel.id, channel.name, permalink]
+    params:
+      - {name: query, required: true, description: "Search query, e.g. \"deploy in:#ops from:@ann after:2024-01-01\"."}
+      - {name: sort, enum: [score, timestamp]}
+      - {name: sort_dir, enum: [asc, desc]}
+      - {name: count, type: integer, default: 20, description: "Results per page, at most 100."}
+      - {name: page, type: integer}
+  - name: list_files
+    description: Files shared in the workspace, newest first.
+    path: /files.list
+    items: files
+    pick: [id, name, title, filetype, size, user, created, permalink]
+    params:
+      - {name: channel, description: Only files shared in this channel ID.}
+      - {name: user, description: Only files uploaded by this user ID.}
+      - {name: types, description: "Comma-separated: spaces, snippets, images, gdocs, zips, pdfs; all when left out."}
+      - {name: ts_from, description: Only files created after this Unix time.}
+      - {name: ts_to, description: Only files created before this Unix time.}
+      - {name: count, type: integer, default: 50}
+      - {name: page, type: integer}
+  - name: get_file
+    description: One file's details, with the private download address.
+    path: /files.info
+    pick: [file.id, file.name, file.title, file.filetype, file.size, file.user, file.created, file.permalink, file.url_private]
+    params:
+      - {name: file, required: true, description: "File ID, e.g. F0123456789."}

@@ -1,0 +1,175 @@
+name: sendgrid
+title: SendGrid
+docs: https://www.twilio.com/docs/sendgrid/api-reference
+base_url: https://api.sendgrid.com/v3
+auth:
+  type: bearer
+  help: "An API key from Settings, API Keys in the SendGrid app, with Mail Send access and whatever else you want to read (Suppressions, Stats, Marketing, Template Engine)."
+test: /scopes
+pagination:
+  type: offset
+  offset_param: offset
+  limit_param: limit
+operations:
+  - name: list_scopes
+    description: What the API key is allowed to do.
+    path: /scopes
+  - name: send_mail
+    description: Send an email. Answers with no content when the message is accepted.
+    method: POST
+    path: /mail/send
+    params:
+      - {name: personalizations, type: array, required: true, description: "One object per envelope, e.g. [{\"to\": [{\"email\": \"a@example.com\"}]}]; each may also carry cc, bcc, subject and dynamic_template_data."}
+      - {name: from_email, as: from.email, required: true, description: A verified sender address.}
+      - {name: from_name, as: from.name}
+      - {name: reply_to_email, as: reply_to.email}
+      - {name: subject, description: Required unless a template or the personalizations give one.}
+      - {name: content, type: array, description: "Bodies, e.g. [{\"type\": \"text/plain\", \"value\": \"Hello\"}]; text/plain must come before text/html."}
+      - {name: template_id, description: "A dynamic template (ID starts with d-) to use instead of content."}
+      - {name: categories, type: array, description: Up to 10 category names for statistics.}
+      - {name: send_at, type: integer, description: "Unix time to send at, at most 72 hours ahead."}
+  - name: get_stats
+    description: Sending statistics for the account (requests, delivered, opens, clicks, bounces) per day, week or month.
+    path: /stats
+    params:
+      - {name: start_date, required: true, description: YYYY-MM-DD.}
+      - {name: end_date, description: "YYYY-MM-DD; today when left out."}
+      - {name: aggregated_by, enum: [day, week, month]}
+  - name: list_bounces
+    description: Addresses that bounced, with the reason.
+    path: /suppression/bounces
+    paginate: true
+    pick: [email, created, reason, status]
+    params:
+      - {name: start_time, type: integer, description: Only bounces after this Unix time.}
+      - {name: end_time, type: integer, description: Only bounces before this Unix time.}
+      - {name: limit, type: integer, default: 100, description: "At most 500."}
+  - name: get_bounce
+    description: The bounce record of one address.
+    path: /suppression/bounces/{email}
+    pick: [email, created, reason, status]
+    params:
+      - {name: email, required: true}
+  - name: delete_bounce
+    description: Remove an address from the bounce list, so mail to it is attempted again.
+    method: DELETE
+    path: /suppression/bounces/{email}
+    destructive: true
+    params:
+      - {name: email, required: true}
+  - name: list_blocks
+    description: Addresses whose mail was blocked by the receiving server.
+    path: /suppression/blocks
+    paginate: true
+    pick: [email, created, reason, status]
+    params:
+      - {name: start_time, type: integer}
+      - {name: end_time, type: integer}
+      - {name: limit, type: integer, default: 100, description: "At most 500."}
+  - name: list_invalid_emails
+    description: Addresses rejected as invalid.
+    path: /suppression/invalid_emails
+    paginate: true
+    pick: [email, created, reason]
+    params:
+      - {name: start_time, type: integer}
+      - {name: end_time, type: integer}
+      - {name: limit, type: integer, default: 100, description: "At most 500."}
+  - name: list_spam_reports
+    description: Addresses that marked a message as spam.
+    path: /suppression/spam_reports
+    paginate: true
+    pick: [email, created, ip]
+    params:
+      - {name: start_time, type: integer}
+      - {name: end_time, type: integer}
+      - {name: limit, type: integer, default: 100, description: "At most 500."}
+  - name: list_global_unsubscribes
+    description: Addresses that unsubscribed from all mail.
+    path: /suppression/unsubscribes
+    paginate: true
+    pick: [email, created]
+    params:
+      - {name: start_time, type: integer}
+      - {name: end_time, type: integer}
+      - {name: limit, type: integer, default: 100, description: "At most 500."}
+  - name: add_global_unsubscribes
+    description: Stop all mail to the given addresses.
+    method: POST
+    path: /asm/suppressions/global
+    params:
+      - {name: recipient_emails, type: array, required: true}
+  - name: delete_global_unsubscribe
+    description: Allow mail to an address that had unsubscribed from everything.
+    method: DELETE
+    path: /asm/suppressions/global/{email}
+    destructive: true
+    params:
+      - {name: email, required: true}
+  - name: list_unsubscribe_groups
+    description: Unsubscribe groups of the account.
+    path: /asm/groups
+    pick: [id, name, description, is_default, unsubscribes]
+  - name: list_templates
+    description: Transactional email templates.
+    path: /templates
+    items: result
+    pick: [id, name, generation, updated_at, versions.id, versions.name, versions.active, versions.subject]
+    params:
+      - {name: generations, enum: [legacy, dynamic], default: dynamic}
+      - {name: page_size, type: integer, default: 50, description: "At most 200."}
+      - {name: page_token, description: Continue from the token in _metadata of a previous answer.}
+  - name: get_template
+    description: One template with its versions and their content.
+    path: /templates/{template_id}
+    pick: [id, name, generation, versions.id, versions.name, versions.active, versions.subject, versions.html_content, versions.plain_content]
+    params:
+      - {name: template_id, required: true}
+  - name: list_verified_senders
+    description: Sender identities that have been verified.
+    path: /verified_senders
+    items: results
+    pick: [id, nickname, from_email, from_name, reply_to, verified]
+  - name: list_contact_lists
+    description: Marketing contact lists.
+    path: /marketing/lists
+    items: result
+    pick: [id, name, contact_count]
+    params:
+      - {name: page_size, type: integer, default: 100}
+  - name: create_contact_list
+    description: Create a marketing contact list.
+    method: POST
+    path: /marketing/lists
+    pick: [id, name]
+    params:
+      - {name: name, required: true}
+  - name: upsert_contacts
+    description: Add marketing contacts or update them by email address. The work is queued; the answer carries a job_id.
+    method: PUT
+    path: /marketing/contacts
+    params:
+      - {name: contacts, type: array, required: true, description: "Up to 30000 objects with email and optionally first_name, last_name, custom_fields."}
+      - {name: list_ids, type: array, description: Lists to add the contacts to.}
+  - name: search_contacts
+    description: Find marketing contacts with an SGQL condition.
+    method: POST
+    path: /marketing/contacts/search
+    read_only: true
+    items: result
+    pick: [id, email, first_name, last_name, list_ids, created_at, updated_at]
+    params:
+      - {name: query, required: true, description: "SGQL condition, e.g. \"email LIKE '%@example.com'\"."}
+  - name: get_contact
+    description: One marketing contact.
+    path: /marketing/contacts/{id}
+    pick: [id, email, first_name, last_name, list_ids, custom_fields, created_at, updated_at]
+    params:
+      - {name: id, required: true}
+  - name: list_single_sends
+    description: Marketing single sends (campaigns).
+    path: /marketing/singlesends
+    items: result
+    pick: [id, name, status, send_at, updated_at]
+    params:
+      - {name: page_size, type: integer, default: 50}

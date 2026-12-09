@@ -1,0 +1,234 @@
+name: mailchimp
+title: Mailchimp
+docs: https://mailchimp.com/developer/marketing/api/
+base_url: https://{dc}.api.mailchimp.com/3.0
+vars:
+  - {name: dc, description: "Your data center: the part after the dash of an API key (us21 in ...-us21), also the first part of the address when you are signed in."}
+auth:
+  type: bearer
+  help: "An API key from Account & billing, Extras, API keys in Mailchimp; set dc to the part of the key after the dash."
+oauth:
+  authorize_url: https://login.mailchimp.com/oauth2/authorize
+  token_url: https://login.mailchimp.com/oauth2/token
+test: /ping
+pagination:
+  type: offset
+  offset_param: offset
+  limit_param: count
+operations:
+  - name: get_account
+    description: The account the connection belongs to.
+    path: /
+    pick: [account_id, account_name, email, username, role, total_subscribers, industry_stats]
+  - name: list_audiences
+    description: Audiences (lists) of the account.
+    path: /lists
+    paginate: true
+    items: lists
+    pick: [id, name, stats.member_count, stats.unsubscribe_count, stats.open_rate, stats.click_rate, date_created]
+    params:
+      - {name: count, type: integer, default: 50, description: "Results per page, at most 1000."}
+  - name: get_audience
+    description: One audience with its statistics.
+    path: /lists/{list_id}
+    pick: [id, name, permission_reminder, campaign_defaults.from_name, campaign_defaults.from_email, stats.member_count, stats.unsubscribe_count, stats.cleaned_count, stats.open_rate, stats.click_rate, stats.last_sub_date, date_created, subscribe_url_short]
+    params:
+      - {name: list_id, required: true}
+  - name: list_members
+    description: Contacts of an audience.
+    path: /lists/{list_id}/members
+    paginate: true
+    items: members
+    pick: [id, email_address, full_name, status, tags.name, timestamp_opt, last_changed, stats.avg_open_rate, stats.avg_click_rate]
+    params:
+      - {name: list_id, required: true}
+      - {name: status, enum: [subscribed, unsubscribed, cleaned, pending, transactional, archived]}
+      - {name: since_last_changed, description: Only contacts changed after this ISO 8601 time.}
+      - {name: count, type: integer, default: 100, description: "Results per page, at most 1000."}
+  - name: get_member
+    description: One contact of an audience.
+    path: /lists/{list_id}/members/{subscriber_hash}
+    pick: [id, email_address, full_name, status, merge_fields, tags.name, language, vip, timestamp_opt, last_changed, stats.avg_open_rate, stats.avg_click_rate, source]
+    params:
+      - {name: list_id, required: true}
+      - {name: subscriber_hash, required: true, description: "The MD5 hash of the lower-case email address; the address itself is accepted too."}
+  - name: search_members
+    description: Find contacts by email address or name, in one audience or all.
+    path: /search-members
+    pick: [exact_matches.members.id, exact_matches.members.email_address, exact_matches.members.full_name, exact_matches.members.status, exact_matches.members.list_id, full_search.members.id, full_search.members.email_address, full_search.members.full_name, full_search.members.status, full_search.members.list_id]
+    params:
+      - {name: query, required: true}
+      - {name: list_id, description: Search only this audience.}
+  - name: add_member
+    description: Add a contact to an audience. Fails when the address is already there; use upsert_member then.
+    method: POST
+    path: /lists/{list_id}/members
+    pick: [id, email_address, status]
+    params:
+      - {name: list_id, required: true}
+      - {name: email_address, required: true}
+      - {name: status, required: true, enum: [subscribed, unsubscribed, cleaned, pending, transactional], description: pending sends a confirmation email first.}
+      - {name: merge_fields, type: object, description: "Audience fields, e.g. {\"FNAME\": \"Ann\", \"LNAME\": \"Lee\"}."}
+      - {name: tags, type: array, description: Tag names.}
+      - {name: language}
+  - name: upsert_member
+    description: Add a contact to an audience or update the one with that address.
+    method: PUT
+    path: /lists/{list_id}/members/{subscriber_hash}
+    pick: [id, email_address, status]
+    params:
+      - {name: list_id, required: true}
+      - {name: subscriber_hash, required: true, description: "The MD5 hash of the lower-case email address; the address itself is accepted too."}
+      - {name: email_address, required: true}
+      - {name: status_if_new, required: true, enum: [subscribed, unsubscribed, cleaned, pending, transactional]}
+      - {name: status, enum: [subscribed, unsubscribed, cleaned, pending, transactional], description: Also change the status of a contact that exists.}
+      - {name: merge_fields, type: object}
+  - name: update_member
+    description: Change a contact's status or fields.
+    method: PATCH
+    path: /lists/{list_id}/members/{subscriber_hash}
+    pick: [id, email_address, status]
+    params:
+      - {name: list_id, required: true}
+      - {name: subscriber_hash, required: true}
+      - {name: email_address}
+      - {name: status, enum: [subscribed, unsubscribed, cleaned, pending]}
+      - {name: merge_fields, type: object}
+      - {name: language}
+      - {name: vip, type: boolean}
+  - name: update_member_tags
+    description: Add tags to a contact or remove them.
+    method: POST
+    path: /lists/{list_id}/members/{subscriber_hash}/tags
+    params:
+      - {name: list_id, required: true}
+      - {name: subscriber_hash, required: true}
+      - {name: tags, type: array, required: true, description: "Objects such as {\"name\": \"vip\", \"status\": \"active\"}; status inactive removes the tag."}
+  - name: archive_member
+    description: Archive a contact; it can be added again later.
+    method: DELETE
+    path: /lists/{list_id}/members/{subscriber_hash}
+    destructive: true
+    params:
+      - {name: list_id, required: true}
+      - {name: subscriber_hash, required: true}
+  - name: delete_member_permanently
+    description: Erase a contact and its personal data for good; the address cannot be imported again.
+    method: POST
+    path: /lists/{list_id}/members/{subscriber_hash}/actions/delete-permanent
+    destructive: true
+    params:
+      - {name: list_id, required: true}
+      - {name: subscriber_hash, required: true}
+  - name: list_segments
+    description: Segments and tags of an audience.
+    path: /lists/{list_id}/segments
+    paginate: true
+    items: segments
+    pick: [id, name, type, member_count, created_at, updated_at]
+    params:
+      - {name: list_id, required: true}
+      - {name: type, enum: [saved, static, fuzzy]}
+      - {name: count, type: integer, default: 100}
+  - name: list_merge_fields
+    description: The fields contacts of an audience have (FNAME, LNAME and custom ones).
+    path: /lists/{list_id}/merge-fields
+    paginate: true
+    items: merge_fields
+    pick: [merge_id, tag, name, type, required, default_value]
+    params:
+      - {name: list_id, required: true}
+      - {name: count, type: integer, default: 100}
+  - name: list_campaigns
+    description: Email campaigns.
+    path: /campaigns
+    paginate: true
+    items: campaigns
+    pick: [id, web_id, type, status, settings.title, settings.subject_line, recipients.list_id, recipients.list_name, emails_sent, send_time, create_time, archive_url, report_summary.open_rate, report_summary.click_rate]
+    params:
+      - {name: status, enum: [save, paused, schedule, sending, sent]}
+      - {name: type, enum: [regular, plaintext, absplit, rss, variate]}
+      - {name: list_id, description: Only campaigns sent to this audience.}
+      - {name: since_send_time, description: Only campaigns sent after this ISO 8601 time.}
+      - {name: sort_field, enum: [create_time, send_time]}
+      - {name: sort_dir, enum: [ASC, DESC]}
+      - {name: count, type: integer, default: 50, description: "Results per page, at most 1000."}
+  - name: get_campaign
+    description: One campaign.
+    path: /campaigns/{campaign_id}
+    pick: [id, web_id, type, status, settings.title, settings.subject_line, settings.preview_text, settings.from_name, settings.reply_to, recipients.list_id, recipients.list_name, recipients.recipient_count, emails_sent, send_time, create_time, archive_url]
+    params:
+      - {name: campaign_id, required: true}
+  - name: create_campaign
+    description: Draft a campaign; set_campaign_content gives it a body and send_campaign sends it.
+    method: POST
+    path: /campaigns
+    pick: [id, web_id, status]
+    params:
+      - {name: type, required: true, enum: [regular, plaintext], default: regular}
+      - {name: list_id, as: recipients.list_id, description: Audience to send to.}
+      - {name: subject_line, as: settings.subject_line}
+      - {name: preview_text, as: settings.preview_text}
+      - {name: title, as: settings.title, description: Internal name of the campaign.}
+      - {name: from_name, as: settings.from_name}
+      - {name: reply_to, as: settings.reply_to, description: A verified sender address.}
+  - name: get_campaign_content
+    description: The HTML and plain-text body of a campaign.
+    path: /campaigns/{campaign_id}/content
+    pick: [html, plain_text]
+    params:
+      - {name: campaign_id, required: true}
+  - name: set_campaign_content
+    description: Set the body of a draft campaign.
+    method: PUT
+    path: /campaigns/{campaign_id}/content
+    pick: [plain_text]
+    params:
+      - {name: campaign_id, required: true}
+      - {name: html, description: The whole email as HTML.}
+      - {name: plain_text}
+      - {name: template_id, as: template.id, type: integer, description: Use a saved template instead of html.}
+  - name: send_test_email
+    description: Send a test of a campaign to a few addresses.
+    method: POST
+    path: /campaigns/{campaign_id}/actions/test
+    params:
+      - {name: campaign_id, required: true}
+      - {name: test_emails, type: array, required: true}
+      - {name: send_type, required: true, enum: [html, plaintext], default: html}
+  - name: schedule_campaign
+    description: Schedule a campaign to go out to its audience at a given time.
+    method: POST
+    path: /campaigns/{campaign_id}/actions/schedule
+    params:
+      - {name: campaign_id, required: true}
+      - {name: schedule_time, required: true, description: "ISO 8601 time in UTC, on a quarter hour."}
+  - name: send_campaign
+    description: Send a campaign to its whole audience now. This cannot be undone.
+    method: POST
+    path: /campaigns/{campaign_id}/actions/send
+    destructive: true
+    params:
+      - {name: campaign_id, required: true}
+  - name: delete_campaign
+    description: Delete a campaign.
+    method: DELETE
+    path: /campaigns/{campaign_id}
+    destructive: true
+    params:
+      - {name: campaign_id, required: true}
+  - name: get_campaign_report
+    description: Results of a sent campaign (opens, clicks, bounces, unsubscribes).
+    path: /reports/{campaign_id}
+    pick: [id, campaign_title, subject_line, list_name, emails_sent, send_time, opens.unique_opens, opens.open_rate, clicks.unique_clicks, clicks.click_rate, bounces.hard_bounces, bounces.soft_bounces, unsubscribed, abuse_reports]
+    params:
+      - {name: campaign_id, required: true}
+  - name: list_templates
+    description: Email templates of the account.
+    path: /templates
+    paginate: true
+    items: templates
+    pick: [id, name, type, active, date_created, date_edited]
+    params:
+      - {name: type, description: "e.g. user for your own templates."}
+      - {name: count, type: integer, default: 50}

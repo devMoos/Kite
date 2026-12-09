@@ -1,0 +1,189 @@
+name: resend
+title: Resend
+docs: https://resend.com/docs/api-reference/introduction
+base_url: https://api.resend.com
+auth:
+  type: bearer
+  help: "An API key from the API Keys page of the Resend dashboard; a key with full access is needed for everything except sending."
+test: /domains
+operations:
+  - name: send_email
+    description: Send an email. Give html or text.
+    method: POST
+    path: /emails
+    pick: [id]
+    params:
+      - {name: from, required: true, description: "Sender on a verified domain, e.g. \"Ann <ann@example.com>\"."}
+      - {name: to, type: array, required: true, description: Up to 50 recipient addresses.}
+      - {name: subject, required: true}
+      - {name: html}
+      - {name: text}
+      - {name: cc, type: array}
+      - {name: bcc, type: array}
+      - {name: reply_to, type: array}
+      - {name: scheduled_at, description: "Send later: an ISO 8601 time."}
+      - {name: tags, type: array, description: "Objects with name and value, for filtering later."}
+  - name: list_emails
+    description: Emails sent by the account, newest first.
+    path: /emails
+    items: data
+    pick: [id, from, to, subject, created_at, last_event, scheduled_at]
+    params:
+      - {name: limit, type: integer, default: 20, description: "At most 100."}
+      - {name: after, description: Continue after this email ID.}
+      - {name: before, description: Only emails before this email ID.}
+  - name: get_email
+    description: One sent email with its content and latest delivery event.
+    path: /emails/{id}
+    pick: [id, from, to, cc, bcc, reply_to, subject, text, html, created_at, last_event, scheduled_at]
+    params:
+      - {name: id, required: true}
+  - name: reschedule_email
+    description: Change the time a scheduled email goes out.
+    method: PATCH
+    path: /emails/{id}
+    pick: [id]
+    params:
+      - {name: id, required: true}
+      - {name: scheduled_at, required: true, description: ISO 8601 time.}
+  - name: cancel_email
+    description: Cancel a scheduled email that has not gone out yet.
+    method: POST
+    path: /emails/{id}/cancel
+    destructive: true
+    pick: [id]
+    params:
+      - {name: id, required: true}
+  - name: list_domains
+    description: Sending domains of the account.
+    path: /domains
+    items: data
+    pick: [id, name, status, region, created_at]
+  - name: get_domain
+    description: One domain with the DNS records it needs.
+    path: /domains/{id}
+    pick: [id, name, status, region, created_at, records.record, records.type, records.name, records.value, records.status]
+    params:
+      - {name: id, required: true}
+  - name: create_domain
+    description: Add a sending domain; the answer lists the DNS records to create.
+    method: POST
+    path: /domains
+    pick: [id, name, status, region, records.record, records.type, records.name, records.value]
+    params:
+      - {name: name, required: true, description: "Domain name, e.g. mail.example.com."}
+      - {name: region, enum: [us-east-1, eu-west-1, sa-east-1, ap-northeast-1]}
+  - name: verify_domain
+    description: Ask Resend to check a domain's DNS records now.
+    method: POST
+    path: /domains/{id}/verify
+    params:
+      - {name: id, required: true}
+  - name: delete_domain
+    description: Remove a sending domain.
+    method: DELETE
+    path: /domains/{id}
+    destructive: true
+    params:
+      - {name: id, required: true}
+  - name: list_api_keys
+    description: API keys of the account (names and IDs, not the keys themselves).
+    path: /api-keys
+    items: data
+    pick: [id, name, created_at]
+  - name: list_audiences
+    description: Audiences (contact lists).
+    path: /audiences
+    items: data
+    pick: [id, name, created_at]
+  - name: create_audience
+    description: Create an audience.
+    method: POST
+    path: /audiences
+    pick: [id, name]
+    params:
+      - {name: name, required: true}
+  - name: delete_audience
+    description: Delete an audience.
+    method: DELETE
+    path: /audiences/{id}
+    destructive: true
+    params:
+      - {name: id, required: true}
+  - name: list_contacts
+    description: Contacts of an audience.
+    path: /audiences/{audience_id}/contacts
+    items: data
+    pick: [id, email, first_name, last_name, unsubscribed, created_at]
+    params:
+      - {name: audience_id, required: true}
+  - name: get_contact
+    description: One contact of an audience.
+    path: /audiences/{audience_id}/contacts/{id}
+    pick: [id, email, first_name, last_name, unsubscribed, created_at]
+    params:
+      - {name: audience_id, required: true}
+      - {name: id, required: true, description: Contact ID or email address.}
+  - name: create_contact
+    description: Add a contact to an audience.
+    method: POST
+    path: /audiences/{audience_id}/contacts
+    pick: [id]
+    params:
+      - {name: audience_id, required: true}
+      - {name: email, required: true}
+      - {name: first_name}
+      - {name: last_name}
+      - {name: unsubscribed, type: boolean}
+  - name: update_contact
+    description: Change a contact's name or subscription state.
+    method: PATCH
+    path: /audiences/{audience_id}/contacts/{id}
+    pick: [id]
+    params:
+      - {name: audience_id, required: true}
+      - {name: id, required: true, description: Contact ID or email address.}
+      - {name: first_name}
+      - {name: last_name}
+      - {name: unsubscribed, type: boolean}
+  - name: delete_contact
+    description: Remove a contact from an audience.
+    method: DELETE
+    path: /audiences/{audience_id}/contacts/{id}
+    destructive: true
+    params:
+      - {name: audience_id, required: true}
+      - {name: id, required: true, description: Contact ID or email address.}
+  - name: list_broadcasts
+    description: Broadcasts (emails to a whole audience).
+    path: /broadcasts
+    items: data
+    pick: [id, name, audience_id, status, created_at, scheduled_at, sent_at]
+  - name: get_broadcast
+    description: One broadcast.
+    path: /broadcasts/{id}
+    pick: [id, name, audience_id, from, subject, reply_to, preview_text, status, created_at, scheduled_at, sent_at]
+    params:
+      - {name: id, required: true}
+  - name: create_broadcast
+    description: Draft a broadcast for an audience; send_broadcast sends it.
+    method: POST
+    path: /broadcasts
+    pick: [id]
+    params:
+      - {name: audience_id, required: true}
+      - {name: from, required: true}
+      - {name: subject, required: true}
+      - {name: html}
+      - {name: text}
+      - {name: name, description: A name for your own reference.}
+      - {name: reply_to, type: array}
+  - name: send_broadcast
+    description: Send a drafted broadcast to its whole audience, now or at a given time.
+    method: POST
+    path: /broadcasts/{id}/send
+    destructive: true
+    pick: [id]
+    params:
+      - {name: id, required: true}
+      - {name: scheduled_at, description: "Send later: an ISO 8601 time."}

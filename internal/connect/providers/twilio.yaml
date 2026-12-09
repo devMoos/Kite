@@ -1,0 +1,136 @@
+name: twilio
+title: Twilio
+docs: https://www.twilio.com/docs/usage/api
+base_url: https://api.twilio.com/2010-04-01/Accounts/{account_sid}
+vars:
+  - {name: account_sid, description: "The Account SID from the Twilio Console (starts with AC)."}
+auth:
+  type: basic
+  help: "Pass the Account SID as --user and the Auth Token as the token (both on the Twilio Console start page); an API key SID with its secret works too."
+encoding: form
+test: /Balance.json
+operations:
+  - name: get_balance
+    description: The account's current balance.
+    path: /Balance.json
+    pick: [account_sid, balance, currency]
+  - name: list_messages
+    description: SMS, MMS and WhatsApp messages sent and received, newest first.
+    path: /Messages.json
+    items: messages
+    pick: [sid, from, to, body, status, direction, date_sent, num_media, error_code, error_message, price, price_unit]
+    params:
+      - {name: to, as: To, description: Only messages to this number.}
+      - {name: from, as: From, description: Only messages from this number.}
+      - {name: date_sent, as: DateSent, description: "Only messages sent on this day (YYYY-MM-DD, UTC)."}
+      - {name: date_sent_after, as: "DateSent>", description: "Only messages sent on or after this day (YYYY-MM-DD)."}
+      - {name: date_sent_before, as: "DateSent<", description: "Only messages sent on or before this day (YYYY-MM-DD)."}
+      - {name: page_size, as: PageSize, type: integer, default: 50, description: "At most 1000."}
+  - name: get_message
+    description: One message.
+    path: /Messages/{sid}.json
+    pick: [sid, from, to, body, status, direction, date_created, date_sent, num_media, num_segments, error_code, error_message, price, price_unit, messaging_service_sid]
+    params:
+      - {name: sid, required: true, description: "Message SID (starts with SM or MM)."}
+  - name: send_message
+    description: Send an SMS, MMS or WhatsApp message. Give either from or messaging_service_sid.
+    method: POST
+    path: /Messages.json
+    pick: [sid, from, to, status, date_created]
+    params:
+      - {name: to, as: To, required: true, description: "Recipient in E.164 form (+15551234567), or whatsapp:+15551234567."}
+      - {name: from, as: From, description: A Twilio number or sender that belongs to the account.}
+      - {name: messaging_service_sid, as: MessagingServiceSid, description: "Messaging Service to send from (starts with MG)."}
+      - {name: body, as: Body, description: "Message text, at most 1600 characters."}
+      - {name: media_url, as: MediaUrl, type: array, description: Public addresses of media to attach (MMS and WhatsApp).}
+      - {name: status_callback, as: StatusCallback, description: Address Twilio reports delivery status to.}
+  - name: delete_message
+    description: Delete a message record from the account for good.
+    method: DELETE
+    path: /Messages/{sid}.json
+    destructive: true
+    params:
+      - {name: sid, required: true}
+  - name: list_message_media
+    description: Media attached to a message.
+    path: /Messages/{message_sid}/Media.json
+    items: media_list
+    pick: [sid, content_type, date_created, uri]
+    params:
+      - {name: message_sid, required: true}
+  - name: list_calls
+    description: Voice calls made and received, newest first.
+    path: /Calls.json
+    items: calls
+    pick: [sid, from, to, status, direction, start_time, end_time, duration, price, price_unit]
+    params:
+      - {name: to, as: To}
+      - {name: from, as: From}
+      - {name: status, as: Status, enum: [queued, ringing, in-progress, completed, busy, failed, no-answer, canceled]}
+      - {name: start_time_after, as: "StartTime>", description: "Only calls started on or after this day (YYYY-MM-DD)."}
+      - {name: start_time_before, as: "StartTime<", description: "Only calls started on or before this day (YYYY-MM-DD)."}
+      - {name: page_size, as: PageSize, type: integer, default: 50, description: "At most 1000."}
+  - name: get_call
+    description: One call.
+    path: /Calls/{sid}.json
+    pick: [sid, from, to, status, direction, start_time, end_time, duration, answered_by, price, price_unit, parent_call_sid]
+    params:
+      - {name: sid, required: true, description: "Call SID (starts with CA)."}
+  - name: create_call
+    description: Place an outgoing phone call. Give url or twiml to say what happens when it is answered.
+    method: POST
+    path: /Calls.json
+    pick: [sid, from, to, status]
+    params:
+      - {name: to, as: To, required: true, description: "Number to call, in E.164 form."}
+      - {name: from, as: From, required: true, description: A Twilio number or verified caller ID of the account.}
+      - {name: url, as: Url, description: Address that returns the TwiML instructions for the call.}
+      - {name: twiml, as: Twiml, description: "TwiML instructions given directly, e.g. <Response><Say>Hello</Say></Response>."}
+      - {name: status_callback, as: StatusCallback}
+      - {name: record, as: Record, type: boolean}
+  - name: update_call
+    description: End a call in progress, cancel a queued one, or redirect it to new instructions.
+    method: POST
+    path: /Calls/{sid}.json
+    pick: [sid, status]
+    params:
+      - {name: sid, required: true}
+      - {name: status, as: Status, enum: [canceled, completed], description: "canceled stops a queued or ringing call; completed hangs up a call in progress."}
+      - {name: url, as: Url, description: Address of new TwiML instructions.}
+      - {name: twiml, as: Twiml, description: New TwiML instructions given directly.}
+  - name: delete_call
+    description: Delete a call record from the account for good.
+    method: DELETE
+    path: /Calls/{sid}.json
+    destructive: true
+    params:
+      - {name: sid, required: true}
+  - name: list_recordings
+    description: Call recordings of the account.
+    path: /Recordings.json
+    items: recordings
+    pick: [sid, call_sid, status, duration, date_created, source, uri]
+    params:
+      - {name: call_sid, as: CallSid, description: Only recordings of this call.}
+      - {name: page_size, as: PageSize, type: integer, default: 50}
+  - name: list_phone_numbers
+    description: Phone numbers the account owns.
+    path: /IncomingPhoneNumbers.json
+    items: incoming_phone_numbers
+    pick: [sid, phone_number, friendly_name, capabilities, sms_url, voice_url, date_created]
+    params:
+      - {name: phone_number, as: PhoneNumber, description: Only numbers matching this one.}
+      - {name: friendly_name, as: FriendlyName}
+      - {name: page_size, as: PageSize, type: integer, default: 50}
+  - name: search_available_numbers
+    description: Local phone numbers available to buy in a country.
+    path: /AvailablePhoneNumbers/{country}/Local.json
+    items: available_phone_numbers
+    pick: [phone_number, friendly_name, locality, region, postal_code, capabilities]
+    params:
+      - {name: country, required: true, description: "Two-letter country code, e.g. US."}
+      - {name: area_code, as: AreaCode, type: integer, description: Area code (US and Canada only).}
+      - {name: contains, as: Contains, description: "Pattern the number must match; * stands for any digit."}
+      - {name: sms_enabled, as: SmsEnabled, type: boolean}
+      - {name: voice_enabled, as: VoiceEnabled, type: boolean}
+      - {name: page_size, as: PageSize, type: integer, default: 20}
