@@ -36,7 +36,10 @@
   </Resources>
 
   <Applications>
-    <!-- The app: the Start menu entry opens the dashboard in its own window -->
+    <!-- One app (the Store accepts no app without a Start menu entry):
+         the Start menu entry runs kitew.exe, which opens the dashboard in its
+         own window; the alias makes kite.exe, the console build, `kite` in
+         every terminal. -->
     <Application Id="Kite" Executable="kitew.exe" EntryPoint="Windows.FullTrustApplication"
                  desktop4:SupportsMultipleInstances="true">
       <uap:VisualElements DisplayName="{{DISPLAY_NAME}}" Description="Agent runtime for coding and automation"
@@ -48,15 +51,6 @@
                          Square310x310Logo="Assets\LargeTile.png"
                          ShortName="{{DISPLAY_NAME}}" />
       </uap:VisualElements>
-    </Application>
-
-    <!-- The command line: `kite` in any terminal -->
-    <Application Id="KiteCLI" Executable="kite.exe" EntryPoint="Windows.FullTrustApplication"
-                 desktop4:Subsystem="console" desktop4:SupportsMultipleInstances="true">
-      <uap:VisualElements DisplayName="{{DISPLAY_NAME}} command line" Description="The kite command"
-                          BackgroundColor="transparent" AppListEntry="none"
-                          Square150x150Logo="Assets\Square150x150Logo.png"
-                          Square44x44Logo="Assets\Square44x44Logo.png" />
       <Extensions>
         <uap5:Extension Category="windows.appExecutionAlias" Executable="kite.exe" EntryPoint="Windows.FullTrustApplication">
           <uap5:AppExecutionAlias desktop4:Subsystem="console">
