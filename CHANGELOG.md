@@ -4,6 +4,14 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-10
+
+### Changed
+
+- **Dashboard: a plain chat look.** White background, ink buttons and a round send button, smaller titles. In a task, each message says who wrote it: You or Kite.
+- **Dashboard: first run one step at a time.** Connect a model, then pick a project in the system's folder window (or one Kite found on this computer), then describe the first task.
+- **Dashboard: simpler composer.** Pick project opens the folder window directly, and the project used last is chosen by default. The kinds of run (Ask, Review, Supervise, Security review) are now slash commands.
+
 ## [0.3.1] - 2026-12-10
 
 A calmer dashboard that is easier to find your way around, and Kite in the Windows notification area.
@@ -62,7 +70,8 @@ The first published release.
 - **SDKs.** Go client in `pkg/client`; TypeScript SDK `@devmoos/kite-sdk`.
 - **Distribution.** Binaries for Linux, macOS and Windows (amd64, arm64); `kite.exe` with icon, version information and manifest; install scripts for shell and PowerShell; container image `ghcr.io/devmoos/kite`.
 
-[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.2...HEAD
+[0.3.2]: https://github.com/devmoos/kite/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/devmoos/kite/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/devmoos/kite/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/devmoos/kite/releases/tag/v0.2.0
