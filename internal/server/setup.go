@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"regexp"
 	"sort"
 	"strings"
@@ -188,6 +189,9 @@ func (s *Server) testProvider(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ok, msg := checkProvider(r.Context(), p, key)
+	if kp := knownProviderByName(name); ok && kp != nil && kp.VerifyPath != "" && strings.TrimRight(p.BaseURL, "/") == kp.BaseURL && !keyAccepted(r.Context(), *kp, key) {
+		ok, msg = false, "the provider refused the key"
+	}
 	writeJSON(w, 200, map[string]any{"ok": ok, "error": msg})
 }
 
@@ -424,6 +428,66 @@ func (s *Server) addProvider(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 201, map[string]any{"ok": true, "name": req.Name})
+}
+
+// removeProvider takes a provider out of the configuration with its models,
+// their places in the tiers, its stored key and its last scan.
+func (s *Server) removeProvider(w http.ResponseWriter, r *http.Request) {
+	if !setupLocal(w, r) || !s.setupVault(w) {
+		return
+	}
+	name := r.PathValue("name")
+	cfgMu.Lock()
+	defer cfgMu.Unlock()
+	c := s.deps.Config
+	if _, ok := c.Providers[name]; !ok {
+		writeErr(w, 404, "no such provider")
+		return
+	}
+	providers := make(map[string]config.Provider, len(c.Providers))
+	for k, v := range c.Providers {
+		if k != name {
+			providers[k] = v
+		}
+	}
+	models := make(map[string]config.Model, len(c.Models))
+	gone := map[string]bool{}
+	for k, v := range c.Models {
+		if v.Provider == name {
+			gone[k] = true
+			continue
+		}
+		models[k] = v
+	}
+	tiers := make(map[string][]string, len(c.Tiers))
+	for k, list := range c.Tiers {
+		kept := []string{}
+		for _, n := range list {
+			if !gone[n] {
+				kept = append(kept, n)
+			}
+		}
+		tiers[k] = kept
+	}
+	next := *c
+	next.Providers, next.Models, next.Tiers = providers, models, tiers
+	if err := next.Validate(); err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	if _, err := s.deps.Vault.Delete(vault.ProviderSecret(name)); err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	c.Providers, c.Models, c.Tiers = providers, models, tiers
+	if err := c.Save(); err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	if providerName.MatchString(name) {
+		_ = os.Remove(s.catalogPath(name))
+	}
+	writeJSON(w, 200, map[string]any{"ok": true, "models_removed": len(gone)})
 }
 
 // updateSettings changes the agent defaults and saves the configuration.

@@ -2615,52 +2615,142 @@ async function renderSettings() {
     body);
   const field = (label, input, hint) => h("label", { class: "conn-field" }, h("span", {}, label), input, hint ? h("small", { class: "faint" }, hint) : null);
   let adding = false;
+  let last = null; // what the last pasted key set up
+  const open = new Set(); // providers whose model list is shown
+  const fmtCtx = (n) => n >= 1e6 ? (n / 1e6).toFixed(n % 1e6 ? 1 : 0) + "M" : Math.round(n / 1000) + "K";
+  const fmtUsd = (v) => "$" + (v < 1 ? +v.toFixed(3) : +v.toFixed(2));
+  // one model of a scan: what it is for, its window, its prices, and a switch
+  const modelRow = (prov, m, d, onChange) => {
+    let on = !!m.alias;
+    const sw = h("button", { type: "button", class: "switch" + (on ? " on" : ""), role: "switch", "aria-checked": String(on), "aria-label": "Use " + m.id, disabled: !d.local, onclick: () => {
+      api(`/setup/providers/${encodeURIComponent(prov)}/models`, { method: "POST", body: JSON.stringify({ id: m.id, use: !on }) })
+        .then(r => { on = !on; m.alias = r.alias || ""; sw.classList.toggle("on", on); sw.setAttribute("aria-checked", String(on)); toast((on ? "Kite can use " : "Kite no longer uses ") + m.id); state.models = null; onChange && onChange(); })
+        .catch(ex => toast(ex.message, true));
+    } });
+    return h("div", { class: "mcat-row" },
+      h("div", { class: "mcat-main" },
+        h("div", { class: "mcat-title" }, h("b", {}, m.name || m.id), m.name ? h("code", { class: "faint" }, m.id) : null),
+        h("div", { class: "mcat-desc muted" }, m.description),
+        h("div", { class: "mcat-meta" },
+          h("span", { "data-tip": m.context_known ? "From the provider" : "Kite's estimate" }, fmtCtx(m.context_window) + " context" + (m.context_known ? "" : " ≈")),
+          h("span", {}, m.price_known ? (m.input_usd || m.output_usd ? fmtUsd(m.input_usd) + " in / " + fmtUsd(m.output_usd) + " out per 1M" : "free") : "price not listed"),
+          m.tools === false ? h("span", { class: "bad-text" }, "no tool calls") : null,
+          ...m.tags.map(t => h("span", { class: "mcat-tag" }, t)))),
+      sw);
+  };
+  const catalogView = (prov, cat, d) => {
+    const q = h("input", { class: "mcat-q", placeholder: "Filter " + cat.models.length + " models: name, coding, vision, long context…", autocomplete: "off", spellcheck: "false" });
+    const list = h("div", { class: "mcat-list" });
+    let all = false;
+    const draw = () => {
+      const words = q.value.toLowerCase().split(/\s+/).filter(Boolean);
+      const hit = cat.models.filter(m => words.every(w => (m.id + " " + (m.name || "") + " " + m.tags.join(" ") + " " + m.description).toLowerCase().includes(w)));
+      hit.sort((a, b) => (b.alias ? 1 : 0) - (a.alias ? 1 : 0)); // the ones in use first
+      const shown = all || words.length ? hit : hit.slice(0, 40);
+      list.replaceChildren(...shown.map(m => modelRow(prov, m, d)),
+        ...(shown.length < hit.length ? [h("button", { type: "button", class: "btn small mcat-more", onclick: () => { all = true; draw(); } }, "Show all " + hit.length)] : []),
+        ...(hit.length ? [] : [h("p", { class: "muted" }, "No model matches.")]));
+    };
+    q.addEventListener("input", draw);
+    draw();
+    return h("div", { class: "mcat" },
+      h("div", { class: "mcat-head" }, q,
+        h("span", { class: "faint" }, "scanned " + rel(cat.scanned_at) + (cat.skipped ? " · " + cat.skipped + " non-chat models left out" : ""))),
+      list);
+  };
   const paint = async () => {
     const d = await api("/setup");
     const cards = [];
-    if (d.needs_setup) cards.push(h("div", { class: "card rise setup-first", style: "--i:0" },
-      h("div", { class: "card-head" }, icon("key"), h("h3", {}, "Add a model key to start")),
-      h("p", { class: "muted" }, "Kite needs at least one cloud model, or a local one running in Ollama or vLLM. Pick a provider below, open its key page, create a key and paste it here. The key is encrypted on this computer and never shown again.")));
     if (d.locked) cards.push(h("div", { class: "card rise" }, h("p", { class: "muted" }, "The vault is locked, so keys cannot be saved. Unlock it on the Secrets page.")));
+
+    // one field for any key: Kite finds the provider and the models
+    if (d.local) {
+      const key = h("input", { type: "password", placeholder: "Paste any API key: OpenRouter, OpenAI, Anthropic, Gemini, DeepSeek, Groq, xAI, Mistral, Kimi, GLM, Qwen…", autocomplete: "new-password", spellcheck: "false" });
+      const label = h("span", { class: "launch-t" }, "Connect");
+      const btn = h("button", { type: "submit", class: "btn primary" }, label);
+      const out = h("div", { class: "auto-out" });
+      const steps = ["Recognizing the key", "Scanning its models", "Setting up the agent"];
+      const go = async (e) => {
+        e.preventDefault();
+        if (!key.value.trim()) return key.focus();
+        btn.disabled = true; key.disabled = true;
+        btn.prepend(braille());
+        let i = 0; morph(label, steps[0]);
+        const tick = setInterval(() => { if (++i < steps.length) morph(label, steps[i]); }, 1400);
+        try {
+          last = await api("/setup/auto", { method: "POST", body: JSON.stringify({ key: key.value }) });
+          key.value = "";
+          open.add(last.provider);
+          state.models = null;
+          toast(last.label + " connected");
+          await paint();
+        } catch (ex) {
+          out.replaceChildren(h("p", { class: "error-text" }, ex.message));
+        } finally {
+          clearInterval(tick);
+          btn.querySelector(".braille")?.remove(); morph(label, "Connect");
+          btn.disabled = false; key.disabled = false;
+        }
+      };
+      if (last) out.replaceChildren(h("div", { class: "auto-done" },
+        h("b", {}, last.label + " connected. "),
+        h("span", {}, last.chat_models + " chat models found" + (last.found > last.chat_models ? " (of " + last.found + ")" : "") + ". The agent now uses:"),
+        h("div", { class: "auto-tiers" }, ...["strong", "standard", "fast", "long"].filter(t => last.tiers[t]).map(t => {
+          const m = last.catalog.models.find(x => x.alias === last.tiers[t]);
+          return h("span", { class: "auto-tier" }, h("small", { class: "faint" }, { strong: "hard tasks", standard: "everyday", fast: "quick steps", long: "long context" }[t]), h("b", {}, m ? (m.name || m.id) : last.tiers[t]));
+        }))));
+      cards.push(h("div", { class: "card rise" + (d.needs_setup ? " setup-first" : ""), style: "--i:0" },
+        h("div", { class: "card-head" }, icon("key"), h("h3", {}, d.needs_setup ? "Paste an API key to start" : "Add another key")),
+        h("p", { class: "muted conn-help" }, "Kite recognizes the provider, scans every model the key can use, describes each one and sets the best of them up for the agent. The key is encrypted on this computer and never shown again; it is only sent to the provider it belongs to."),
+        h("form", { class: "inline-form", onsubmit: go }, key, btn),
+        out));
+    }
 
     // providers
     const rows = d.providers.map((p, i) => {
       p.source = p.source || "";
-      const input = h("input", { type: "password", placeholder: p.ready && p.source === "vault" ? "Saved. Paste a new key to replace it" : "Paste the API key", autocomplete: "new-password", spellcheck: "false" });
       const status = h("span", { class: "conn-last" }, p.local ? tag(p.ready ? "local" : "off", p.ready ? "ok" : "") : p.ready ? tag("ready", "ok", true) : tag("no key", "warn"));
       const result = h("div", { class: "app-test", hidden: true });
       const show = (ok, msg) => { result.hidden = false; result.className = "app-test " + (ok ? "ok" : "bad"); result.replaceChildren(ok ? h("b", {}, "Works") : null, msg ? h("span", {}, msg) : null); };
       const test = () => api(`/setup/providers/${encodeURIComponent(p.name)}/test`, { method: "POST" }).then(r => show(r.ok, r.error)).catch(ex => show(false, ex.message));
-      const save = (e) => {
-        e.preventDefault();
-        if (!input.value.trim()) return input.focus();
-        api(`/setup/providers/${encodeURIComponent(p.name)}/key`, { method: "PUT", body: JSON.stringify({ key: input.value }) })
-          .then(async () => { input.value = ""; toast("Saved the " + p.name + " key"); await paint(); })
-          .catch(ex => toast(ex.message, true));
-      };
       const page = KEY_PAGES[p.name];
+      const holder = h("div", {});
+      const scan = () => {
+        holder.replaceChildren(h("p", { class: "muted mcat-wait" }, braille(), " Scanning " + p.name + "…"));
+        return api(`/setup/providers/${encodeURIComponent(p.name)}/scan`, { method: "POST" })
+          .then(cat => { open.add(p.name); holder.replaceChildren(catalogView(p.name, cat, d)); })
+          .catch(ex => holder.replaceChildren(h("p", { class: "error-text mcat-wait" }, ex.message)));
+      };
+      const showModels = () => api(`/setup/providers/${encodeURIComponent(p.name)}/models`)
+        .then(cat => holder.replaceChildren(catalogView(p.name, cat, d)))
+        .catch(() => d.local && p.ready ? scan() : holder.replaceChildren());
+      if (open.has(p.name)) showModels();
       const actions = [];
-      if (p.ready) actions.push({ label: "Test the key", icon: "check", desc: "Asks " + p.name + " for its model list", pick: test });
-      if (page) actions.push({ label: "Open the key page", icon: "open", desc: page[0].replace(/^https:\/\//, ""), pick: () => window.open(page[0], "_blank", "noopener") });
+      if (p.ready) actions.push({ label: "Scan models", icon: "search", desc: "List every model " + p.name + " offers, with what it is for", pick: scan });
+      if (p.ready && !p.local) actions.push({ label: "Test the key", icon: "check", desc: "Asks " + p.name + " for its model list", pick: test });
+      if (page) actions.push({ label: "Get a key", icon: "open", desc: page[0].replace(/^https:\/\//, ""), pick: () => window.open(page[0], "_blank", "noopener") });
       if (p.ready && p.source === "vault") actions.push({ label: "Remove the key", icon: "x", red: true, desc: "Kite stops using " + p.name, pick: () => api(`/setup/providers/${encodeURIComponent(p.name)}/key`, { method: "DELETE" }).then(() => { toast("Removed the " + p.name + " key"); paint(); }).catch(ex => toast(ex.message, true)) });
+      if (!KEY_PAGES[p.name] && p.name !== "ollama" && p.name !== "vllm") actions.push({ label: "Remove " + p.name, icon: "x", red: true, desc: "Its models and key go too", pick: () => api(`/setup/providers/${encodeURIComponent(p.name)}`, { method: "DELETE" }).then(() => { open.delete(p.name); toast("Removed " + p.name); state.models = null; paint(); }).catch(ex => toast(ex.message, true)) });
+      const toggle = p.ready ? h("button", { type: "button", class: "btn small", onclick: () => {
+        if (open.has(p.name)) { open.delete(p.name); holder.replaceChildren(); toggle.textContent = "Models"; }
+        else { open.add(p.name); toggle.textContent = "Hide"; showModels(); }
+      } }, open.has(p.name) ? "Hide" : "Models") : null;
       return h("div", { class: "agent", style: `--i:${i}` },
         h("div", { class: "agent-row", style: "cursor:default" },
           h("span", { class: "app-tile" }, PROVIDER_LOGO[p.name] ? logo(PROVIDER_LOGO[p.name], 18) : icon("cpu")),
-          h("span", { class: "t" }, h("b", {}, p.name), h("span", {}, page ? page[1] : p.base_url)),
-          h("span", { class: "muted conn-tool" }, p.models.length ? p.models.join(", ") : "no models"),
-          status,
+          h("span", { class: "t" }, h("b", {}, p.name), h("span", {}, p.ready ? (p.models.length + (p.models.length === 1 ? " model set up" : " models set up") + (p.source.startsWith("env:") ? " · key from " + p.source.slice(4) : "")) : page ? page[1] : p.base_url)),
+          status, toggle,
           d.local && actions.length ? h("button", { class: "icon-btn", "aria-label": "Actions for " + p.name, onclick: (e) => menu(e.currentTarget, actions, "right") }, icon("more")) : null),
-        !p.local && d.local && !p.source.startsWith("env:") ? h("form", { class: "inline-form setup-key", onsubmit: save }, input,
-          page ? h("button", { type: "button", class: "btn", onclick: () => window.open(page[0], "_blank", "noopener") }, icon("open"), "Get a key") : null,
-          h("button", { type: "submit", class: "btn primary" }, "Save")) : null,
-        p.source && p.source.startsWith("env:") ? h("div", { class: "app-test" }, h("span", { class: "faint" }, "From the environment variable " + p.source.slice(4))) : null,
-        result);
+        result, holder);
     });
+    const ready = d.providers.filter(p => p.ready), other = d.providers.filter(p => !p.ready);
+    const readyRows = rows.filter((_, i) => d.providers[i].ready), otherRows = rows.filter((_, i) => !d.providers[i].ready);
     cards.push(h("div", { class: "card rise", style: "--i:1" },
-      h("div", { class: "card-head" }, h("h3", {}, "Model providers"), h("span", { class: "faint" }, d.providers.filter(p => p.ready).length + " ready"), h("span", { class: "spacer" }),
-        d.local ? h("button", { type: "button", class: "btn small", onclick: () => { adding = !adding; paint(); } }, adding ? "Close" : "Add provider") : null),
+      h("div", { class: "card-head" }, h("h3", {}, "Your models"), h("span", { class: "faint" }, ready.length + " providers"), h("span", { class: "spacer" }),
+        d.local ? h("button", { type: "button", class: "btn small", onclick: () => { adding = !adding; paint(); } }, adding ? "Close" : "Model on another server") : null),
       adding && d.local ? newProviderForm() : null,
-      h("div", { class: "agents" }, ...rows),
+      h("div", { class: "agents" }, ...readyRows),
+      other.length ? h("details", { class: "mcat-other" }, h("summary", { class: "muted" }, other.length + " more providers without a key"), h("div", { class: "agents" }, ...otherRows)) : null,
       d.local ? null : h("p", { class: "muted conn-help" }, "Read-only here. Keys and settings can only be changed on the computer Kite runs on.")));
 
     // agent defaults

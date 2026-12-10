@@ -1086,3 +1086,34 @@ kbd { font-family: var(--mono); font-size: 11px; min-width: 18px; height: 18px; 
 .app-mode img, .app-mode svg { -webkit-user-drag: none; }
 .setup-form { margin-bottom: 16px; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
 .setup-form .conn-grid { align-items: start; }
+/* automatic setup and model scans */
+.auto-out:empty { display: none; }
+.auto-out { margin-top: 12px; }
+.auto-done { display: grid; gap: 8px; font-size: 13px; }
+.auto-tiers { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px; }
+.auto-tier { display: grid; gap: 2px; padding: 8px 12px; border-radius: 10px; background: var(--surface-2); }
+.auto-tier b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mcat { padding: 0 12px 12px 54px; display: grid; gap: 8px; }
+.mcat-head { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.mcat-head .faint { font-size: 12px; }
+.mcat-q { flex: 1; min-width: 220px; height: 34px; border-radius: 10px; border: 0; background: var(--surface); box-shadow: 0 0 0 1px var(--line-strong); padding: 0 12px; outline: none; font: inherit; font-size: 13px; color: inherit; }
+.mcat-q:focus { box-shadow: 0 0 0 2px var(--blue); }
+.mcat-list { display: grid; gap: 2px; max-height: 520px; overflow: auto; }
+.mcat-row { display: flex; gap: 12px; align-items: flex-start; padding: 10px 12px; border-radius: 10px; }
+.mcat-row:hover { background: var(--surface-2); }
+.mcat-main { flex: 1; min-width: 0; display: grid; gap: 4px; }
+.mcat-title { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; font-size: 13px; }
+.mcat-title b { font-weight: 500; }
+.mcat-title code { font-size: 12px; }
+.mcat-desc { font-size: 12px; line-height: 1.45; }
+.mcat-meta { display: flex; gap: 6px 12px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+.mcat-tag { padding: 0 6px; border-radius: 6px; background: var(--surface-2); color: var(--text); }
+.mcat-row:hover .mcat-tag { background: var(--surface-3); }
+.bad-text { color: var(--red); }
+.mcat-more { justify-self: start; margin: 4px 12px; }
+.mcat-wait { padding: 0 12px 12px 54px; display: flex; gap: 8px; align-items: center; font-size: 13px; }
+.mcat-other { margin-top: 8px; }
+.mcat-other summary { cursor: pointer; padding: 8px 12px; font-size: 13px; }
+@media (max-width: 720px) { .mcat, .mcat-wait { padding-left: 12px; } }
+.conn-grid > .conn-field { min-width: 0; }
+.conn-field .sel { width: 100%; }
