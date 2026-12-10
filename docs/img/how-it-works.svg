@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 230" width="960" height="230" role="img" aria-label="How Kite runs a task: compile, plan, execute, verify, repair when a check fails, learn">
+  <style>
+    .bg { fill: #ffffff; }
+    .node { fill: #f4f5f7; stroke: #e2e4e9; stroke-width: 1; }
+    .t { font: 600 15px -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #111318; }
+    .s { font: 12px -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #6b7383; }
+    .line { stroke: #d5d8de; stroke-width: 2; fill: none; }
+    .loop { stroke: #e5484d; stroke-width: 1.6; fill: none; stroke-dasharray: 4 5; }
+    .loopt { font: 12px -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #e5484d; }
+    .num { font: 600 11px ui-monospace, "SFMono-Regular", Consolas, monospace; fill: #1f8fff; }
+    .hl { fill: none; stroke: #1f8fff; stroke-width: 2; opacity: 0; }
+    .dot { fill: #1f8fff; }
+    .ok { fill: #17a34a; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0d1117; }
+      .node { fill: #161b22; stroke: #30363d; }
+      .t { fill: #f0f3f6; }
+      .s { fill: #8b949e; }
+      .line { stroke: #30363d; }
+    }
+    .hl { animation: glow 9s infinite; }
+    .n2 { animation-delay: 1.5s; } .n3 { animation-delay: 3s; } .n4 { animation-delay: 4.5s; }
+    .n5 { animation-delay: 6s; } .n6 { animation-delay: 7.5s; }
+    @keyframes glow { 0% { opacity: 0; } 3% { opacity: 1; } 14% { opacity: 1; } 18% { opacity: 0; } 100% { opacity: 0; } }
+    .loop { animation: march 1s linear infinite; }
+    @keyframes march { to { stroke-dashoffset: -9; } }
+    @media (prefers-reduced-motion: reduce) { .hl, .loop { animation: none; } .dot { display: none; } }
+  </style>
+  <rect class="bg" width="960" height="230" rx="12"/>
+
+  <!-- the path a task travels -->
+  <path id="track" class="line" d="M 90 58 H 880"/>
+
+  <!-- repair loop: verify back to execute -->
+  <path class="loop" d="M 570 132 C 570 188, 410 188, 410 136"/>
+  <polygon points="404,141 410,130 416,141" fill="#e5484d"/>
+  <text class="loopt" x="480" y="200" text-anchor="middle">a check fails → repair, within the budget</text>
+
+  <g>
+    <rect class="node" x="20" y="58" width="140" height="74" rx="12"/>
+    <rect class="hl n1" x="20" y="58" width="140" height="74" rx="12"/>
+    <text class="num" x="36" y="80">1</text>
+    <text class="t" x="36" y="102">Compile</text>
+    <text class="s" x="36" y="121">a spec with checks</text>
+  </g>
+  <g>
+    <rect class="node" x="180" y="58" width="140" height="74" rx="12"/>
+    <rect class="hl n2" x="180" y="58" width="140" height="74" rx="12"/>
+    <text class="num" x="196" y="80">2</text>
+    <text class="t" x="196" y="102">Plan</text>
+    <text class="s" x="196" y="121">steps, model per step</text>
+  </g>
+  <g>
+    <rect class="node" x="340" y="58" width="140" height="74" rx="12"/>
+    <rect class="hl n3" x="340" y="58" width="140" height="74" rx="12"/>
+    <text class="num" x="356" y="80">3</text>
+    <text class="t" x="356" y="102">Execute</text>
+    <text class="s" x="356" y="121">every action gated</text>
+  </g>
+  <g>
+    <rect class="node" x="500" y="58" width="140" height="74" rx="12"/>
+    <rect class="hl n4" x="500" y="58" width="140" height="74" rx="12"/>
+    <text class="num" x="516" y="80">4</text>
+    <text class="t" x="516" y="102">Verify</text>
+    <text class="s" x="516" y="121">spec + your tests</text>
+  </g>
+  <g>
+    <rect class="node" x="660" y="58" width="140" height="74" rx="12"/>
+    <rect class="hl n5" x="660" y="58" width="140" height="74" rx="12"/>
+    <text class="num" x="676" y="80">5</text>
+    <text class="t" x="676" y="102">Learn</text>
+    <text class="s" x="676" y="121">a lesson for next time</text>
+  </g>
+  <g>
+    <rect class="node" x="820" y="58" width="120" height="74" rx="12"/>
+    <rect class="hl n6" x="820" y="58" width="120" height="74" rx="12"/>
+    <circle class="ok" cx="844" cy="77" r="5"/>
+    <text class="t" x="836" y="102">Done</text>
+    <text class="s" x="836" y="121">verified</text>
+  </g>
+
+  <text class="s" x="20" y="34">How Kite runs a task</text>
+
+  <!-- a dot travelling along the steps -->
+  <circle class="dot" r="5">
+    <animateMotion dur="9s" repeatCount="indefinite" keyPoints="0;0;0.2025;0.2025;0.405;0.405;0.6076;0.6076;0.81;0.81;1;1" keyTimes="0;0.1;0.167;0.267;0.333;0.433;0.5;0.6;0.667;0.767;0.833;1" calcMode="linear">
+      <mpath href="#track"/>
+    </animateMotion>
+  </circle>
+</svg>
