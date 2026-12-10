@@ -188,6 +188,7 @@ func (b *Bot) handle(ctx context.Context, m Message) {
 			return
 		}
 		b.say(ctx, m.ChatID, "Continuing the last task.")
+		go b.watch(ctx, m.ChatID, last)
 	case last != "":
 		b.say(ctx, m.ChatID, "The last task is still working. /stop stops it.")
 	default:
@@ -238,8 +239,7 @@ func (b *Bot) command(ctx context.Context, m Message, text string) {
 		b.owner[sess.ID], b.last[m.ChatID] = m.ChatID, sess.ID
 		b.mu.Unlock()
 		b.say(ctx, m.ChatID, fmt.Sprintf("Started in %s (%s, up to $%.2f). Session %s.", project, b.perm, budget, sess.ID))
-		// an approval asked before this chat was linked to the session
-		b.showPending(ctx, m.ChatID, sess.ID, "")
+		go b.watch(ctx, m.ChatID, sess.ID)
 	case "/status":
 		id := rest
 		if id == "" {
@@ -298,13 +298,11 @@ func (b *Bot) notify(ctx context.Context, ev agent.Event) {
 	str := func(k string) string { v, _ := ev.Data[k].(string); return v }
 	session, kind := str("session_id"), str("kind")
 	b.mu.Lock()
-	chat, mine := b.owner[session]
+	_, mine := b.owner[session]
 	b.mu.Unlock()
-	if !mine {
-		chat = b.cfg.NotifyChat
-	}
-	if chat == "" {
-		return
+	chat := b.cfg.NotifyChat
+	if mine || chat == "" || ev.Type != "notification" {
+		return // the bot's own runs are followed by watch
 	}
 	switch kind {
 	case "approval":
@@ -327,6 +325,38 @@ func (b *Bot) notify(ctx context.Context, ev agent.Event) {
 	case "violation", "deferred", "update":
 		b.say(ctx, chat, str("title")+": "+str("body"))
 	}
+}
+
+// watch follows a run this chat started: it posts each approval and question
+// as it comes and reports the run when its turn ends. Polling, not the
+// notification stream, so nothing is missed when a run asks before the chat
+// is linked to it.
+func (b *Bot) watch(ctx context.Context, chat, session string) {
+	for {
+		b.showPending(ctx, chat, session, "")
+		if !b.be.Busy(session) {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(300 * time.Millisecond):
+		}
+	}
+	s, err := b.st.GetSession(ctx, session)
+	if err != nil {
+		return
+	}
+	label := map[string]string{store.StatusDone: "Done", store.StatusUnverified: "Finished, not verified", store.StatusFailed: "Failed",
+		store.StatusCancelled: "Stopped"}[s.Status]
+	if label == "" {
+		label = "Ended (" + s.Status + ")"
+	}
+	text := fmt.Sprintf("%s: %s ($%.4f)", label, oneLine(s.Title, 120), s.CostUSD)
+	if msg := lastMessage(ctx, b.st, session); msg != "" {
+		text += "\n\n" + msg
+	}
+	b.say(ctx, chat, text)
 }
 
 // showPending posts the approvals and questions a session waits on that
