@@ -95,11 +95,12 @@ jobs:
           MSIX_IDENTITY_NAME: ${{ vars.MSIX_IDENTITY_NAME }}
           MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER }}
           MSIX_PUBLISHER_NAME: ${{ vars.MSIX_PUBLISHER_NAME }}
+          MSIX_DISPLAY_NAME: ${{ vars.MSIX_DISPLAY_NAME || 'Kite Agent' }}
         run: |
           $ErrorActionPreference = 'Stop'
           if (-not $env:MSIX_IDENTITY_NAME -or -not $env:MSIX_PUBLISHER) { "MSIX_IDENTITY_NAME or MSIX_PUBLISHER is not set: skipping the Store package"; exit 0 }
           $name = if ($env:MSIX_PUBLISHER_NAME) { $env:MSIX_PUBLISHER_NAME } else { 'devMoos' }
-          ./scripts/packaging/msix/build.ps1 -Version $env:GITHUB_REF_NAME -Commit $env:GITHUB_SHA -Name $env:MSIX_IDENTITY_NAME -Publisher $env:MSIX_PUBLISHER -PublisherName $name
+          ./scripts/packaging/msix/build.ps1 -Version $env:GITHUB_REF_NAME -Commit $env:GITHUB_SHA -Name $env:MSIX_IDENTITY_NAME -Publisher $env:MSIX_PUBLISHER -PublisherName $name -DisplayName $env:MSIX_DISPLAY_NAME
           gh release upload $env:GITHUB_REF_NAME (Get-Item dist\*.msixbundle).FullName --clobber
   # container image on GitHub Packages: ghcr.io/<owner>/kite:<version>, :<major.minor>, :latest
   image:

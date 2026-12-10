@@ -29,7 +29,7 @@ Every step, cost and permission decision is visible in the CLI, the dashboard an
 
 | System | How |
 |---|---|
-| **Windows** | **Microsoft Store** (from v0.3.0): search for *Kite*. Signed by Microsoft and updated by the Store. Gives you the *Kite* app in the Start menu and `kite` in every terminal. |
+| **Windows** | **Microsoft Store** (from v0.3.0): search for *Kite Agent*. Signed by Microsoft and updated by the Store. Gives you *Kite Agent* in the Start menu and `kite` in every terminal. |
 | Windows, other ways | `winget install devMoos.Kite` · `scoop install https://github.com/devmoos/kite/releases/latest/download/kite.json` · [kite-windows-amd64.exe](https://github.com/devmoos/kite/releases/latest/download/kite-windows-amd64.exe) ([arm64](https://github.com/devmoos/kite/releases/latest/download/kite-windows-arm64.exe)) |
 | macOS, Linux | `brew tap devmoos/kite https://github.com/devmoos/kite && brew install kite` |
 | Linux, macOS (script) | `curl -fsSL https://raw.githubusercontent.com/devmoos/kite/HEAD/scripts/install.sh \| sh` |

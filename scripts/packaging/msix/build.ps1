@@ -7,7 +7,8 @@
 #     -Name 12345devMoos.Kite -Publisher "CN=..." -PublisherName devMoos
 #
 # -Name and -Publisher are the package identity Partner Center shows under
-# Product management > Product identity. -Tools is a folder with makeappx.exe
+# Product management > Product identity; -DisplayName is the reserved name.
+# ("Kite" alone was taken in the Store.) -Tools is a folder with makeappx.exe
 # and makepri.exe; without it the Windows SDK's are used, or the pinned
 # Microsoft.Windows.SDK.BuildTools package is downloaded from NuGet.
 # -Layout only lays the files out (dist\msix\<arch>) without packing, for
@@ -18,6 +19,7 @@ param(
     [string]$Name = 'devMoos.Kite',
     [string]$Publisher = 'CN=devMoos',
     [string]$PublisherName = 'devMoos',
+    [string]$DisplayName = 'Kite Agent',
     [string]$Out = 'dist',
     [string]$Tools = '',
     [string[]]$Arch = @('x64', 'arm64'),
@@ -95,7 +97,7 @@ foreach ($a in $Arch) {
         Remove-Item Env:GOOS, Env:GOARCH, Env:CGO_ENABLED -ErrorAction SilentlyContinue
     }
     $manifest = $template.Replace('{{NAME}}', (& $esc $Name)).Replace('{{PUBLISHER}}', (& $esc $Publisher)).
-        Replace('{{PUBLISHER_NAME}}', (& $esc $PublisherName)).Replace('{{VERSION}}', $pkgVersion).Replace('{{ARCH}}', $a)
+        Replace('{{PUBLISHER_NAME}}', (& $esc $PublisherName)).Replace('{{DISPLAY_NAME}}', (& $esc $DisplayName)).Replace('{{VERSION}}', $pkgVersion).Replace('{{ARCH}}', $a)
     [IO.File]::WriteAllText((Join-Path $dir 'AppxManifest.xml'), $manifest, (New-Object Text.UTF8Encoding $false))
     if ($Layout) { continue }
 

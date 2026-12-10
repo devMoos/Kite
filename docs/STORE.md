@@ -6,7 +6,7 @@ like any app and keeps it up to date. The package holds two programs:
 
 | File | What it is |
 |---|---|
-| `kitew.exe` | the Start menu entry *Kite*: starts `kite serve` in the background when it is not running and opens the dashboard in a window of its own (`kite app`) |
+| `kitew.exe` | the Start menu entry *Kite Agent*: starts `kite serve` in the background when it is not running and opens the dashboard in a window of its own (`kite app`) |
 | `kite.exe` | the command line: `kite` in any terminal, through an app execution alias |
 
 Both are the same Go program; `kitew.exe` is built without a console.
@@ -19,14 +19,16 @@ Both are the same Go program; `kitew.exe` is built without a console.
    [`scripts/packaging/msix/build.ps1`](../scripts/packaging/msix/build.ps1)
    and attaches it to the GitHub release.
 2. In [Partner Center](https://partner.microsoft.com/dashboard/apps-and-games/overview),
-   open Kite, start a new submission, and upload the bundle under *Packages*.
+   open Kite Agent, start a new submission, and upload the bundle under *Packages*.
 3. Submit. Certification usually takes one to three days; the Store then
    offers the update to everyone who installed Kite.
 
 ## One-time setup
 
 1. **Reserve the name.** Partner Center → *Apps and games* → *New product* →
-   *MSIX or PWA app* → name `Kite`.
+   *MSIX or PWA app* → name `Kite Agent` (`Kite` alone was taken). The
+   package's display name must be the reserved name: `build.ps1 -DisplayName`,
+   in a release the `MSIX_DISPLAY_NAME` variable (`Kite Agent` when unset).
 2. **Package identity.** *Product management* → *Product identity* shows
    `Package/Identity/Name`, `Package/Identity/Publisher` and
    `Package/Properties/PublisherDisplayName`. Store them as repository
