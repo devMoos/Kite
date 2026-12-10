@@ -250,3 +250,70 @@ func (c *Client) TestConnection(ctx context.Context, name string) error {
 func (c *Client) RemoveConnection(ctx context.Context, name string) error {
 	return c.do(ctx, http.MethodDelete, "/connections/"+url.PathEscape(name), nil, nil)
 }
+
+// Schedule is a task the server starts on a cron schedule.
+type Schedule struct {
+	Name        string     `json:"name"`
+	Cron        string     `json:"cron"`
+	Workspace   string     `json:"workspace"`
+	Task        string     `json:"task"`
+	Permission  string     `json:"permission"`
+	Mode        string     `json:"mode,omitempty"`
+	BudgetUSD   float64    `json:"budget_usd"`
+	Enabled     bool       `json:"enabled"`
+	CreatedAt   time.Time  `json:"created_at"`
+	LastRun     *time.Time `json:"last_run,omitempty"`
+	LastSession string     `json:"last_session,omitempty"`
+	LastResult  string     `json:"last_result,omitempty"` // started, skipped or failed
+	LastError   string     `json:"last_error,omitempty"`
+	NextRun     *time.Time `json:"next_run,omitempty"`
+	Running     bool       `json:"running"`
+}
+
+// AddSchedule is the body of POST /schedules. Permission is at most
+// workspace-write; BudgetUSD 0 means $1 a run.
+type AddSchedule struct {
+	Name       string  `json:"name"`
+	Cron       string  `json:"cron"`
+	Workspace  string  `json:"workspace"`
+	Task       string  `json:"task"`
+	Permission string  `json:"permission,omitempty"`
+	Mode       string  `json:"mode,omitempty"`
+	BudgetUSD  float64 `json:"budget_usd,omitempty"`
+	Disabled   bool    `json:"disabled,omitempty"`
+}
+
+// Schedules lists the scheduled tasks.
+func (c *Client) Schedules(ctx context.Context) ([]Schedule, error) {
+	var out struct {
+		Schedules []Schedule `json:"schedules"`
+	}
+	err := c.do(ctx, http.MethodGet, "/schedules", nil, &out)
+	return out.Schedules, err
+}
+
+// AddSchedule adds a scheduled task. The server accepts it only from the
+// machine it runs on.
+func (c *Client) AddSchedule(ctx context.Context, req AddSchedule) (*Schedule, error) {
+	var out Schedule
+	return &out, c.do(ctx, http.MethodPost, "/schedules", req, &out)
+}
+
+// SetScheduleEnabled switches a schedule on or off (local only).
+func (c *Client) SetScheduleEnabled(ctx context.Context, name string, enabled bool) error {
+	return c.do(ctx, http.MethodPatch, "/schedules/"+url.PathEscape(name), map[string]bool{"enabled": enabled}, nil)
+}
+
+// RunSchedule starts a schedule's task now (local only) and returns the session id.
+func (c *Client) RunSchedule(ctx context.Context, name string) (string, error) {
+	var out struct {
+		SessionID string `json:"session_id"`
+	}
+	err := c.do(ctx, http.MethodPost, "/schedules/"+url.PathEscape(name)+"/run", nil, &out)
+	return out.SessionID, err
+}
+
+// RemoveSchedule removes a schedule (local only).
+func (c *Client) RemoveSchedule(ctx context.Context, name string) error {
+	return c.do(ctx, http.MethodDelete, "/schedules/"+url.PathEscape(name), nil, nil)
+}

@@ -182,6 +182,8 @@ Calls of one step run together: everything that only reads at the same time, cha
 
 **In your editor.** `kite mcp` makes Kite an MCP server. Claude Desktop, Claude Code (`claude mcp add kite -- kite mcp`), Cursor or VS Code can hand it a task, follow it and answer its approvals, under the same workspace and permission limits as the HTTP API. See [docs/MCP.md](docs/MCP.md).
 
+**On a schedule.** `kite schedule add nightly --cron "0 2 * * 1-5" --task "update the dependencies and run the tests" --permission workspace-write` starts the task on that cron schedule while `kite serve` runs. A scheduled run gets at most `workspace-write` and $1 unless you set a budget, and it is skipped while the previous one is still going. The dashboard's Connections page lists the schedules with their next and last run. Routes: [docs/API.md](docs/API.md#schedules).
+
 **Apps.** The catalog (`kite plugin catalog`) has 23 MCP servers, from GitHub, GitLab, Slack, Notion and Stripe to Postgres, MongoDB, Redis and Kubernetes. They start in the background, so a task never waits for them, and the dashboard can test, turn off or remove each one. With many apps, their tools are looked up on demand instead of filling the prompt.
 
 ![Apps in the dashboard](docs/img/dashboard-apps.png)

@@ -58,6 +58,11 @@ func (s *Server) extraRoutes(api func(string, http.HandlerFunc)) {
 	api("PUT /secrets/{name}", s.putSecret)
 	api("DELETE /secrets/{name}", s.deleteSecret)
 	api("POST /secrets/unlock", s.unlockSecrets)
+	api("GET /schedules", s.listSchedules)
+	api("POST /schedules", s.addScheduleHTTP)
+	api("DELETE /schedules/{name}", s.removeScheduleHTTP)
+	api("PATCH /schedules/{name}", s.toggleScheduleHTTP)
+	api("POST /schedules/{name}/run", s.runScheduleHTTP)
 }
 
 // sink is where every run's events go: to the live subscribers, and to the
@@ -222,8 +227,10 @@ func (s *Server) checkUpdate(ctx context.Context, maxAge time.Duration) update.I
 	return info
 }
 
-// StartBackground starts the daily release check. It returns at once.
+// StartBackground starts the scheduler and the daily release check. It
+// returns at once.
 func (s *Server) StartBackground(ctx context.Context) {
+	go s.runScheduler(ctx)
 	if !s.deps.Config.Updates.Enabled() {
 		return
 	}

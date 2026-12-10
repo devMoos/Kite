@@ -4,6 +4,9 @@ import { parseSSE, type SSEMessage } from "./sse.js";
 import type {
   AddConnectionRequest,
   AddHookRequest,
+  AddScheduleRequest,
+  Schedule,
+  SchedulesResponse,
   Hook,
   HooksResponse,
   AddConnectionResponse,
@@ -282,6 +285,30 @@ export class KiteClient {
     return this.request("DELETE", `/hooks/${encodeURIComponent(name)}`);
   }
 
+  /** `GET /schedules`: tasks Kite starts on a cron schedule while `kite serve` runs. */
+  schedules(): Promise<SchedulesResponse> {
+    return this.request("GET", "/schedules");
+  }
+
+  /** `POST /schedules`. Local only. Permission is at most `workspace-write`. */
+  addSchedule(req: AddScheduleRequest): Promise<Schedule> {
+    return this.request("POST", "/schedules", { body: req });
+  }
+
+  /** `PATCH /schedules/{name}`. Local only. */
+  setScheduleEnabled(name: string, enabled: boolean): Promise<Schedule> {
+    return this.request("PATCH", `/schedules/${encodeURIComponent(name)}`, { body: { enabled } });
+  }
+
+  /** `POST /schedules/{name}/run`: start it now. Local only. */
+  runSchedule(name: string): Promise<{ session_id: string }> {
+    return this.request("POST", `/schedules/${encodeURIComponent(name)}/run`);
+  }
+
+  /** `DELETE /schedules/{name}`. Local only. */
+  removeSchedule(name: string): Promise<{ ok: boolean }> {
+    return this.request("DELETE", `/schedules/${encodeURIComponent(name)}`);
+  }
   /** Invariants every new run in `workspace` gets. */
   async guards(workspace: string): Promise<Guard[]> {
     const r = await this.request<{ guards: Guard[] | null }>("GET", "/guards", { query: { workspace } });

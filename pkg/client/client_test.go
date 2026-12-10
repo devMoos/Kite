@@ -90,3 +90,44 @@ func TestConnections(t *testing.T) {
 		t.Fatalf("routes: %s", got)
 	}
 }
+
+func TestSchedules(t *testing.T) {
+	var seen []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen = append(seen, r.Method+" "+r.URL.Path)
+		switch r.Method + " " + r.URL.Path {
+		case "GET /schedules":
+			fmt.Fprint(w, `{"schedules":[{"name":"nightly","cron":"0 2 * * *","enabled":true,"next_run":"2026-12-11T02:00:00Z","running":false}],"local":true}`)
+		case "POST /schedules":
+			var req AddSchedule
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			fmt.Fprintf(w, `{"name":%q,"cron":%q,"enabled":true}`, req.Name, req.Cron)
+		case "POST /schedules/nightly/run":
+			fmt.Fprint(w, `{"session_id":"ses_1"}`)
+		default:
+			fmt.Fprint(w, `{"ok":true}`)
+		}
+	}))
+	defer srv.Close()
+	ctx := context.Background()
+	c := New(srv.URL, "k")
+	list, err := c.Schedules(ctx)
+	if err != nil || len(list) != 1 || list[0].Name != "nightly" || list[0].NextRun == nil {
+		t.Fatalf("list: %+v %v", list, err)
+	}
+	if sc, err := c.AddSchedule(ctx, AddSchedule{Name: "nightly", Cron: "0 2 * * *", Workspace: "/w", Task: "t"}); err != nil || sc.Cron != "0 2 * * *" {
+		t.Fatalf("add: %+v %v", sc, err)
+	}
+	if err := c.SetScheduleEnabled(ctx, "nightly", false); err != nil {
+		t.Fatal(err)
+	}
+	if id, err := c.RunSchedule(ctx, "nightly"); err != nil || id != "ses_1" {
+		t.Fatalf("run: %q %v", id, err)
+	}
+	if err := c.RemoveSchedule(ctx, "nightly"); err != nil {
+		t.Fatal(err)
+	}
+	if got := fmt.Sprint(seen); got != "[GET /schedules POST /schedules PATCH /schedules/nightly POST /schedules/nightly/run DELETE /schedules/nightly]" {
+		t.Fatalf("routes: %s", got)
+	}
+}
