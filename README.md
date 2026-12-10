@@ -59,7 +59,7 @@ kite run "fix the failing test and run the test suite"
 kite                              # interactive session (/diff /undo /cost /mode /tools /memory)
 ```
 
-In **Settings**, paste an API key from any provider: Kite works out whose key it is, lists every model the key opens with its context, price and strengths, and picks a model for each tier. A model on your own server is added by its address.
+In **Settings**, paste an API key from any provider: Kite works out whose key it is, lists every model the key opens with its context, price and strengths, and picks a model for each tier. A model on your own server is added by its address, and so is a provider Kite does not recognize: give its address and Kite scans the models the key can use.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/settings-dark.png">

@@ -1035,6 +1035,34 @@ async function renderHome() {
   pb.focus();
 }
 
+// A provider Kite does not recognize: its name and OpenAI-compatible
+// address. Kite checks the key against {address}/models and sets up the
+// chat models it finds there.
+function customProviderForm(key, onDone, base = "") {
+  const name = h("input", { placeholder: "Name, e.g. My lab", autocomplete: "off", spellcheck: "false", "aria-label": "Provider name" });
+  const addr = h("input", { placeholder: "Address, e.g. https://api.example.com/v1", value: base, autocomplete: "off", spellcheck: "false", "aria-label": "Provider address" });
+  const k = h("input", { type: "password", value: key, placeholder: "API key", autocomplete: "new-password", spellcheck: "false", "aria-label": "API key", hidden: !!key });
+  const label = h("span", {}, "Scan models");
+  const btn = h("button", { type: "submit", class: "btn primary" }, label);
+  const err = h("p", { class: "error-text", hidden: true });
+  const submit = async (e) => {
+    e.preventDefault();
+    if (!addr.value.trim()) return addr.focus();
+    if (!k.value.trim()) return k.focus();
+    btn.disabled = true; morph(label, "Scanning…"); err.hidden = true;
+    try {
+      onDone(await api("/setup/auto", { method: "POST", body: JSON.stringify({ key: k.value, base_url: addr.value.trim(), name: name.value.trim() }) }));
+    } catch (ex) {
+      err.textContent = ex.message; err.hidden = false;
+      btn.disabled = false; morph(label, "Scan models");
+    }
+  };
+  setTimeout(() => (base ? k : addr).focus(), 60);
+  return h("form", { class: "custom-prov", onsubmit: submit },
+    h("p", { class: "custom-prov-t" }, key ? "Another provider? Give its address and Kite scans the models this key can use." : "Kite scans the models this key can use at that address."),
+    name, addr, k, h("div", { class: "custom-prov-row" }, btn), err);
+}
+
 // First run, one step on screen at a time: connect a model, pick a project
 // (the system's folder dialog), then the home's prompt is step 3.
 async function renderWelcome(needKey) {
@@ -1053,23 +1081,31 @@ async function renderWelcome(needKey) {
     const label = h("span", {}, "Connect");
     const btn = h("button", { type: "submit", class: "btn primary" }, label);
     const err = h("p", { class: "error-text", hidden: true });
+    const connected = (r) => {
+      state.models = null;
+      toast(`${r.label} connected: ${r.chat_models} models`);
+      renderHome();
+    };
+    const custom = h("div", {});
     const submit = async (e) => {
       e.preventDefault();
-      if (!key.value.trim()) return key.focus();
-      btn.disabled = key.disabled = true; morph(label, "Checking…"); err.hidden = true;
+      const v = key.value.trim();
+      if (!v) return key.focus();
+      // an address pasted here: ask for its key next to it
+      if (/^https?:\/\//i.test(v)) { key.value = ""; custom.replaceChildren(customProviderForm("", connected, v)); return; }
+      btn.disabled = key.disabled = true; morph(label, "Checking…"); err.hidden = true; custom.replaceChildren();
       try {
-        const r = await api("/setup/auto", { method: "POST", body: JSON.stringify({ key: key.value }) });
-        state.models = null;
-        toast(`${r.label} connected: ${r.chat_models} models`);
-        renderHome();
+        connected(await api("/setup/auto", { method: "POST", body: JSON.stringify({ key: v }) }));
       } catch (ex) {
         err.textContent = ex.message; err.hidden = false;
         btn.disabled = key.disabled = false; morph(label, "Connect");
+        custom.replaceChildren(customProviderForm(v, connected));
       }
     };
-    card.replaceChildren(...head("Connect a model", "Paste a key from OpenAI, Anthropic, Gemini, DeepSeek, OpenRouter or another provider. Kite recognizes it and picks the models."),
+    card.replaceChildren(...head("Connect a model", "Paste a key from OpenAI, Anthropic, Gemini, DeepSeek, OpenRouter, OpenCode or another provider. Kite recognizes it and picks the models."),
       h("form", { class: "onb-key", onsubmit: submit }, key, btn),
       err,
+      custom,
       h("p", { class: "onb-note" }, icon("shield"), h("span", {}, "Encrypted on this computer and sent only to that provider. Running models yourself? ", h("a", { href: "#/models" }, "Add Ollama or another server"), ".")));
     setTimeout(() => key.focus(), 60);
     return;
@@ -2784,7 +2820,7 @@ async function renderSettings() {
 
     // one field for any key: Kite finds the provider and the models
     if (d.local) {
-      const key = h("input", { type: "password", placeholder: "Paste any API key: OpenRouter, OpenAI, Anthropic, Gemini, DeepSeek, Groq, xAI, Mistral, Kimi, GLM, Qwen…", autocomplete: "new-password", spellcheck: "false" });
+      const key = h("input", { type: "password", placeholder: "Paste any API key: OpenRouter, OpenAI, Anthropic, Gemini, DeepSeek, Groq, xAI, Mistral, Kimi, GLM, Qwen, OpenCode…", autocomplete: "new-password", spellcheck: "false" });
       const label = h("span", { class: "launch-t" }, "Connect");
       const btn = h("button", { type: "submit", class: "btn primary" }, label);
       const out = h("div", { class: "auto-out" });
@@ -2796,15 +2832,22 @@ async function renderSettings() {
         btn.prepend(braille());
         let i = 0; morph(label, steps[0]);
         const tick = setInterval(() => { if (++i < steps.length) morph(label, steps[i]); }, 1400);
-        try {
-          last = await api("/setup/auto", { method: "POST", body: JSON.stringify({ key: key.value }) });
+        const done = async (r) => {
+          last = r;
           key.value = "";
           open.add(last.provider);
           state.models = null;
           toast(last.label + " connected");
           await paint();
+        };
+        const v = key.value.trim();
+        try {
+          // an address pasted here: ask for its key next to it
+          if (/^https?:\/\//i.test(v)) { key.value = ""; out.replaceChildren(customProviderForm("", done, v)); return; }
+          await done(await api("/setup/auto", { method: "POST", body: JSON.stringify({ key: v }) }));
         } catch (ex) {
-          out.replaceChildren(h("p", { class: "error-text" }, ex.message));
+          // a provider Kite does not know: its address finds the models
+          out.replaceChildren(h("p", { class: "error-text" }, ex.message), customProviderForm(v, done));
         } finally {
           clearInterval(tick);
           btn.querySelector(".braille")?.remove(); morph(label, "Connect");

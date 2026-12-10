@@ -1241,6 +1241,13 @@ kbd { font-family: var(--mono); font-size: 11px; min-width: 18px; height: 18px; 
 .onb-key input { flex: 1; min-width: 0; height: 40px; padding: 0 12px; border: 0; border-radius: 10px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line-strong); outline: none; }
 .onb-key input:focus { box-shadow: inset 0 0 0 1px var(--accent); }
 .onb-key .btn { height: 40px; padding: 0 16px; }
+.custom-prov { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
+.custom-prov-t { margin: 0 0 4px; color: var(--muted); font-size: 13px; line-height: 1.5; }
+.custom-prov input { height: 38px; padding: 0 12px; border: 0; border-radius: 10px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line-strong); outline: none; }
+.custom-prov input:focus { box-shadow: inset 0 0 0 1px var(--accent); }
+.custom-prov input[hidden] { display: none; }
+.custom-prov-row { display: flex; justify-content: flex-end; }
+.custom-prov .error-text { margin: 0; }
 .onb-pick { width: 100%; height: 44px; justify-content: center; font-size: 14px; }
 .onb-pick[hidden] { display: none; }
 .onb-note { display: flex; gap: 8px; margin: 16px 0 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
