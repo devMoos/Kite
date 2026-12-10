@@ -4,10 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -19,8 +23,28 @@ import (
 func TestSchedules(t *testing.T) {
 	llmSrv := writingLLM()
 	defer llmSrv.Close()
+	// a gate in front of the model holds a run while the test needs it running
+	var hold atomic.Bool
+	release := make(chan struct{})
+	target, _ := url.Parse(llmSrv.URL)
+	proxy := httputil.NewSingleHostReverseProxy(target)
+	gate := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if hold.Load() {
+			<-release
+		}
+		proxy.ServeHTTP(w, r)
+	}))
+	defer gate.Close()
+	releaseOnce := func() {
+		select {
+		case <-release:
+		default:
+			close(release)
+		}
+	}
+	defer releaseOnce()
 	cfg := config.Default()
-	cfg.Providers = map[string]config.Provider{"fake": {BaseURL: llmSrv.URL, Local: true}}
+	cfg.Providers = map[string]config.Provider{"fake": {BaseURL: gate.URL, Local: true}}
 	cfg.Models = map[string]config.Model{"fake": {Provider: "fake", ID: "f", ContextWindow: 10000, Price: config.Price{Input: 1, Output: 1}}}
 	cfg.Tiers = map[string][]string{"fast": {"fake"}, "standard": {"fake"}, "strong": {"fake"}, "long": {"fake"}}
 	off := false
@@ -162,6 +186,7 @@ func TestSchedules(t *testing.T) {
 			t.Fatalf("last_run of %s: %v", x.Name, x.LastRun)
 		}
 	}
+	hold.Store(true)
 	rec := do("POST", "/schedules/weekly/run", local, nil)
 	var started struct {
 		SessionID string `json:"session_id"`
@@ -169,12 +194,18 @@ func TestSchedules(t *testing.T) {
 	if rec.Code != 202 || json.Unmarshal(rec.Body.Bytes(), &started) != nil || started.SessionID == "" {
 		t.Fatalf("run now: %d %s", rec.Code, rec.Body)
 	}
-	// while it is still going, another start is skipped
-	if s.Busy(started.SessionID) {
-		if rec := do("POST", "/schedules/weekly/run", local, nil); rec.Code != 409 {
-			t.Errorf("second run while busy: %d %s", rec.Code, rec.Body)
-		}
+	// while it is still going (held at the model), another start is skipped
+	if !s.Busy(started.SessionID) {
+		t.Fatal("the held run is not busy")
 	}
+	if rec := do("POST", "/schedules/weekly/run", local, nil); rec.Code != 409 {
+		t.Errorf("second run while busy: %d %s", rec.Code, rec.Body)
+	}
+	if got, _ := st.GetSchedule(ctx, "weekly"); got.LastResult != "skipped" || got.LastSession != started.SessionID {
+		t.Errorf("after the skipped start: %+v", got)
+	}
+	hold.Store(false)
+	releaseOnce()
 	waitIdle(t, s, started.SessionID)
 	if sess, _ := st.GetSession(ctx, started.SessionID); sess.Permission != "read-only" {
 		t.Fatalf("default permission: %s", sess.Permission)
