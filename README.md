@@ -30,14 +30,14 @@ Every step, cost and permission decision is visible in the CLI, the dashboard an
 | System | How |
 |---|---|
 | **Windows** | **Microsoft Store** (from v0.3.0): search for *Kite Agent*. Signed by Microsoft and updated by the Store. Gives you *Kite Agent* in the Start menu and `kite` in every terminal. |
-| Windows, other ways | `winget install devMoos.Kite` · `scoop install https://github.com/devmoos/kite/releases/latest/download/kite.json` · [kite-windows-amd64.exe](https://github.com/devmoos/kite/releases/latest/download/kite-windows-amd64.exe) ([arm64](https://github.com/devmoos/kite/releases/latest/download/kite-windows-arm64.exe)) |
+| Windows, other ways | `scoop install https://github.com/devmoos/kite/releases/latest/download/kite.json` · [kite-windows-amd64.exe](https://github.com/devmoos/kite/releases/latest/download/kite-windows-amd64.exe) ([arm64](https://github.com/devmoos/kite/releases/latest/download/kite-windows-arm64.exe)) |
 | macOS, Linux | `brew tap devmoos/kite https://github.com/devmoos/kite && brew install kite` |
 | Linux, macOS (script) | `curl -fsSL https://raw.githubusercontent.com/devmoos/kite/HEAD/scripts/install.sh \| sh` |
 | Debian, Ubuntu, Fedora | the `.deb` or `.rpm` from the [latest release](https://github.com/devmoos/kite/releases/latest): `sudo apt install ./kite_*.deb` or `sudo dnf install ./kite-*.rpm` |
 | Container | `docker run -p 7878:7878 -v kite-data:/home/kite/.kite -v "$PWD:/home/kite/work" ghcr.io/devmoos/kite` |
 | From source (Go 1.26+) | `go install github.com/devmoos/kite/cmd/kite@latest` |
 
-Only the Store package is code-signed. The plain `.exe` (also through winget and Scoop) is not, so SmartScreen warns the first time, and Windows 11 with **Smart App Control** on blocks it: use the Store version there.
+Only the Store package is code-signed. The plain `.exe` (also through Scoop) is not, so SmartScreen warns the first time, and Windows 11 with **Smart App Control** on blocks it: use the Store version there.
 
 **Updates.** `kite update` says whether a newer release exists, and `kite update --install` downloads it, checks it against the release's `checksums.txt` and replaces the binary. Kite installed by the Store or a package manager is left to it; `kite update` prints the command.
 

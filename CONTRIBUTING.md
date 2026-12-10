@@ -67,7 +67,11 @@ One short summary line (at most about 72 characters), a blank line, then the rea
 3. The [release workflow](.github/workflows/release.yml) runs the tests, then publishes:
    - the binaries for Linux, macOS and Windows (`kite-windows-amd64.exe` and the others) with `checksums.txt` on the GitHub Release;
    - the container image `ghcr.io/devmoos/kite` (tags `0.3.0`, `0.3` and `latest`);
-   - the TypeScript SDK `@devmoos/kite-sdk` on GitHub Packages.
+   - the TypeScript SDK `@devmoos/kite-sdk` on GitHub Packages;
+   - `.deb` and `.rpm` packages, the Scoop manifest and winget manifests, and a pull request with the new Homebrew formula;
+   - `Kite_<version>.msixbundle` for the Microsoft Store, to upload in Partner Center ([docs/STORE.md](docs/STORE.md)).
+
+   The release text is the version's section of the changelog.
 
 Versions follow [Semantic Versioning](https://semver.org). Until 1.0, a minor version may change behaviour; the changelog says how.
 

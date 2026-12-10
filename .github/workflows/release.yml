@@ -30,9 +30,17 @@ jobs:
       # a build tool here, not a dependency of Kite
       - run: go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.41.1
       - run: NFPM="$(go env GOPATH)/bin/nfpm" ./scripts/packaging/package.sh ${{ github.ref_name }}
+      # the release text is this version's section of CHANGELOG.md
+      - name: release notes
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          awk -v v="$v" '/^## \[/ { if (on) exit; on = index($0, "[" v "]") > 0; next } on' CHANGELOG.md > notes.md
+          test -s notes.md || echo "See [CHANGELOG.md](CHANGELOG.md)." > notes.md
+          printf '\n**Install:** Microsoft Store (*Kite Agent*), Homebrew, Scoop, `.deb`/`.rpm`, or the files below. See the [README](https://github.com/devmoos/kite#install).\n' >> notes.md
       - uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           files: dist/*
+          body_path: notes.md
           generate_release_notes: true
       # the formula in Formula/ is what `brew install kite` reads from the tap:
       # propose the new one as a pull request (needs "Allow GitHub Actions to

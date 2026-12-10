@@ -4,21 +4,25 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-10
+
+Kite becomes a desktop app: it comes to the Microsoft Store as *Kite Agent*, sets itself up from any API key, and can be driven from your editor, a schedule or a chat.
+
 ### Added
 
 - **Kite in the Microsoft Store.** Windows gets an MSIX package, signed by the Store, under the name *Kite Agent*: the app in the Start menu and `kite` in every terminal. The release workflow builds `Kite_<version>.msixbundle` (x64, arm64) once the Partner Center identity is set; CI builds, installs and runs it on every pull request. See [docs/STORE.md](docs/STORE.md).
 - **`kite app`.** Opens the dashboard in a window of its own (Edge or Chrome in app mode, else the default browser), starting `kite serve` in the background first when it is not running, with an API key of its own for this computer. `kitew.exe`, the same program without a console, does this when started with no arguments.
-- **PRIVACY.md**, the privacy policy the Store listing points to.
 - **Paste any API key and Kite does the rest.** The dashboard's Settings page has one field for a key of any provider Kite knows (OpenRouter, OpenAI, Anthropic, Gemini, DeepSeek, Groq, xAI, Mistral, Kimi, GLM, Qwen, Together, Fireworks, NVIDIA, Cerebras, OpenCode). Kite recognizes the provider from the key, scans every model the key can use, describes each one (what it is for, context window, prices, tool calls) and sets the best of them up for the agent's tiers. Each provider's scanned models can be switched on and off. A model on another computer or service is added by its address alone (`192.168.1.20:11434`); a server without a key counts as local. The page also sets the default agent mode, permission, budgets, step limit, result checks and network, and the home page says when no cloud model has a key yet. In the API: `/setup`.
 - **Choosing a project.** A click on *Choose a project* opens the system's own folder dialog (Windows, macOS, Linux with zenity or kdialog). The panel beside it lists the projects Kite found on this computer by itself (folders with `.git`, `go.mod`, `package.json` and the like, most recently changed first) and a folder browser over the workspace roots. In the API: `GET /folders`, `GET /folders/projects`, `POST /folders/pick` (local only).
 - **A simpler Stats page.** Four numbers (spent, tasks, verified, median time), where the tasks went (each model's share of calls, p95 speed and price per call), one chart per day for tasks or spend, today's budget as one bar, the costliest tasks, and the tables folded under *Details*. 7, 30 or 90 days.
-- **Delete a task.** `DELETE /sessions/{id}` and *Delete task* in the dashboard remove a finished task and its history; spending and the audit log stay.
-- **Right-click menu.** The dashboard has its own context menu (copy, paste, open or delete a task, new task, settings, reload); Shift + right-click still opens the browser's. Opened as an app window (`#app`), it also hides link addresses, browser zoom and find.
 - **`kite mcp`.** Kite as an MCP server on stdio. Claude Desktop, Claude Code, Cursor and VS Code can start a task with `kite_run`, follow it with `kite_status`, and answer its approvals and questions with `kite_approve`; `kite_continue`, `kite_cancel` and `kite_sessions` are there too. The workspace roots, `server.max_permission`, approvals and the audit log apply as in the HTTP API. See `docs/MCP.md`.
 - **Scheduled tasks.** `kite schedule add|list|enable|disable|remove|run` starts a task on a cron expression (five fields, `@daily` and similar shortcuts, `CRON_TZ=` for a time zone) while `kite serve` runs. A scheduled run gets at most `workspace-write` and $1 unless it has its own budget, and it is skipped while the previous run is still going. Also in the HTTP API (`/schedules`), the Go and TypeScript clients, and the dashboard's Connections page.
 - **Telegram bot.** With a `bots.telegram` section in the config, `kite serve` runs a Telegram bot. It offers `/run <project> <task>`, `/status`, `/stop`, `/sessions` and `/projects`; approvals arrive with Allow / Always / Deny buttons, a question from the agent is answered by reply, and a message reports the finished run. The bot takes orders only from allowed user IDs, runs only in projects named in the config, and never above `workspace-write`. Its token comes from the vault (`kite connect add telegram`), and it uses long polling, so Kite needs no public address. See `docs/BOTS.md`.
 - **`kite update --install`.** Downloads the newer release for this system, checks it against the release's `checksums.txt` and replaces the binary (on Windows the old one is moved aside and removed on the next start). A binary installed by a package manager is not replaced; Kite prints the manager's command instead.
 - **Packages.** Every release also publishes `.deb` and `.rpm` packages (amd64, arm64), a Scoop manifest (`kite.json`), a Homebrew formula (`kite.rb`, proposed to `Formula/` as a pull request) and winget manifests; with the `WINGET_TOKEN` secret set, new versions go to winget-pkgs automatically. CI builds and inspects the packages on every change.
+- **Delete a task.** `DELETE /sessions/{id}` and *Delete task* in the dashboard remove a finished task and its history; spending and the audit log stay.
+- **Right-click menu.** The dashboard has its own context menu (copy, paste, open or delete a task, new task, settings, reload); Shift + right-click still opens the browser's. Opened as an app window (`#app`), it also hides link addresses, browser zoom and find.
+- **PRIVACY.md**, the privacy policy the Store listing points to.
 
 ### Fixed
 
@@ -43,5 +47,6 @@ The first published release.
 - **SDKs.** Go client in `pkg/client`; TypeScript SDK `@devmoos/kite-sdk`.
 - **Distribution.** Binaries for Linux, macOS and Windows (amd64, arm64); `kite.exe` with icon, version information and manifest; install scripts for shell and PowerShell; container image `ghcr.io/devmoos/kite`.
 
-[Unreleased]: https://github.com/devmoos/kite/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/devmoos/kite/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/devmoos/kite/releases/tag/v0.2.0
