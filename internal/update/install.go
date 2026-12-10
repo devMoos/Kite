@@ -38,6 +38,8 @@ func AssetName(version, goos, goarch string) string {
 func Manager(exe string) (name, command string) {
 	p := strings.ToLower(strings.ReplaceAll(exe, `\`, "/"))
 	switch {
+	case strings.Contains(p, "/windowsapps/"):
+		return "the Microsoft Store", "the Store app (Library > Get updates); the Store also updates it by itself"
 	case strings.Contains(p, "/cellar/") || strings.Contains(p, "/homebrew/") || strings.Contains(p, "/linuxbrew/"):
 		return "Homebrew", "brew upgrade kite"
 	case strings.Contains(p, "/scoop/apps/") || strings.Contains(p, "/scoop/shims/"):

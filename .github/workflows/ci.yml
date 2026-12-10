@@ -104,3 +104,32 @@ jobs:
           ruby -c kite.rb
           unzip -l winget-manifests.zip | grep -q 'devMoos.Kite.installer.yaml'
           sha256sum -c checksums.txt
+  # the Microsoft Store package: packed and bundled as a release does it, then
+  # installed from its layout (developer mode) and run through the `kite` alias
+  msix:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: build the bundle
+        shell: powershell
+        run: ./scripts/packaging/msix/build.ps1 -Version v0.0.0-ci -Commit ${{ github.sha }}
+      - name: install and run
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          reg add HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock /v AllowDevelopmentWithoutDevLicense /t REG_DWORD /d 1 /f
+          ./scripts/packaging/msix/build.ps1 -Version v0.0.0-ci -Arch x64 -Layout
+          Add-AppxPackage -Register dist\msix\x64\AppxManifest.xml
+          Get-AppxPackage devMoos.Kite | Format-List Name, Version, InstallLocation
+          $kite = Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\kite.exe'
+          $v = & $kite version
+          $v
+          if ($v -notmatch 'v0\.0\.0-ci') { throw "unexpected version: $v" }
+          $base = & $kite app --no-window
+          "server at $base"
+          (Invoke-WebRequest -UseBasicParsing "$base/api/health").Content
+          Get-Process kite -ErrorAction SilentlyContinue | Stop-Process -Force
