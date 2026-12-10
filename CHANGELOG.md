@@ -4,6 +4,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- **`kite update --install`.** Downloads the newer release for this system, checks it against the release's `checksums.txt` and replaces the binary (on Windows the old one is moved aside and removed on the next start). A binary installed by a package manager is not replaced; Kite prints the manager's command instead.
+- **Packages.** Every release also publishes `.deb` and `.rpm` packages (amd64, arm64), a Scoop manifest (`kite.json`), a Homebrew formula (`kite.rb`, proposed to `Formula/` as a pull request) and winget manifests; with the `WINGET_TOKEN` secret set, new versions go to winget-pkgs automatically. CI builds and inspects the packages on every change.
+
 ### Fixed
 
 - **render_page.** A Chrome that runs past its time limit (as its first start on a freshly booted, busy machine can) is stopped together with all its child processes and tried once more, instead of failing with "signal: killed" and leaving processes behind. When it also fails, the error says so plainly and shows Chrome's last real message rather than D-Bus noise.

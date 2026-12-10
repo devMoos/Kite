@@ -1,0 +1,25 @@
+# .deb and .rpm for Kite, built by scripts/packaging/package.sh with nfpm.
+# package.sh fills in ${KITE_BINARY}, ${KITE_ARCH} and ${KITE_VERSION}.
+name: kite
+arch: ${KITE_ARCH}
+platform: linux
+version: ${KITE_VERSION}
+section: devel
+priority: optional
+maintainer: devMoos <346253128+devMoos@users.noreply.github.com>
+description: |
+  A lightweight, secure, cost-aware agent runtime for coding and automation.
+  A single binary with a CLI, a web dashboard and an HTTP API.
+vendor: devMoos
+homepage: https://github.com/devmoos/kite
+license: Apache-2.0
+recommends:
+  - git
+  - bubblewrap
+suggests:
+  - ripgrep
+contents:
+  - src: ${KITE_BINARY}
+    dst: /usr/bin/kite
+    file_info:
+      mode: 0755
