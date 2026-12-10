@@ -78,12 +78,8 @@ func (s *Server) checkSchedule(in ScheduleInput) (*store.Schedule, error) {
 	if err != nil || strings.TrimSpace(in.Workspace) == "" {
 		return nil, errors.New("workspace is required")
 	}
-	// inside the roots first: a path outside them is not even looked at
-	if err := s.checkWorkspace(ws); err != nil {
+	if err := s.dirInRoots(ws); err != nil {
 		return nil, err
-	}
-	if st, err := os.Stat(ws); err != nil || !st.IsDir() {
-		return nil, errors.New("workspace does not exist or is not a directory")
 	}
 	sc.Workspace = ws
 	if sc.Permission == "" {
@@ -99,6 +95,36 @@ func (s *Server) checkSchedule(in ScheduleInput) (*store.Schedule, error) {
 		return nil, errors.New("budget_usd cannot be negative")
 	}
 	return sc, nil
+}
+
+// dirInRoots checks that ws is a directory inside one of the workspace roots.
+// The roots are checked first, and the directory is then looked at through
+// os.Root opened on its root, so the look itself cannot leave that root.
+func (s *Server) dirInRoots(ws string) error {
+	if err := s.checkWorkspace(ws); err != nil {
+		return err
+	}
+	real := filepath.Clean(ws)
+	if r, err := filepath.EvalSymlinks(real); err == nil {
+		real = r
+	}
+	for _, root := range s.workspaceRoots() {
+		rel, err := filepath.Rel(root, real)
+		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+			continue
+		}
+		r, err := os.OpenRoot(root)
+		if err != nil {
+			continue
+		}
+		st, err := r.Stat(rel)
+		r.Close()
+		if err != nil || !st.IsDir() {
+			return errors.New("workspace does not exist or is not a directory")
+		}
+		return nil
+	}
+	return errors.New("workspace does not exist or is not a directory")
 }
 
 // schedulePermission refuses what a run nobody watches may not have.
