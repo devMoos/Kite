@@ -78,11 +78,12 @@ func (s *Server) checkSchedule(in ScheduleInput) (*store.Schedule, error) {
 	if err != nil || strings.TrimSpace(in.Workspace) == "" {
 		return nil, errors.New("workspace is required")
 	}
-	if st, err := os.Stat(ws); err != nil || !st.IsDir() {
-		return nil, errors.New("workspace does not exist or is not a directory")
-	}
+	// inside the roots first: a path outside them is not even looked at
 	if err := s.checkWorkspace(ws); err != nil {
 		return nil, err
+	}
+	if st, err := os.Stat(ws); err != nil || !st.IsDir() {
+		return nil, errors.New("workspace does not exist or is not a directory")
 	}
 	sc.Workspace = ws
 	if sc.Permission == "" {

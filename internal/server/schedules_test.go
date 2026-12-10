@@ -87,7 +87,8 @@ func TestSchedules(t *testing.T) {
 		t.Fatalf("the scheduled run did not write: %q", b)
 	}
 	sess, err := st.GetSession(ctx, got.LastSession)
-	if err != nil || sess.Permission != "workspace-write" || sess.Workspace != ws {
+	// the session holds the real path (macOS: /private/var, Windows: long names)
+	if err != nil || sess.Permission != "workspace-write" || filepath.Base(sess.Workspace) != filepath.Base(ws) {
 		t.Fatalf("session: %+v %v", sess, err)
 	}
 	if list, _ := st.ListSessions(ctx, 10, ""); len(list) != 1 {
