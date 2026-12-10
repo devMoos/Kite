@@ -141,34 +141,6 @@ function el(tag, cls, ...kids) {
   for (const k of kids) if (k != null) n.append(k);
   return n;
 }
-function sceneRoute() {
-  const rows = [["deepseek", "deepseek-flash", "$0.14"], ["qwen", "qwen-plus", "$0.40"], ["ollama", "local", "$0"]];
-  return el("div", "scene s-route", el("span", "sr-pill"),
-    ...rows.map(([lg, name, price]) => el("div", "sr-row", logo(lg, 15), el("span", "", name), el("span", "sr-p", price))));
-}
-function sceneApprove() {
-  const card = el("div", "sa-card",
-    el("div", "sa-t", "Approval needed"),
-    el("code", "", "$ rm -rf build/"),
-    el("div", "sa-b", el("span", "sa-allow", "Allow"), el("span", "sa-deny", "Deny")),
-    el("div", "sa-done", icon("shield"), "Denied by you"));
-  return el("div", "scene s-approve", card);
-}
-function sceneVerify() {
-  const rows = ["Tests pass", "greet.py prints hello", "No files outside src/"];
-  return el("div", "scene s-verify", ...rows.map((t, i) => {
-    const box = el("span", "sv-box");
-    box.innerHTML = '<svg viewBox="0 0 12 12"><path d="M2.5 6.2 5 8.6 9.5 3.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-    const row = el("div", "sv-row", box, el("span", "", t));
-    row.style.setProperty("--i", i);
-    return row;
-  }));
-}
-function sceneCost() {
-  const hs = [30, 52, 38, 70, 46, 84, 60];
-  const bars = el("div", "sc-bars", ...hs.map((v, i) => { const b = el("i"); b.style.setProperty("--h", v + "%"); b.style.setProperty("--i", i); return b; }));
-  return el("div", "scene s-cost", el("div", "sc-n", el("b", "", "75%"), el("span", "", " cached")), bars);
-}
 function sceneDoc() {
   return el("div", "scene s-doc", el("div", "sd-page", el("i", "l1"), el("i", "l2 del"), el("i", "l3 add"), el("i", "l4")));
 }

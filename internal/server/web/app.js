@@ -439,6 +439,7 @@ const SLASH = [
   { cmd: "project", icon: "folder", label: "Choose project", desc: "Recent projects or a path", kind: "project" },
   { cmd: "budget", icon: "coins", label: "Budget", desc: "Per-task spending cap", kind: "tray" },
   { cmd: "verify", icon: "shieldCheck", label: "Verification on/off", desc: "Run checks before finishing", kind: "verify" },
+  ...INTENTS.filter(it => it.id !== "build").map(it => ({ cmd: it.id, icon: it.icon, label: it.label, desc: it.tip, kind: "intent", value: it.id })),
 ];
 const BUDGETS = [["", "Default"], ["0.10", "$0.10"], ["0.50", "$0.50"], ["1", "$1"], ["5", "$5"]];
 
@@ -506,13 +507,14 @@ function promptBox({ placeholder, onSubmit, recent = [], compact = false, note, 
   const pickerList = h("div", { class: "picker-list" });
   const foundList = h("div", { class: "picker-list" });
   const foundTitle = h("div", { class: "picker-title" }, "Projects on this computer");
-  const browser = h("div", { class: "picker-browse" });
+  const browser = h("div", { class: "picker-browse", hidden: true });
+  const browseTitle = h("div", { class: "picker-title", hidden: true }, "Browse folders");
   const browseBtn = h("button", { type: "button", class: "btn small primary", hidden: true, onclick: () => pickNative() }, icon("folderOpen"), "Browse…");
   const picker = h("div", { class: "picker" },
     h("div", { class: "picker-custom" }, browseBtn, custom, h("button", { type: "button", class: "btn small", onclick: () => useTyped() }, "Use")),
     recent.length ? h("div", { class: "picker-title" }, "Recent") : null,
     pickerList, foundTitle, foundList,
-    h("div", { class: "picker-title" }, "Browse folders"), browser);
+    browseTitle, browser);
   const pickerFold = fold(picker, false);
   pickerFold.classList.add("prompt-picker");
   const useTyped = () => {
@@ -569,10 +571,10 @@ function promptBox({ placeholder, onSubmit, recent = [], compact = false, note, 
     } catch (ex) { toast(ex.message, true); togglePicker(true); }
     finally { wsBtn.classList.remove("busy"); }
   };
-  const wsName = h("b", {}, o.workspace ? base(o.workspace) : "Choose a project");
+  const wsName = h("b", {}, o.workspace ? base(o.workspace) : "Pick project");
   const wsPath = h("span", { class: "path" }, o.workspace || "");
   const chev = h("span", { class: "chev", role: "button", "aria-label": "More ways to choose", onclick: (e) => { e.stopPropagation(); togglePicker(); } }, icon("chevron"));
-  const wsBtn = h("button", { type: "button", class: "ctx-project", "data-tip": "Choose the project folder", onclick: () => pickNative() }, icon("folder"), wsName, wsPath, chev);
+  const wsBtn = h("button", { type: "button", class: "ctx-project" + (o.workspace ? "" : " empty"), "data-tip": "Opens your folders: pick the project Kite works in", onclick: () => pickNative() }, icon("folder"), wsName, wsPath, chev);
   const togglePicker = (open) => {
     const isOpen = !pickerFold.classList.contains("closed");
     open = open == null ? !isOpen : open;
@@ -580,8 +582,12 @@ function promptBox({ placeholder, onSubmit, recent = [], compact = false, note, 
     wsBtn.classList.toggle("open", open);
     if (open) {
       loadFound();
-      if (!browsed) { browsed = true; browse(""); }
-      loadFolders().then(f => { browseBtn.hidden = !f.can_pick; });
+      // the in-page browser only where the system dialog is not available
+      loadFolders().then(f => {
+        browseBtn.hidden = !f.can_pick;
+        browser.hidden = browseTitle.hidden = f.can_pick;
+        if (!f.can_pick && !browsed) { browsed = true; browse(""); }
+      });
       setTimeout(() => custom.focus(), 120);
     }
   };
@@ -592,22 +598,14 @@ function promptBox({ placeholder, onSubmit, recent = [], compact = false, note, 
     refreshAround();
     wsName.textContent = base(ws);
     wsPath.textContent = ws;
+    wsBtn.classList.remove("empty");
+    rememberWorkspace(ws);
     picker.querySelectorAll(".picker-item").forEach(b => b.classList.toggle("sel", b.querySelector("small").textContent === ws));
     togglePicker(false);
     nudge(wsBtn);
     ta.focus();
   }
-  // no project yet: show what Kite found right away
-  if (!o.workspace) setTimeout(() => togglePicker(true), 300);
-  // connected apps as a stack of logos
-  const appsBtn = h("a", { class: "ctx-apps", href: "#/plugins", "data-tip": "Apps the agent can use" }, h("span", { class: "faint" }, "…"));
-  loadPlugins().then(p => {
-    const list = (p.installed || []).filter(m => m.enabled);
-    appsBtn.replaceChildren(...(list.length
-      ? [h("span", { class: "stack" }, ...list.slice(0, 4).map(m => h("span", { class: "st" }, logo(m.name, 14)))), h("span", {}, list.length === 1 ? list[0].name : `${list.length} apps`)]
-      : [icon("plus"), h("span", {}, "Connect apps")]));
-  });
-  const ctx = h("div", { class: "prompt-ctx" }, wsBtn, h("span", { class: "spacer" }), appsBtn);
+  const ctx = h("div", { class: "prompt-ctx" }, wsBtn);
 
   // ---- palette: "/" for commands, "@" for files in the project
   const palTitle = h("div", { class: "slash-title" }, "Commands");
@@ -670,6 +668,7 @@ function promptBox({ placeholder, onSubmit, recent = [], compact = false, note, 
     else if (c.kind === "project") togglePicker(true);
     else if (c.kind === "tray") toggleTray(true);
     else if (c.kind === "verify") setVerify(!o.verify);
+    else if (c.kind === "intent") applyIntent(INTENTS.find(it => it.id === c.value));
     if (c.kind !== "project" && c.kind !== "model") ta.focus();
   }
 
@@ -834,12 +833,8 @@ function promptBox({ placeholder, onSubmit, recent = [], compact = false, note, 
     if (!ta.value) morph(ph, it.ph, false);
     ta.focus();
   };
-  let intents = null;
-  if (starters) {
-    intents = h("div", { class: "intents", role: "group", "aria-label": "Kind of run" }, ...INTENTS.map((it, i) =>
-      (intentBtns[it.id] = h("button", { type: "button", class: "intent", style: `--i:${i}`, "data-tip": it.tip, onclick: () => applyIntent(it) }, icon(it.icon), it.label))));
-    paintIntent();
-  }
+  // the kinds of run (ask, review, supervise, security review) are "/" commands
+  const intents = null;
 
   // ---- starter prompts under the composer
   let startersFold = null;
@@ -915,7 +910,6 @@ function promptBox({ placeholder, onSubmit, recent = [], compact = false, note, 
     }
   });
   sync(true);
-  if (!o.workspace && recent.length === 0) setTimeout(() => togglePicker(true), 350);
   const wrap = h("div", { class: "composer" }, intents, form, starters ? forecastEl : null);
   return { el: wrap, focus: () => { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); } };
 }
@@ -998,8 +992,14 @@ function statusOf(s) {
 
 // ---------- home ----------
 async function renderHome() {
-  const sessions = (await api("/sessions?limit=60")).filter(s => !s.parent_id);
+  const [all, setup] = await Promise.all([api("/sessions?limit=60"), api("/setup").catch(() => ({}))]);
+  const sessions = all.filter(s => !s.parent_id);
   const recent = recentWorkspaces(sessions);
+  // First run: one step at a time until a model and a project are set.
+  const needKey = !!(setup.needs_setup && setup.local && !setup.locked);
+  if (needKey || (!loadOpts().workspace && !recent.length)) return renderWelcome(needKey);
+  // start in the project used last
+  if (!loadOpts().workspace) saveOpts({ ...loadOpts(), workspace: recent[0] });
   const pb = promptBox({
     placeholder: "Describe a task. Kite plans it, edits, runs the checks and verifies the result…",
     recent,
@@ -1013,77 +1013,100 @@ async function renderHome() {
       return () => { location.hash = "#/session/" + s.id; };
     },
   });
-  // The home is only the prompt. Earlier tasks stay one click away.
+  // The home is the prompt. Earlier tasks are in the sidebar and one click away here.
   const cards = h("div", { class: "cards" }, ...sessions.map((s, i) => sessionCard(s, i)));
-  const more = fold(sessions.length ? cards : bento(), false);
+  const more = fold(cards, false);
   const moreBtn = h("button", { type: "button", class: "dock-chip home-more", "aria-expanded": "false", onclick: () => {
     const open = more.classList.contains("closed");
     setFold(more, open);
     moreBtn.setAttribute("aria-expanded", String(open));
     moreBtn.classList.toggle("on", open);
-  } }, icon(sessions.length ? "list" : "spark"), h("span", {}, sessions.length ? "Recent tasks" : "How a task runs"), sessions.length ? h("span", { class: "dock-n" }, String(sessions.length)) : null);
-  const setupNote = h("div", { class: "setup-note", hidden: true });
+  } }, icon("list"), h("span", {}, "All tasks"), h("span", { class: "dock-n" }, String(sessions.length)));
+  const note = !sessions.length ? h("p", { class: "home-sub" }, h("span", { class: "onb-count" }, "Step 3 of 3"), "Describe what Kite should do in ", h("b", {}, base(loadOpts().workspace || recent[0] || "")), ". It plans, edits, runs the checks and shows you the result.")
+    : setup.needs_setup ? h("div", { class: "setup-note" }, icon("key"), h("span", {}, h("b", {}, "Add a model key to start. "), "Kite has no cloud model it can use yet."), h("a", { class: "btn small primary", href: "#/settings" }, "Open settings"))
+    : null;
   view().replaceChildren(
     h("div", { class: "hero clean stagger" },
-      h("div", { class: "hero-agents", "aria-hidden": "true" }, h("span", { style: "--i:0" }, leadIcon(30))),
-      h("h1", {}, "What should Kite do?"),
-      setupNote,
+      h("h1", {}, sessions.length ? "What should Kite do?" : "Your first task"),
+      note,
       pb.el,
-      h("div", { class: "home-bar" }, moreBtn)),
-    more);
+      sessions.length ? h("div", { class: "home-bar" }, moreBtn) : null),
+    sessions.length ? more : null);
   pb.focus();
-  // no cloud model yet: say so above the prompt, with the way to fix it
-  api("/setup").then(d => {
-    if (!d.needs_setup) return;
-    setupNote.hidden = false;
-    if (d.local && !d.locked) {
-      // First run: the three steps to a first task, with the key field right here.
-      const key = h("input", { type: "password", placeholder: "Paste an API key from any provider", autocomplete: "new-password", spellcheck: "false", "aria-label": "API key" });
-      const label = h("span", {}, "Connect");
-      const btn = h("button", { type: "submit", class: "btn primary" }, label);
-      const err = h("p", { class: "error-text", hidden: true });
-      const step = (n, t, sub, on) => h("li", { class: on ? "on" : "" }, h("span", { class: "wn" }, String(n)), h("span", {}, h("b", {}, t), h("small", {}, sub)));
-      const submit = async (e) => {
-        e.preventDefault();
-        if (!key.value.trim()) return key.focus();
-        btn.disabled = key.disabled = true; morph(label, "Scanning its models…"); err.hidden = true;
-        try {
-          const r = await api("/setup/auto", { method: "POST", body: JSON.stringify({ key: key.value }) });
-          state.models = null;
-          toast(`${r.label} connected: ${r.chat_models} models found`);
-          renderHome();
-        } catch (ex) {
-          err.textContent = ex.message; err.hidden = false;
-          btn.disabled = key.disabled = false; morph(label, "Connect");
-        }
-      };
-      setupNote.className = "welcome";
-      setupNote.replaceChildren(
-        h("ol", { class: "welcome-steps" },
-          step(1, "Connect a model", "OpenAI, Anthropic, Gemini, DeepSeek, OpenRouter…", true),
-          step(2, "Pick a project", "The folder Kite may work in"),
-          step(3, "Describe a task", "Kite plans, edits and checks it")),
-        h("form", { class: "welcome-key", onsubmit: submit }, key, btn),
-        err,
-        h("p", { class: "welcome-note" }, "Kite recognizes the provider and picks its models. The key is encrypted on this computer and sent only to that provider. Running models yourself? ",
-          h("a", { href: "#/settings" }, "Add Ollama or another server"), "."));
-      setTimeout(() => key.focus(), 60);
-      return;
-    }
-    setupNote.replaceChildren(icon("key"), h("span", {}, h("b", {}, "Add a model key to start. "), "Kite has no cloud model it can use yet."),
-      h("a", { class: "btn small primary", href: "#/settings" }, "Open settings"));
-  }).catch(() => {});
 }
 
-// Empty home: four cards that show Kite at work, playing only on hover.
-function bento() {
-  const F = [
-    [sceneRoute(), "Picks the model per step", "Cheap models first. It escalates only when a step needs it."],
-    [sceneApprove(), "Asks before risky actions", "Deletes, pushes and writes outside the project wait for you."],
-    [sceneVerify(), "Checks its own work", "Runs your tests and acceptance checks before it says done."],
-    [sceneCost(), "Counts every token", "Spend per task and model, and what the cache saved."],
-  ];
-  return h("div", { class: "bento stagger" }, ...F.map(([sc, t, d], i) => h("div", { class: "feat scene-host", tabindex: "0", style: `--i:${i + 4}` }, sc, h("h3", {}, t), h("p", {}, d))));
+// First run, one step on screen at a time: connect a model, pick a project
+// (the system's folder dialog), then the home's prompt is step 3.
+async function renderWelcome(needKey) {
+  const total = 3;
+  const n = needKey ? 1 : 2;
+  const head = (title, sub) => [
+    h("div", { class: "onb-dots", "aria-label": `Step ${n} of ${total}` }, ...[1, 2, 3].map(i => h("i", { class: i < n ? "done" : i === n ? "on" : "" }))),
+    h("span", { class: "onb-count" }, `Step ${n} of ${total}`),
+    h("h1", {}, title),
+    h("p", { class: "onb-sub" }, sub)];
+  const card = h("div", { class: "onb rise" });
+  view().replaceChildren(h("div", { class: "onb-wrap" }, card));
+
+  if (needKey) {
+    const key = h("input", { type: "password", placeholder: "Paste an API key", autocomplete: "new-password", spellcheck: "false", "aria-label": "API key" });
+    const label = h("span", {}, "Connect");
+    const btn = h("button", { type: "submit", class: "btn primary" }, label);
+    const err = h("p", { class: "error-text", hidden: true });
+    const submit = async (e) => {
+      e.preventDefault();
+      if (!key.value.trim()) return key.focus();
+      btn.disabled = key.disabled = true; morph(label, "Checking…"); err.hidden = true;
+      try {
+        const r = await api("/setup/auto", { method: "POST", body: JSON.stringify({ key: key.value }) });
+        state.models = null;
+        toast(`${r.label} connected: ${r.chat_models} models`);
+        renderHome();
+      } catch (ex) {
+        err.textContent = ex.message; err.hidden = false;
+        btn.disabled = key.disabled = false; morph(label, "Connect");
+      }
+    };
+    card.replaceChildren(...head("Connect a model", "Paste a key from OpenAI, Anthropic, Gemini, DeepSeek, OpenRouter or another provider. Kite recognizes it and picks the models."),
+      h("form", { class: "onb-key", onsubmit: submit }, key, btn),
+      err,
+      h("p", { class: "onb-note" }, icon("shield"), h("span", {}, "Encrypted on this computer and sent only to that provider. Running models yourself? ", h("a", { href: "#/models" }, "Add Ollama or another server"), ".")));
+    setTimeout(() => key.focus(), 60);
+    return;
+  }
+
+  const use = (path) => {
+    if (!path) return;
+    const o = loadOpts();
+    o.workspace = path;
+    saveOpts(o);
+    rememberWorkspace(path);
+    renderHome();
+  };
+  const err = h("p", { class: "error-text", hidden: true });
+  const pickLabel = h("span", {}, "Choose a folder…");
+  const pick = h("button", { type: "button", class: "btn primary onb-pick", onclick: async () => {
+    pick.disabled = true; err.hidden = true; morph(pickLabel, "Waiting for the folder window…");
+    try {
+      const r = await api("/folders/pick", { method: "POST" });
+      if (r.path) return use(r.path);
+    } catch (ex) { err.textContent = ex.message; err.hidden = false; }
+    pick.disabled = false; morph(pickLabel, "Choose a folder…");
+  } }, icon("folderOpen"), pickLabel);
+  const typed = h("input", { placeholder: "Or paste a path, e.g. C:\\code\\my-app", spellcheck: "false", autocomplete: "off", "aria-label": "Project path" });
+  const typedForm = h("form", { class: "onb-key", onsubmit: (e) => { e.preventDefault(); use(typed.value.trim()); } }, typed, h("button", { type: "submit", class: "btn" }, "Use"));
+  const found = h("div", { class: "onb-list", hidden: true });
+  card.replaceChildren(...head("Pick a project", "The folder Kite may work in, usually a code repository. It reads and edits only inside it; anything risky asks you first."),
+    pick, err, found, typedForm);
+  api("/folders").then(f => { if (!f.can_pick) { pick.hidden = true; typed.focus(); } }).catch(() => {});
+  api("/folders/projects").then(r => {
+    const list = (r.projects || []).slice(0, 5);
+    if (!list.length) return;
+    found.hidden = false;
+    found.replaceChildren(h("div", { class: "onb-list-t" }, "Found on this computer"),
+      ...list.map(p => h("button", { type: "button", class: "onb-row", onclick: () => use(p.path) },
+        icon("folder"), h("span", { class: "ell" }, h("b", {}, base(p.path)), h("small", {}, p.path)), h("span", { class: "faint" }, rel(p.changed)))));
+  }).catch(() => {});
 }
 
 function sessionCard(s, i) {
@@ -1656,7 +1679,7 @@ async function renderSession(id) {
   // Activity rows are folded into "work" groups so the answer stays readable.
   let turn = null, group = null, lastRow = null, turnStart = 0, turnVerified = null, turnAnswers = [];
   const startTurn = (time) => {
-    turn = h("div", { class: "turn" });
+    turn = h("div", { class: "turn" }, h("div", { class: "who" }, h("span", { class: "who-av kite" }, leadIcon(14)), "Kite"));
     feed.append(turn);
     group = null;
     turnStart = time ? Date.parse(time) : Date.now();
@@ -1707,7 +1730,7 @@ async function renderSession(id) {
     turnAnswers.push(text);
     return el;
   };
-  const userBubble = (text) => { feed.append(h("div", { class: "you" }, h("div", { class: "msg user" }, text))); };
+  const userBubble = (text) => { feed.append(h("div", { class: "you" }, h("div", { class: "who" }, h("span", { class: "who-av" }, icon("user")), "You"), h("div", { class: "msg user" }, text))); };
   let liveText = "", liveRAF = 0;
   const paintLive = () => { liveRAF = 0; if (live) live.replaceChildren(...renderMarkdown(liveText)); };
   // follow live output only once the reader has scrolled down to it
