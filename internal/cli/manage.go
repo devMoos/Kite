@@ -22,6 +22,7 @@ import (
 	"golang.org/x/term"
 
 	"github.com/devmoos/kite/internal/agent"
+	"github.com/devmoos/kite/internal/bots"
 	"github.com/devmoos/kite/internal/config"
 	"github.com/devmoos/kite/internal/cost"
 	"github.com/devmoos/kite/internal/mcp"
@@ -927,6 +928,11 @@ func cmdServe(ctx context.Context, app *App, args []string) error {
 		return err
 	}
 	fmt.Printf("Kite %s API and dashboard on http://%s\n", version.Version, ln.Addr())
+	botCtx, stopBots := context.WithCancel(ctx)
+	defer stopBots()
+	for _, line := range bots.Start(botCtx, app.Cfg.Bots, srv, app.Store, app.Vault) {
+		fmt.Println(line)
+	}
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, os.Interrupt)
 	go func() {
@@ -934,6 +940,7 @@ func cmdServe(ctx context.Context, app *App, args []string) error {
 		case <-sig:
 		case <-ctx.Done():
 		}
+		stopBots()
 		srv.Shutdown()
 		sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
