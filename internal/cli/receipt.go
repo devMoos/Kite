@@ -18,7 +18,7 @@ import (
 
 func init() {
 	register(command{name: "receipt", summary: "a signed, checkable record of a run: hash chain over its events plus the invariant verdict", usage: "receipt <session-id> [--out file] | receipt --verify <file> [--pubkey <hex>] | receipt --public-key", run: cmdReceipt})
-	register(command{name: "update", summary: "check whether a newer Kite release exists", usage: "update", run: cmdUpdate})
+	register(command{name: "update", summary: "check whether a newer Kite release exists (--install installs it)", usage: "update [--install]", run: cmdUpdate})
 }
 
 func cmdReceipt(ctx context.Context, app *App, args []string) error {
@@ -119,10 +119,32 @@ func cmdUpdate(ctx context.Context, app *App, args []string) error {
 		fmt.Fprintln(app.Out, "the release check is turned off (updates.check: false in the config)")
 		return nil
 	}
+	fs := flag.NewFlagSet("update", flag.ContinueOnError)
+	install := fs.Bool("install", false, "download the newer release, check its checksum and replace this binary")
+	if _, err := parseFlags(fs, args); err != nil {
+		return err
+	}
 	info := update.Check(ctx, app.Dir, version.Version, time.Minute)
 	switch {
+	case info.Available && *install:
+		exe, err := os.Executable()
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(app.Out, "installing Kite %s (you have %s)...\n", info.Latest, info.Current)
+		path, err := update.Install(ctx, info.Latest, exe)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(app.Out, "Kite %s installed at %s\n", info.Latest, path)
 	case info.Available:
 		fmt.Fprintf(app.Out, "Kite %s is available (you have %s)\n%s\n", info.Latest, info.Current, info.URL)
+		exe, _ := os.Executable()
+		if m, cmd := update.Manager(exe); m != "" {
+			fmt.Fprintf(app.Out, "update it with: %s\n", cmd)
+		} else {
+			fmt.Fprintln(app.Out, "install it with: kite update --install")
+		}
 	case info.Error != "":
 		fmt.Fprintf(app.Out, "could not check: %s\n", info.Error)
 	case info.Latest == "":

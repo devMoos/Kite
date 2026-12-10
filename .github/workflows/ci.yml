@@ -87,4 +87,20 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - run: ./scripts/build.sh ci ${{ github.sha }}
+      - run: ./scripts/build.sh v0.0.0-ci ${{ github.sha }}
+      # the packages a release publishes, built and inspected but not published
+      - run: go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.41.1
+      - run: NFPM="$(go env GOPATH)/bin/nfpm" ./scripts/packaging/package.sh v0.0.0-ci
+      - name: inspect packages
+        run: |
+          set -eu
+          cd dist
+          ls -1 *.deb *.rpm
+          deb=$(ls kite_*_amd64.deb)
+          dpkg-deb --info "$deb" | grep -E 'Package: kite|Architecture: amd64'
+          dpkg-deb --contents "$deb" | grep -q './usr/bin/kite'
+          ls kite_*_arm64.deb kite-*.x86_64.rpm kite-*.aarch64.rpm
+          python3 -c "import json; m = json.load(open('kite.json')); assert m['version'] == '0.0.0-ci' and m['bin'] == 'kite.exe'"
+          ruby -c kite.rb
+          unzip -l winget-manifests.zip | grep -q 'devMoos.Kite.installer.yaml'
+          sha256sum -c checksums.txt

@@ -63,7 +63,21 @@ curl -fsSL https://raw.githubusercontent.com/devmoos/kite/HEAD/scripts/install.s
 irm https://raw.githubusercontent.com/devmoos/kite/HEAD/scripts/install.ps1 | iex
 ```
 
-The scripts install the latest release; set `KITE_VERSION=v0.2.0` (PowerShell: `$env:KITE_VERSION = "v0.2.0"`) for another one. To build it yourself:
+The scripts install the latest release; set `KITE_VERSION=v0.2.0` (PowerShell: `$env:KITE_VERSION = "v0.2.0"`) for another one.
+
+**Package managers** (from v0.3.0 on):
+
+| | Install | Update |
+|---|---|---|
+| Homebrew (macOS, Linux) | `brew tap devmoos/kite https://github.com/devmoos/kite` then `brew install kite` | `brew upgrade kite` |
+| Scoop (Windows) | `scoop install https://github.com/devmoos/kite/releases/latest/download/kite.json` | `scoop update kite` |
+| winget (Windows) | `winget install devMoos.Kite` (once the package is accepted into winget-pkgs) | `winget upgrade devMoos.Kite` |
+| Debian, Ubuntu | download `kite_<version>_amd64.deb` (or `_arm64`) from the release, then `sudo apt install ./kite_*.deb` | install the newer `.deb` the same way |
+| Fedora, RHEL, openSUSE | download the `.rpm` from the release, then `sudo dnf install ./kite-*.rpm` | the same with the newer file |
+
+Installed with a script or by hand, Kite updates itself: `kite update` says whether a newer release exists, and `kite update --install` downloads it, checks it against the release's `checksums.txt` and replaces the binary. A binary installed by a package manager is left to that manager, and `kite update` prints its command. Until the Windows binaries are code-signed, Smart App Control blocks `kite.exe` however it was installed (see [Download](#download)).
+
+To build it yourself:
 
 ```bash
 make build          # ./kite
