@@ -185,7 +185,23 @@ function menu(anchor, items, align) {
 }
 
 // ---------- shell: login, theme, nav ----------
+// Pages that share a sidebar entry, shown as tabs above the page.
+const NAV_OF = { session: "home", sessions: "home", new: "home", cost: "stats", plugins: "connections", models: "settings", keys: "settings", secrets: "settings", skills: "settings" };
+const SUBNAV = {
+  connections: [["connections", "Services"], ["plugins", "MCP apps"]],
+  settings: [["settings", "General"], ["models", "Models"], ["secrets", "Secrets"], ["skills", "Skills"], ["keys", "Access keys"]],
+};
+const SUBNAV_TITLE = { connections: "Integrations", settings: "Settings" };
+function paintSubnav(name) {
+  const tabs = SUBNAV[NAV_OF[name] || name];
+  const bar = $("#subnav");
+  bar.hidden = !tabs;
+  if (!tabs) return bar.replaceChildren();
+  bar.replaceChildren(h("h1", { class: "subnav-title" }, SUBNAV_TITLE[NAV_OF[name] || name]),
+    h("div", { class: "subnav-tabs" }, ...tabs.map(([v, label]) => h("a", { href: "#/" + v, class: v === name ? "on" : "", "aria-current": v === name ? "page" : null }, label))));
+}
 function showLogin(msg) {
+  $("#subnav").hidden = true;
   $("#login").hidden = false;
   $("#login-error").textContent = msg || "";
   view().replaceChildren();
@@ -283,7 +299,7 @@ function startNotifs() {
 }
 function stopNotifs() { if (notif.es) { notif.es.close(); notif.es = null; } notif.items = []; notif.unread = 0; paintBell(); closeNotifs(); }
 
-const NAV_ICONS = { home: "list", stats: "activity", audit: "shieldCheck", models: "cpu", plugins: "box", connections: "plug", keys: "key", secrets: "shield", skills: "spark", settings: "sliders" };
+const NAV_ICONS = { home: "list", automations: "clock",stats: "activity", audit: "shieldCheck", models: "cpu", plugins: "box", connections: "plug", keys: "key", secrets: "shield", skills: "spark", settings: "sliders" };
 document.querySelectorAll("#nav a").forEach(a => a.prepend(icon(NAV_ICONS[a.dataset.view] || "spark")));
 $("#new-task").append(icon("plus"), "New task");
 
@@ -340,12 +356,13 @@ async function route() {
   $("#sidebar").hidden = false;
   const parts = (location.hash.slice(2) || "").split("/");
   const name = (parts[0] || "home").split("?")[0];
-  const navName = name === "session" || name === "sessions" ? "home" : name === "cost" ? "stats" : name;
+  const navName = NAV_OF[name] || name;
+  paintSubnav(name);
   startNotifs();
   document.querySelectorAll("#nav a").forEach(a => a.classList.toggle("active", a.dataset.view === navName));
   moveIndicator();
   paintRecent(name === "session" ? parts[1] : "");
-  const views = { home: renderHome, sessions: renderHome, new: renderHome, session: renderSession, cost: renderCost, stats: renderCost, audit: renderAudit, models: renderModels, plugins: renderPlugins, connections: renderConnections, keys: renderKeys, secrets: renderSecrets, skills: renderSkills, settings: renderSettings };
+  const views = { home: renderHome, automations: renderAutomations,sessions: renderHome, new: renderHome, session: renderSession, cost: renderCost, stats: renderCost, audit: renderAudit, models: renderModels, plugins: renderPlugins, connections: renderConnections, keys: renderKeys, secrets: renderSecrets, skills: renderSkills, settings: renderSettings };
   try {
     await (views[name] || renderHome)(parts[1]);
     scrollTo({ top: 0 });
@@ -1019,6 +1036,40 @@ async function renderHome() {
   api("/setup").then(d => {
     if (!d.needs_setup) return;
     setupNote.hidden = false;
+    if (d.local && !d.locked) {
+      // First run: the three steps to a first task, with the key field right here.
+      const key = h("input", { type: "password", placeholder: "Paste an API key from any provider", autocomplete: "new-password", spellcheck: "false", "aria-label": "API key" });
+      const label = h("span", {}, "Connect");
+      const btn = h("button", { type: "submit", class: "btn primary" }, label);
+      const err = h("p", { class: "error-text", hidden: true });
+      const step = (n, t, sub, on) => h("li", { class: on ? "on" : "" }, h("span", { class: "wn" }, String(n)), h("span", {}, h("b", {}, t), h("small", {}, sub)));
+      const submit = async (e) => {
+        e.preventDefault();
+        if (!key.value.trim()) return key.focus();
+        btn.disabled = key.disabled = true; morph(label, "Scanning its models…"); err.hidden = true;
+        try {
+          const r = await api("/setup/auto", { method: "POST", body: JSON.stringify({ key: key.value }) });
+          state.models = null;
+          toast(`${r.label} connected: ${r.chat_models} models found`);
+          renderHome();
+        } catch (ex) {
+          err.textContent = ex.message; err.hidden = false;
+          btn.disabled = key.disabled = false; morph(label, "Connect");
+        }
+      };
+      setupNote.className = "welcome";
+      setupNote.replaceChildren(
+        h("ol", { class: "welcome-steps" },
+          step(1, "Connect a model", "OpenAI, Anthropic, Gemini, DeepSeek, OpenRouter…", true),
+          step(2, "Pick a project", "The folder Kite may work in"),
+          step(3, "Describe a task", "Kite plans, edits and checks it")),
+        h("form", { class: "welcome-key", onsubmit: submit }, key, btn),
+        err,
+        h("p", { class: "welcome-note" }, "Kite recognizes the provider and picks its models. The key is encrypted on this computer and sent only to that provider. Running models yourself? ",
+          h("a", { href: "#/settings" }, "Add Ollama or another server"), "."));
+      setTimeout(() => key.focus(), 60);
+      return;
+    }
     setupNote.replaceChildren(icon("key"), h("span", {}, h("b", {}, "Add a model key to start. "), "Kite has no cloud model it can use yet."),
       h("a", { class: "btn small primary", href: "#/settings" }, "Open settings"));
   }).catch(() => {});
@@ -1343,7 +1394,7 @@ async function renderSession(id) {
   const sheet = h("div", { class: "dock-sheet", hidden: true });
   const togglePanel = (key) => {
     openPanel = openPanel === key ? null : key;
-    for (const [k, p] of Object.entries(panels)) { p.body.hidden = k !== openPanel; p.btn.classList.toggle("on", k === openPanel); p.btn.setAttribute("aria-expanded", String(k === openPanel)); }
+    for (const [k, p] of Object.entries(panels)) { if (!p.docked) p.body.hidden = k !== openPanel; p.btn.classList.toggle("on", k === openPanel); p.btn.setAttribute("aria-expanded", String(k === openPanel)); }
     sheet.hidden = !openPanel;
     kickRail();
   };
@@ -1528,14 +1579,33 @@ async function renderSession(id) {
     panels.changes.badge.textContent = n ? String(n) : "";
   };
 
-  view().replaceChildren(h("div", { class: "chat" },
+  // On a wide window the plan, the changes and the cost stay beside the conversation
+  // instead of opening over it.
+  const inspector = h("aside", { class: "inspector", "aria-label": "Task details", hidden: true });
+  const wide = matchMedia("(min-width: 1320px)");
+  const placePanels = () => {
+    if (placed && !inspector.isConnected) { wide.removeEventListener("change", placePanels); return; }
+    for (const k of ["plan", "changes", "stats"]) {
+      const p = panels[k];
+      p.docked = wide.matches;
+      p.btn.hidden = wide.matches;
+      if (wide.matches) { inspector.append(p.body); p.body.hidden = false; if (openPanel === k) togglePanel(k); }
+      else { sheet.append(p.body); p.body.hidden = openPanel !== k; }
+    }
+    inspector.hidden = !wide.matches;
+  };
+  let placed = false;
+  placePanels(); placed = true;
+  wide.addEventListener("change", placePanels);
+
+  view().replaceChildren(h("div", { class: "s-layout" }, h("div", { class: "chat" },
     h("div", { class: "s-head rise" },
       h("button", { class: "icon-btn back", "aria-label": "Back", onclick: () => { location.hash = "#/"; } }, icon("back")),
       agentIcon(s.id, 22),
       titleEl,
       h("div", { style: "display:flex;gap:8px;align-items:center" }, statusSlot, stopBtn)),
     feed,
-    h("div", { class: "chat-foot" }, askBox, approvals, sheet, follow.el, dock)));
+    h("div", { class: "chat-foot" }, askBox, approvals, sheet, follow.el, dock)), inspector));
 
   const refreshCost = debounce(async () => {
     const c = await api(`/sessions/${s.id}/cost`).catch(() => null);
@@ -1921,7 +1991,7 @@ async function renderSession(id) {
 }
 
 // ---------- charts ----------
-const SERIES = ["var(--ink)", "#2f6bff", "#17a34a", "#d88a00", "#8e4ec6", "#0091a8", "#e5484d", "#c2410c"];
+const SERIES = ["var(--accent)", "#2f6bff", "#17a34a", "#d88a00", "#8e4ec6", "#0091a8", "#e5484d", "#c2410c"];
 
 function barList(rows, fmt) {
   const max = Math.max(1e-9, ...rows.map(r => r.value));
@@ -2112,7 +2182,7 @@ async function renderAudit() {
   paint("all");
 
   view().replaceChildren(
-    pageHead("Permissions", "Every decision the policy gate made, newest first."),
+    pageHead("Activity", "Every action the agent tried and what the policy gate decided, newest first."),
     h("div", { class: "band rise", style: "--i:1" },
       h("div", { class: "stats" },
         stat(recs.length, "decisions"),
@@ -2197,7 +2267,7 @@ async function renderPlugins() {
       }).catch(ex => toast(ex.message, true));
     };
     view().replaceChildren(
-      pageHead("Apps", p.local ? "MCP plugins, each in its own process behind the policy gate. A task starts right away; its apps join when they are ready."
+      pageHead("MCP apps", p.local ? "MCP plugins, each in its own process behind the policy gate. A task starts right away; its apps join when they are ready."
         : ["MCP plugins, each in its own process behind the policy gate. Open the dashboard on the machine Kite runs on to change them, or use ", h("code", {}, "kite plugin add <name>")]),
       h("div", { class: "card rise", style: "--i:1" },
         h("div", { class: "card-head" }, h("h3", {}, "Connected"), h("span", { class: "faint" }, String(p.installed.length))),
@@ -2228,7 +2298,9 @@ async function renderPlugins() {
 }
 
 // ---------- connections ----------
-async function renderConnections() {
+const renderAutomations = () => renderConnections("automations");
+async function renderConnections(mode) {
+  const auto = mode === "automations";
   const tested = new Map();
   let chosen = null, filter = "", waiting = null;
   const stopWaiting = () => { if (waiting) { clearInterval(waiting.timer); waiting = null; } };
@@ -2267,11 +2339,14 @@ async function renderConnections() {
         result(c))))
         : emptyScene(scenePlug(), "Nothing connected yet. Pick a service below."));
 
+    if (auto) {
+      const [hk, sch] = await Promise.all([api("/hooks").catch(() => null), api("/schedules").catch(() => null)]);
+      view().replaceChildren(
+        pageHead("Automations", "Tasks that start without you: on a schedule, or when a service calls a webhook. Nobody watches these runs, so they get at most workspace-write and a budget."),
+        ...[sch && schedulesCard(sch), hk && hooksCard(hk)].filter(Boolean));
+      return;
+    }
     const cards = [connected];
-    const hk = await api("/hooks").catch(() => null);
-    if (hk) cards.push(hooksCard(hk));
-    const sch = await api("/schedules").catch(() => null);
-    if (sch) cards.push(schedulesCard(sch));
     if (d.locked) cards.unshift(h("div", { class: "card rise" }, h("p", { class: "muted" }, "The vault is locked, so connections cannot be shown or used. ", h("a", { href: "#/secrets" }, "Unlock it"), ".")));
     if (d.problems.length) cards.push(h("div", { class: "card rise" }, h("div", { class: "card-head" }, h("h3", {}, "Definitions with mistakes")),
       ...d.problems.map(x => h("p", { class: "app-test bad", style: "padding-left:0" }, x))));
@@ -2297,7 +2372,7 @@ async function renderConnections() {
       grid));
 
     view().replaceChildren(
-      pageHead("Connections", d.local ? "Service APIs as tools, one per operation. Kite adds the credentials to each request; the model never sees them. Reading is allowed, anything that changes data asks you first."
+      pageHead("Services", d.local ? "Service APIs as tools, one per operation. Kite adds the credentials to each request; the model never sees them. Reading is allowed, anything that changes data asks you first."
         : ["Service APIs as tools, one per operation. Open the dashboard on the machine Kite runs on to change them, or use ", h("code", {}, "kite connect add <service>")]),
       ...cards);
   };
@@ -2559,7 +2634,7 @@ async function renderKeys() {
     })));
   paintList(ks);
   view().replaceChildren(
-    pageHead("API keys", ["For the HTTP API, the SDK and this dashboard. Only hashes are stored. Terminal: ", h("code", {}, "kite keys create <name>")]),
+    pageHead("Access keys", ["For the HTTP API, the SDK and this dashboard. Only hashes are stored. Terminal: ", h("code", {}, "kite keys create <name>")]),
     h("div", { class: "card rise", style: "--i:1" }, create, reveal),
     h("div", { class: "card rise", style: "--i:2" }, list));
 }
@@ -2632,7 +2707,7 @@ const KEY_PAGES = {
 async function renderSettings() {
   const body = h("div", {});
   view().replaceChildren(
-    pageHead("Settings", "Which models Kite may use, the keys for them, and how the agent works by default."),
+    pageHead("General", "Which models Kite may use, the keys for them, and how the agent works by default."),
     body);
   const field = (label, input, hint) => h("label", { class: "conn-field" }, h("span", {}, label), input, hint ? h("small", { class: "faint" }, hint) : null);
   let adding = false;
@@ -2930,5 +3005,60 @@ async function deleteTask(id) {
     if (location.hash === "#/session/" + id) location.hash = "#/"; else route();
   } catch (ex) { toast(ex.message, true); }
 }
+
+// ---------- command palette (Ctrl+K) and keyboard shortcuts ----------
+const PAGES = [
+  ["#/", "Tasks", "list"], ["#/automations", "Automations", "clock"], ["#/connections", "Integrations: services", "plug"], ["#/plugins", "Integrations: MCP apps", "box"],
+  ["#/stats", "Stats", "activity"], ["#/audit", "Activity", "shieldCheck"], ["#/settings", "Settings", "sliders"], ["#/models", "Settings: models", "cpu"],
+  ["#/secrets", "Settings: secrets", "shield"], ["#/skills", "Settings: skills", "spark"], ["#/keys", "Settings: access keys", "key"],
+];
+let paletteEl = null;
+function closePalette() { if (paletteEl) { paletteEl.remove(); paletteEl = null; } }
+async function openPalette() {
+  if (paletteEl || !state.key) return;
+  const input = h("input", { placeholder: "Jump to a page or a task…", "aria-label": "Search pages and tasks", autocomplete: "off", spellcheck: "false" });
+  const list = h("div", { class: "pal-list", role: "listbox" });
+  let items = [
+    { label: "New task", hint: "N", ico: "plus", go: () => { location.hash = "#/"; setTimeout(() => document.querySelector(".prompt textarea")?.focus(), 80); } },
+    ...PAGES.map(([href, label, ico]) => ({ label, ico, go: () => { location.hash = href; } })),
+    { label: "Switch theme", ico: "sun", go: () => $("#theme").click() },
+  ];
+  let sel = 0, shown = items;
+  const paint = () => {
+    const q = input.value.trim().toLowerCase();
+    shown = items.filter(x => !q || x.label.toLowerCase().includes(q)).slice(0, 12);
+    sel = Math.min(sel, Math.max(0, shown.length - 1));
+    list.replaceChildren(...shown.map((x, i) => h("button", { type: "button", class: "pal-item" + (i === sel ? " on" : ""), role: "option", "aria-selected": String(i === sel),
+      onmousemove: () => { if (sel !== i) { sel = i; paint(); } }, onclick: () => { closePalette(); x.go(); } },
+      x.node || icon(x.ico), h("span", { class: "ell" }, x.label), x.hint ? h("kbd", {}, x.hint) : x.sub ? h("small", {}, x.sub) : null)));
+    if (!shown.length) list.append(h("p", { class: "pal-empty" }, "Nothing matches."));
+  };
+  input.addEventListener("input", () => { sel = 0; paint(); });
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown") { e.preventDefault(); sel = (sel + 1) % Math.max(1, shown.length); paint(); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); sel = (sel - 1 + shown.length) % Math.max(1, shown.length); paint(); }
+    else if (e.key === "Enter") { e.preventDefault(); const x = shown[sel]; if (x) { closePalette(); x.go(); } }
+    else if (e.key === "Escape") { e.preventDefault(); closePalette(); }
+  });
+  paletteEl = h("div", { class: "pal-back", onmousedown: (e) => { if (e.target === paletteEl) closePalette(); } },
+    h("div", { class: "pal", role: "dialog", "aria-label": "Command palette" }, h("div", { class: "pal-in" }, icon("search"), input), list));
+  document.body.append(paletteEl);
+  paint();
+  input.focus();
+  // earlier tasks join the list when they arrive
+  api("/sessions?limit=30").then(ss => {
+    const tasks = ss.filter(s => !s.parent_id).map(s => ({ label: s.title || "Untitled task", sub: rel(s.updated_at), node: agentIcon(s.id, 16), go: () => { location.hash = "#/session/" + s.id; } }));
+    items = [...items, ...tasks];
+    if (paletteEl) paint();
+  }).catch(() => {});
+}
+document.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "k") { e.preventDefault(); paletteEl ? closePalette() : openPalette(); return; }
+  const typing = e.target.closest && e.target.closest("input, textarea, select, [contenteditable]");
+  if (typing || e.ctrlKey || e.metaKey || e.altKey || paletteEl || !state.key) return;
+  if (e.key === "n") { e.preventDefault(); location.hash = "#/"; setTimeout(() => document.querySelector(".prompt textarea")?.focus(), 80); }
+});
+$("#side-search").append(icon("search"), h("span", {}, "Search"), h("kbd", {}, navigator.platform.startsWith("Mac") ? "⌘K" : "Ctrl K"));
+$("#side-search").addEventListener("click", openPalette);
 
 route();
