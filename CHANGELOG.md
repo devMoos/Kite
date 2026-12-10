@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.3.3] - 2026-12-10
+
 ### Added
 
 - **OpenCode Go.** A key for the OpenCode Go subscription is recognized: Kite checks it on OpenCode's usage address, scans the Go models with their context, prices and tool support, and sets them up like any other provider.
@@ -76,7 +78,8 @@ The first published release.
 - **SDKs.** Go client in `pkg/client`; TypeScript SDK `@devmoos/kite-sdk`.
 - **Distribution.** Binaries for Linux, macOS and Windows (amd64, arm64); `kite.exe` with icon, version information and manifest; install scripts for shell and PowerShell; container image `ghcr.io/devmoos/kite`.
 
-[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.2...HEAD
+[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.3...HEAD
+[0.3.3]: https://github.com/devmoos/kite/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/devmoos/kite/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/devmoos/kite/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/devmoos/kite/compare/v0.2.0...v0.3.0
