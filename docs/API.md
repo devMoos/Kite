@@ -152,6 +152,20 @@ See [CONNECTIONS.md](CONNECTIONS.md#webhooks).
 | `DELETE /hooks/{name}` | removes a hook. Local only |
 | `POST /hooks/{name}` | the delivery a service sends. Needs no API key but a valid signature: `202 {session_id}`, `200` for a ping, a Slack URL check (`{challenge}`), an event the hook does not list (`ignored`) or a repeated delivery (`duplicate`); `401` for a bad signature or an unknown hook, `429` past 30 runs an hour |
 
+## Schedules
+
+A schedule starts a task on a cron expression while `kite serve` runs. Runs missed while the server was stopped are not made up. The permission is at most `workspace-write` (and never above `server.max_permission`), a run costs at most $1 unless `budget_usd` says otherwise, and a start is skipped while the previous run is still going. The CLI is `kite schedule`.
+
+`cron` takes five fields (`minute hour day-of-month month day-of-week`): `*`, numbers, ranges `1-5`, steps `*/15`, lists `1,15`, and the names `jan` to `dec` and `sun` to `sat`. The shortcuts `@hourly`, `@daily`, `@weekly`, `@monthly` and `@yearly` also work. A leading `CRON_TZ=Europe/Bratislava ` sets the time zone; otherwise the server's local zone is used.
+
+| Endpoint | Does |
+|---|---|
+| `GET /schedules` | `local`, `schedules[{name, cron, workspace, task, permission, mode, budget_usd, enabled, created_at, last_run, last_session, last_result, last_error, next_run, running}]`. `last_result` is `started`, `skipped` or `failed` |
+| `POST /schedules` | body `{"name", "cron", "workspace", "task", "permission", "mode", "budget_usd", "disabled"}`: `201` with the schedule, `409` when the name is taken. `full` permission is refused. Local only |
+| `PATCH /schedules/{name}` | body `{"enabled": true\|false}`: the schedule. Local only |
+| `POST /schedules/{name}/run` | starts it now: `202 {session_id}`, `409` while the previous run is still going. Local only |
+| `DELETE /schedules/{name}` | removes it; its past sessions stay. Local only |
+
 ## Apps, skills and background commands
 
 `POST /sessions` returns as soon as the session exists. Its apps start in the background and report through `plugin` events.

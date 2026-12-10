@@ -619,3 +619,46 @@ export interface AddHookRequest {
   /** Leave out to have Kite make one; it is returned once. */
   secret?: string;
 }
+
+/** A scheduled task as `GET /schedules` lists it. */
+export interface Schedule {
+  name: string;
+  /** Five cron fields or @hourly, @daily, @weekly, @monthly, @yearly; may start with `CRON_TZ=Zone`. */
+  cron: string;
+  workspace: string;
+  task: string;
+  permission: "read-only" | "workspace-write";
+  mode?: string;
+  /** Per run; 0 means the default of $1. */
+  budget_usd: number;
+  enabled: boolean;
+  created_at: string;
+  last_run?: string;
+  last_session?: string;
+  /** `started`, `skipped` (the previous run was still going) or `failed` (see `last_error`). */
+  last_result?: "started" | "skipped" | "failed" | "";
+  last_error?: string;
+  /** Absent when disabled or when the expression names no coming time. */
+  next_run?: string;
+  /** Whether its last run is still going. */
+  running: boolean;
+}
+
+/** `GET /schedules`. */
+export interface SchedulesResponse {
+  schedules: Schedule[];
+  /** Whether this client may change schedules (it is on the Kite machine). */
+  local: boolean;
+}
+
+/** Body of `POST /schedules`. Accepted only from the Kite machine itself. */
+export interface AddScheduleRequest {
+  name: string;
+  cron: string;
+  workspace: string;
+  task: string;
+  permission?: "read-only" | "workspace-write";
+  mode?: string;
+  budget_usd?: number;
+  disabled?: boolean;
+}

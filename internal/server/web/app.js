@@ -2239,6 +2239,8 @@ async function renderConnections() {
     const cards = [connected];
     const hk = await api("/hooks").catch(() => null);
     if (hk) cards.push(hooksCard(hk));
+    const sch = await api("/schedules").catch(() => null);
+    if (sch) cards.push(schedulesCard(sch));
     if (d.locked) cards.unshift(h("div", { class: "card rise" }, h("p", { class: "muted" }, "The vault is locked, so connections cannot be shown or used. ", h("a", { href: "#/secrets" }, "Unlock it"), ".")));
     if (d.problems.length) cards.push(h("div", { class: "card rise" }, h("div", { class: "card-head" }, h("h3", {}, "Definitions with mistakes")),
       ...d.problems.map(x => h("p", { class: "app-test bad", style: "padding-left:0" }, x))));
@@ -2321,6 +2323,55 @@ async function renderConnections() {
       h("div", { class: "conn-actions" }, h("button", { type: "submit", class: "btn primary" }, "Add webhook")));
   };
 
+  let scheduleForm = false;
+  const schedulesCard = (sc) => {
+    const lastTag = (x) => x.running ? tag("running", "ok", true) : !x.last_run ? tag("not run yet")
+      : tag(x.last_result || "started", x.last_result === "failed" ? "bad" : x.last_result === "skipped" ? "" : "ok");
+    const act = (p, msg) => p.then(() => { toast(msg); paint(); }).catch(ex => toast(ex.message, true));
+    const rows = sc.schedules.map((x, i) => h("div", { class: "agent", style: `--i:${i}` },
+      h("div", { class: "agent-row", style: "cursor:default" },
+        h("span", { class: "app-tile" }, icon("clock")),
+        h("span", { class: "t" }, h("b", {}, x.name), h("span", {}, [x.cron, x.permission, x.workspace].join(" · "))),
+        h("span", { class: "muted conn-tool" }, !x.enabled ? "off" : x.next_run ? "next " + when(x.next_run) : "no coming time"),
+        h("span", { class: "conn-last" }, lastTag(x)),
+        sc.local ? h("button", { class: "icon-btn", "aria-label": "Actions for " + x.name, onclick: (e) => menu(e.currentTarget, [
+          { label: "Run now", icon: "spark", desc: "Start the task once, now.", pick: () => api(`/schedules/${encodeURIComponent(x.name)}/run`, { method: "POST" }).then(r => { toast("Started " + x.name); location.hash = "#/session/" + r.session_id; }).catch(ex => toast(ex.message, true)) },
+          { label: x.enabled ? "Switch off" : "Switch on", icon: "clock", desc: x.enabled ? "It stops starting until switched on again." : "It starts on its schedule again.", pick: () => act(api(`/schedules/${encodeURIComponent(x.name)}`, { method: "PATCH", body: JSON.stringify({ enabled: !x.enabled }) }), (x.enabled ? "Switched off " : "Switched on ") + x.name) },
+          { label: "Remove " + x.name, icon: "x", red: true, desc: "It will not start again. Its past runs stay.", pick: () => act(api(`/schedules/${encodeURIComponent(x.name)}`, { method: "DELETE" }), "Removed " + x.name) }], "right") }, icon("more")) : null),
+      h("div", { class: "app-test" }, x.task),
+      x.last_error ? h("div", { class: "app-test" + (x.last_result === "failed" ? " bad" : "") }, x.last_error) : null,
+      x.last_session ? h("div", { class: "app-test" }, h("a", { href: "#/session/" + x.last_session }, "Open the last run"), x.last_run ? h("span", { class: "faint" }, " · " + when(x.last_run)) : null) : null));
+    const body = [];
+    if (scheduleForm && sc.local) body.push(newScheduleForm());
+    body.push(rows.length ? h("div", { class: "agents" }, ...rows)
+      : h("p", { class: "muted conn-help" }, "A schedule starts a task on a cron expression while Kite's server runs, with at most workspace-write and $1 a run unless you set a budget. Runs missed while the server is stopped are not made up."));
+    return h("div", { class: "card rise", style: "--i:2" },
+      h("div", { class: "card-head" }, h("h3", {}, "Schedules"), h("span", { class: "faint" }, String(sc.schedules.length)), h("span", { class: "spacer" }),
+        sc.local ? h("button", { type: "button", class: "btn small", onclick: () => { scheduleForm = !scheduleForm; paint(); } }, scheduleForm ? "Close" : "Add schedule") : null),
+      ...body);
+  };
+  const newScheduleForm = () => {
+    const field = (label, input, hint) => h("label", { class: "conn-field" }, h("span", {}, label), input, hint ? h("small", { class: "faint" }, hint) : null);
+    const name = h("input", { maxlength: "40", autocomplete: "off", spellcheck: "false", placeholder: "nightly-deps" });
+    const cron = h("input", { autocomplete: "off", spellcheck: "false", placeholder: "0 2 * * 1-5" });
+    const ws = h("input", { autocomplete: "off", spellcheck: "false", placeholder: "/home/you/project" });
+    const task = h("textarea", { rows: "3", placeholder: "Update the dependencies, run the tests and summarize what changed." });
+    const perm = h("select", { class: "sel" }, h("option", { value: "read-only" }, "read-only"), h("option", { value: "workspace-write" }, "workspace-write"));
+    const budget = h("input", { type: "number", min: "0", step: "0.1", value: "1" });
+    const submit = (e) => {
+      e.preventDefault();
+      const body = { name: name.value.trim(), cron: cron.value.trim(), workspace: ws.value.trim(), task: task.value, permission: perm.value, budget_usd: Number(budget.value) || 0 };
+      api("/schedules", { method: "POST", body: JSON.stringify(body) }).then(r => {
+        scheduleForm = false; toast("Added schedule " + r.name + (r.next_run ? ", next run " + when(r.next_run) : "")); paint();
+      }).catch(ex => toast(ex.message, true));
+    };
+    return h("form", { class: "conn-form conn-hook", onsubmit: submit },
+      h("div", { class: "conn-grid" }, field("Name", name, "Lowercase letters, digits, - and _"), field("When", cron, "Cron: minute hour day month weekday, or @daily, @weekly"),
+        field("Project", ws, "Inside the server's workspace roots"), field("Permission", perm, "Nobody watches the run: full is not offered")),
+      field("Task", task),
+      h("div", { class: "conn-grid" }, field("Budget per run (USD)", budget)),
+      h("div", { class: "conn-actions" }, h("button", { type: "submit", class: "btn primary" }, "Add schedule")));
+  };
   const form = (p, d) => {
     const field = (label, input, hint) => h("label", { class: "conn-field" }, h("span", {}, label), input, hint ? h("small", { class: "faint" }, hint) : null);
     const name = h("input", { value: p.name, maxlength: "32", autocomplete: "off", spellcheck: "false" });

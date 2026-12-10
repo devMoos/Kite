@@ -156,6 +156,9 @@ func (s *Store) migrate() error {
 	if _, err := s.db.Exec(schemaExtras); err != nil {
 		return err
 	}
+	if _, err := s.db.Exec(schemaSchedules); err != nil {
+		return err
+	}
 	return s.addColumn("api_keys", "created_by", "TEXT NOT NULL DEFAULT ''")
 }
 

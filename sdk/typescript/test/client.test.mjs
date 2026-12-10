@@ -344,6 +344,11 @@ test("connections use the documented routes", async () => {
   await c.hooks();
   await c.addHook({ name: "gh", kind: "github", workspace: "/w", task: "t" });
   await c.removeHook("gh");
+  await c.schedules();
+  await c.addSchedule({ name: "nightly", cron: "0 2 * * *", workspace: "/w", task: "t" });
+  await c.setScheduleEnabled("nightly", false);
+  await c.runSchedule("nightly");
+  await c.removeSchedule("nightly");
   assert.deepEqual(seen, [
     ["GET", "/connections", undefined],
     ["GET", "/connections/providers/github", undefined],
@@ -353,5 +358,10 @@ test("connections use the documented routes", async () => {
     ["GET", "/hooks", undefined],
     ["POST", "/hooks", { name: "gh", kind: "github", workspace: "/w", task: "t" }],
     ["DELETE", "/hooks/gh", undefined],
+    ["GET", "/schedules", undefined],
+    ["POST", "/schedules", { name: "nightly", cron: "0 2 * * *", workspace: "/w", task: "t" }],
+    ["PATCH", "/schedules/nightly", { enabled: false }],
+    ["POST", "/schedules/nightly/run", undefined],
+    ["DELETE", "/schedules/nightly", undefined],
   ]);
 });
