@@ -57,6 +57,14 @@
             <uap5:ExecutionAlias Alias="kite.exe" />
           </uap5:AppExecutionAlias>
         </uap5:Extension>
+        <!-- kitew.exe by its alias: what "Start with Windows" in the tray menu
+             registers (`kitew.exe app --background`), since the files inside
+             the package cannot be run by their path. -->
+        <uap5:Extension Category="windows.appExecutionAlias" Executable="kitew.exe" EntryPoint="Windows.FullTrustApplication">
+          <uap5:AppExecutionAlias desktop4:Subsystem="windows">
+            <uap5:ExecutionAlias Alias="kitew.exe" />
+          </uap5:AppExecutionAlias>
+        </uap5:Extension>
       </Extensions>
     </Application>
   </Applications>

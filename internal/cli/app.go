@@ -17,27 +17,29 @@ import (
 )
 
 func init() {
-	register(command{name: "app", summary: "open Kite as a desktop app (starts the server in the background when it is not running)", usage: "app [--no-window]", run: cmdApp})
+	register(command{name: "app", summary: "open Kite as a desktop app (starts the server in the background when it is not running)", usage: "app [--no-window] [--background]", run: cmdApp})
 }
 
 // cmdApp is what the Start menu entry, the Store package and a desktop
 // shortcut run: make sure `kite serve` answers, make sure there is an API key
 // for this computer's app window, and open the dashboard in a window of its
-// own (Edge or Chrome in app mode, else the default browser).
+// own (Edge or Chrome in app mode, else the default browser). Started without
+// a console on Windows (kitew.exe), it then stays in the notification area.
 func cmdApp(ctx context.Context, app *App, args []string) error {
 	fs := flag.NewFlagSet("app", flag.ContinueOnError)
 	noWindow := fs.Bool("no-window", false, "only start the server and print the address")
+	background := fs.Bool("background", false, "start the server and the tray icon without opening a window (what Windows runs at sign-in)")
 	if _, err := parseFlags(fs, args); err != nil {
 		return err
 	}
-	err := openApp(ctx, app, *noWindow)
+	err := openApp(ctx, app, *noWindow, *background)
 	if err != nil {
 		showAppError(err.Error())
 	}
 	return err
 }
 
-func openApp(ctx context.Context, app *App, noWindow bool) error {
+func openApp(ctx context.Context, app *App, noWindow, background bool) error {
 	base := localBase(app.Cfg.Server.Addr)
 	if !healthy(base) {
 		if err := startServer(); err != nil {
@@ -59,7 +61,20 @@ func openApp(ctx context.Context, app *App, noWindow bool) error {
 	if err != nil {
 		return err
 	}
-	return openWindow(base + "/#app&key=" + url.QueryEscape(key))
+	if !background {
+		if err := openWindow(base + "/#app&key=" + url.QueryEscape(key)); err != nil {
+			return err
+		}
+	}
+	// from a terminal the command ends here; from the Start menu or at
+	// sign-in it keeps an icon in the notification area
+	if !trayAvailable || (hasConsole() && !background) {
+		return nil
+	}
+	if err := runTray(ctx, app, base, key); err != nil && !errors.Is(err, errAlreadyRunning) {
+		return err
+	}
+	return nil
 }
 
 // localBase turns the server's listen address into a URL on this computer.
@@ -122,6 +137,8 @@ func startServer() error {
 	if err := cmd.Start(); err != nil {
 		return err
 	}
+	// the tray's Quit stops this server, and only this one
+	_ = os.WriteFile(filepath.Join(dir, "serve.pid"), []byte(fmt.Sprintln(cmd.Process.Pid)), 0o600)
 	return cmd.Process.Release()
 }
 

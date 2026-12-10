@@ -42,3 +42,10 @@ func showAppError(msg string) {
 // guiDefault is the command kitew.exe (the build without a console, which
 // the Start menu runs) falls back to when it is started with no arguments.
 const guiDefault = "app"
+
+// hasConsole reports whether Kite runs in a terminal (kite.exe) rather than
+// from the Start menu or at sign-in (kitew.exe, no console).
+func hasConsole() bool {
+	hwnd, _, _ := getConsoleWindow.Call()
+	return hwnd != 0
+}

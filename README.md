@@ -51,7 +51,7 @@ Only the Store package is code-signed. The plain `.exe` (also through Scoop) is 
 ## Quick start
 
 ```bash
-kite app                          # the dashboard in its own window (the Start menu entry does this)
+kite app                          # the dashboard in its own window, plus a tray icon on Windows (the Start menu entry does this)
 kite auth set deepseek            # or paste any provider's key in the dashboard's Settings
 cd my-project
 kite init                         # optional: finds build and test commands, writes .kite/project.yaml
