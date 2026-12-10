@@ -283,7 +283,7 @@ function startNotifs() {
 }
 function stopNotifs() { if (notif.es) { notif.es.close(); notif.es = null; } notif.items = []; notif.unread = 0; paintBell(); closeNotifs(); }
 
-const NAV_ICONS = { home: "list", stats: "activity", audit: "shieldCheck", models: "cpu", plugins: "box", connections: "plug", keys: "key", secrets: "shield", skills: "spark" };
+const NAV_ICONS = { home: "list", stats: "activity", audit: "shieldCheck", models: "cpu", plugins: "box", connections: "plug", keys: "key", secrets: "shield", skills: "spark", settings: "sliders" };
 document.querySelectorAll("#nav a").forEach(a => a.prepend(icon(NAV_ICONS[a.dataset.view] || "spark")));
 $("#new-task").append(icon("plus"), "New task");
 
@@ -319,8 +319,8 @@ async function paintRecent(activeId) {
     $("#side-recent-wrap").hidden = !list.length;
     $("#side-recent").replaceChildren(...list.map(s => {
       const st = statusOf(s);
-      return h("a", { href: "#/session/" + s.id, class: "side-item" + (s.id === activeId ? " active" : ""), "data-tip": st + " · " + rel(s.updated_at) },
-        agentIcon(s.id, 16), h("span", { class: "ell" }, s.title || "(untitled)"),
+      return h("a", { href: "#/session/" + s.id, "data-session": s.id, class: "side-item" + (s.id === activeId ? " active" : ""), "data-tip": st + " · " + rel(s.updated_at) },
+        agentIcon(s.id, 16), h("span", { class: "ell" }, s.title || "Untitled task"),
         st === "running" || st === "failed" ? h("span", { class: "sdot " + st }) : null);
     }));
   } catch { /* the page itself reports errors */ }
@@ -329,7 +329,7 @@ async function paintRecent(activeId) {
 window.addEventListener("hashchange", route);
 $("#brand-word").replaceChildren(mark(22), wordmark());
 $("#login-mark").replaceChildren(mark(44));
-fetch("/api/health").then(r => r.json()).then(j => { $("#version").textContent = "v" + j.version; }).catch(() => {});
+fetch("/api/health").then(r => r.json()).then(j => { $("#version").textContent = "v" + String(j.version).replace(/^v/, ""); }).catch(() => {});
 
 async function route() {
   closeMenu();
@@ -345,7 +345,7 @@ async function route() {
   document.querySelectorAll("#nav a").forEach(a => a.classList.toggle("active", a.dataset.view === navName));
   moveIndicator();
   paintRecent(name === "session" ? parts[1] : "");
-  const views = { home: renderHome, sessions: renderHome, new: renderHome, session: renderSession, cost: renderCost, stats: renderCost, audit: renderAudit, models: renderModels, plugins: renderPlugins, connections: renderConnections, keys: renderKeys, secrets: renderSecrets, skills: renderSkills };
+  const views = { home: renderHome, sessions: renderHome, new: renderHome, session: renderSession, cost: renderCost, stats: renderCost, audit: renderAudit, models: renderModels, plugins: renderPlugins, connections: renderConnections, keys: renderKeys, secrets: renderSecrets, skills: renderSkills, settings: renderSettings };
   try {
     await (views[name] || renderHome)(parts[1]);
     scrollTo({ top: 0 });
@@ -941,14 +941,23 @@ async function renderHome() {
     moreBtn.setAttribute("aria-expanded", String(open));
     moreBtn.classList.toggle("on", open);
   } }, icon(sessions.length ? "list" : "spark"), h("span", {}, sessions.length ? "Recent tasks" : "How a task runs"), sessions.length ? h("span", { class: "dock-n" }, String(sessions.length)) : null);
+  const setupNote = h("div", { class: "setup-note", hidden: true });
   view().replaceChildren(
     h("div", { class: "hero clean stagger" },
       h("div", { class: "hero-agents", "aria-hidden": "true" }, h("span", { style: "--i:0" }, leadIcon(30))),
       h("h1", {}, "What should Kite do?"),
+      setupNote,
       pb.el,
       h("div", { class: "home-bar" }, moreBtn)),
     more);
   pb.focus();
+  // no cloud model yet: say so above the prompt, with the way to fix it
+  api("/setup").then(d => {
+    if (!d.needs_setup) return;
+    setupNote.hidden = false;
+    setupNote.replaceChildren(icon("key"), h("span", {}, h("b", {}, "Add a model key to start. "), "Kite has no cloud model it can use yet."),
+      h("a", { class: "btn small primary", href: "#/settings" }, "Open settings"));
+  }).catch(() => {});
 }
 
 // Empty home: four cards that show Kite at work, playing only on hover.
@@ -977,13 +986,14 @@ function sessionCard(s, i) {
       { label: "Copy session ID", icon: "copy", pick: () => navigator.clipboard.writeText(s.id).then(() => toast("Copied " + s.id.slice(0, 12))) },
     ];
     if (st === "running") items.push("-", { label: "Stop run", icon: "stop", red: true, pick: () => api(`/sessions/${s.id}/cancel`, { method: "POST" }).then(() => toast("Stopping…")).catch(ex => toast(ex.message, true)) });
+    else items.push("-", { label: "Delete task", icon: "x", red: true, desc: "Removes it and its history. Spending stays counted.", pick: () => deleteTask(s.id) });
     menu(moreBtn, items, "right");
   } }, icon("more"));
-  const card = h("div", { class: "scard rise", style: `--i:${Math.min(i, 8) + 4}` },
+  const card = h("div", { class: "scard rise", "data-session": s.id, style: `--i:${Math.min(i, 8) + 4}` },
     h("div", { class: "scard-head", role: "button", tabindex: "0" },
       r,
       h("div", { style: "min-width:0" },
-        h("div", { class: "scard-title" }, s.title || "(untitled)"),
+        h("div", { class: "scard-title" }, s.title || "Untitled task"),
         h("div", { class: "scard-meta" },
           tag(statusLabel(st), st, st === "running"),
           h("span", {}, base(s.workspace)), h("span", { class: "sep" }, "·"),
@@ -2587,6 +2597,227 @@ async function renderSecrets() {
     if (add && d.local) value.focus();
   };
   await paint();
+}
+
+// ---------- settings: model providers, keys and agent defaults ----------
+// Where to get a key, for the providers Kite ships with.
+const KEY_PAGES = {
+  openrouter: ["https://openrouter.ai/keys", "One key for many models. A good first choice."],
+  deepseek: ["https://platform.deepseek.com/api_keys", "Cheap and strong at code."],
+  glm: ["https://z.ai/manage-apikey/apikey-list", "Z.ai GLM models."],
+  kimi: ["https://platform.moonshot.ai/console/api-keys", "Moonshot Kimi, long context."],
+  qwen: ["https://modelstudio.console.alibabacloud.com/", "Alibaba Qwen, international region."],
+};
+async function renderSettings() {
+  const body = h("div", {});
+  view().replaceChildren(
+    pageHead("Settings", "Which models Kite may use, the keys for them, and how the agent works by default."),
+    body);
+  const field = (label, input, hint) => h("label", { class: "conn-field" }, h("span", {}, label), input, hint ? h("small", { class: "faint" }, hint) : null);
+  let adding = false;
+  const paint = async () => {
+    const d = await api("/setup");
+    const cards = [];
+    if (d.needs_setup) cards.push(h("div", { class: "card rise setup-first", style: "--i:0" },
+      h("div", { class: "card-head" }, icon("key"), h("h3", {}, "Add a model key to start")),
+      h("p", { class: "muted" }, "Kite needs at least one cloud model, or a local one running in Ollama or vLLM. Pick a provider below, open its key page, create a key and paste it here. The key is encrypted on this computer and never shown again.")));
+    if (d.locked) cards.push(h("div", { class: "card rise" }, h("p", { class: "muted" }, "The vault is locked, so keys cannot be saved. Unlock it on the Secrets page.")));
+
+    // providers
+    const rows = d.providers.map((p, i) => {
+      p.source = p.source || "";
+      const input = h("input", { type: "password", placeholder: p.ready && p.source === "vault" ? "Saved. Paste a new key to replace it" : "Paste the API key", autocomplete: "new-password", spellcheck: "false" });
+      const status = h("span", { class: "conn-last" }, p.local ? tag(p.ready ? "local" : "off", p.ready ? "ok" : "") : p.ready ? tag("ready", "ok", true) : tag("no key", "warn"));
+      const result = h("div", { class: "app-test", hidden: true });
+      const show = (ok, msg) => { result.hidden = false; result.className = "app-test " + (ok ? "ok" : "bad"); result.replaceChildren(ok ? h("b", {}, "Works") : null, msg ? h("span", {}, msg) : null); };
+      const test = () => api(`/setup/providers/${encodeURIComponent(p.name)}/test`, { method: "POST" }).then(r => show(r.ok, r.error)).catch(ex => show(false, ex.message));
+      const save = (e) => {
+        e.preventDefault();
+        if (!input.value.trim()) return input.focus();
+        api(`/setup/providers/${encodeURIComponent(p.name)}/key`, { method: "PUT", body: JSON.stringify({ key: input.value }) })
+          .then(async () => { input.value = ""; toast("Saved the " + p.name + " key"); await paint(); })
+          .catch(ex => toast(ex.message, true));
+      };
+      const page = KEY_PAGES[p.name];
+      const actions = [];
+      if (p.ready) actions.push({ label: "Test the key", icon: "check", desc: "Asks " + p.name + " for its model list", pick: test });
+      if (page) actions.push({ label: "Open the key page", icon: "open", desc: page[0].replace(/^https:\/\//, ""), pick: () => window.open(page[0], "_blank", "noopener") });
+      if (p.ready && p.source === "vault") actions.push({ label: "Remove the key", icon: "x", red: true, desc: "Kite stops using " + p.name, pick: () => api(`/setup/providers/${encodeURIComponent(p.name)}/key`, { method: "DELETE" }).then(() => { toast("Removed the " + p.name + " key"); paint(); }).catch(ex => toast(ex.message, true)) });
+      return h("div", { class: "agent", style: `--i:${i}` },
+        h("div", { class: "agent-row", style: "cursor:default" },
+          h("span", { class: "app-tile" }, PROVIDER_LOGO[p.name] ? logo(PROVIDER_LOGO[p.name], 18) : icon("cpu")),
+          h("span", { class: "t" }, h("b", {}, p.name), h("span", {}, page ? page[1] : p.base_url)),
+          h("span", { class: "muted conn-tool" }, p.models.length ? p.models.join(", ") : "no models"),
+          status,
+          d.local && actions.length ? h("button", { class: "icon-btn", "aria-label": "Actions for " + p.name, onclick: (e) => menu(e.currentTarget, actions, "right") }, icon("more")) : null),
+        !p.local && d.local && !p.source.startsWith("env:") ? h("form", { class: "inline-form setup-key", onsubmit: save }, input,
+          page ? h("button", { type: "button", class: "btn", onclick: () => window.open(page[0], "_blank", "noopener") }, icon("open"), "Get a key") : null,
+          h("button", { type: "submit", class: "btn primary" }, "Save")) : null,
+        p.source && p.source.startsWith("env:") ? h("div", { class: "app-test" }, h("span", { class: "faint" }, "From the environment variable " + p.source.slice(4))) : null,
+        result);
+    });
+    cards.push(h("div", { class: "card rise", style: "--i:1" },
+      h("div", { class: "card-head" }, h("h3", {}, "Model providers"), h("span", { class: "faint" }, d.providers.filter(p => p.ready).length + " ready"), h("span", { class: "spacer" }),
+        d.local ? h("button", { type: "button", class: "btn small", onclick: () => { adding = !adding; paint(); } }, adding ? "Close" : "Add provider") : null),
+      adding && d.local ? newProviderForm() : null,
+      h("div", { class: "agents" }, ...rows),
+      d.local ? null : h("p", { class: "muted conn-help" }, "Read-only here. Keys and settings can only be changed on the computer Kite runs on.")));
+
+    // agent defaults
+    const st = d.settings;
+    const patch = (body, msg) => api("/setup/settings", { method: "PATCH", body: JSON.stringify(body) }).then(() => toast(msg || "Saved")).catch(ex => { toast(ex.message, true); paint(); });
+    const modeSel = h("select", { class: "sel", disabled: !d.local, onchange: (e) => patch({ default_mode: e.target.value }, "Default agent: " + e.target.value) },
+      ...d.modes.map(m => h("option", { value: m, selected: m === st.default_mode }, m + (MODES[m] ? " · " + MODES[m] : ""))));
+    const permSel = h("select", { class: "sel", disabled: !d.local, onchange: (e) => patch({ permission: e.target.value }, "Default permission: " + e.target.value) },
+      ...d.permissions.map(p => h("option", { value: p, selected: p === st.permission }, (PERMS[p] ? PERMS[p].label : p))));
+    const num = (key, val, step, min, max) => h("input", { type: "number", value: String(val), step, min, max, disabled: !d.local,
+      onchange: (e) => patch({ [key]: Number(e.target.value) }) });
+    const sw = (key, on, label) => {
+      const b = h("button", { type: "button", class: "switch" + (on ? " on" : ""), role: "switch", "aria-checked": String(on), "aria-label": label, disabled: !d.local, onclick: () => {
+        on = !on; b.classList.toggle("on", on); b.setAttribute("aria-checked", String(on)); patch({ [key]: on }, label + (on ? ": on" : ": off"));
+      } });
+      return b;
+    };
+    cards.push(h("div", { class: "card rise", style: "--i:2" },
+      h("div", { class: "card-head" }, h("h3", {}, "Agent")),
+      h("div", { class: "conn-grid" },
+        field("Default agent", modeSel, "Which models a new task uses. auto picks per task."),
+        field("Default permission", permSel, PERMS[st.permission] ? PERMS[st.permission].desc : ""),
+        field("Budget per task (USD)", num("budget_per_task_usd", st.budget_per_task_usd, "0.1", "0"), "0 means no limit"),
+        field("Budget per day (USD)", num("budget_daily_usd", st.budget_daily_usd, "0.5", "0"), "0 means no limit"),
+        field("Most steps per task", num("max_steps", st.max_steps, "1", "1", "1000"), "A task stops after this many model turns")),
+      h("div", { class: "setup-switches" },
+        h("label", { class: "setup-sw" }, sw("auto_verify", st.auto_verify, "Check the result"), h("span", {}, h("b", {}, "Check the result"), h("small", { class: "faint" }, "Run the project's tests and checks after each task"))),
+        h("label", { class: "setup-sw" }, sw("network", st.network, "Internet for tools"), h("span", {}, h("b", {}, "Internet for tools"), h("small", { class: "faint" }, "Let tasks fetch pages and run network commands")))),
+      h("p", { class: "faint conn-help" }, "Projects can be opened from: ", st.workspace_roots.join(", ") || "your home folder")));
+    body.replaceChildren(...cards);
+  };
+  const newProviderForm = () => {
+    const addr = h("input", { autocomplete: "off", spellcheck: "false", placeholder: "192.168.1.20:11434  or  https://api.example.com/v1" });
+    const key = h("input", { type: "password", autocomplete: "new-password", placeholder: "Leave empty when the server needs none" });
+    const name = h("input", { maxlength: "32", autocomplete: "off", spellcheck: "false", placeholder: "gpu-box" });
+    const model = h("input", { autocomplete: "off", spellcheck: "false", placeholder: "Find models, or type the model ID", list: "kite-found-models" });
+    const found = h("datalist", { id: "kite-found-models" });
+    const inP = h("input", { type: "number", min: "0", step: "0.01", value: "0" });
+    const outP = h("input", { type: "number", min: "0", step: "0.01", value: "0" });
+    const first = h("input", { type: "checkbox", checked: true });
+    const note = h("div", { class: "app-test", hidden: true, style: "padding-left:0" });
+    const say = (ok, text) => { note.hidden = false; note.className = "app-test " + (ok ? "ok" : "bad"); note.style.paddingLeft = "0"; note.replaceChildren(ok ? h("b", {}, "Found ") : null, h("span", {}, text)); };
+    const guessName = (base) => {
+      try { const u = new URL(base); return (u.hostname.replace(/^api\./, "").split(".")[0].replace(/[^a-z0-9-]/gi, "-").toLowerCase() || "server").slice(0, 32); } catch { return ""; }
+    };
+    const find = async () => {
+      if (!addr.value.trim()) return addr.focus();
+      findBtn.disabled = true;
+      try {
+        const r = await api("/setup/discover", { method: "POST", body: JSON.stringify({ base_url: addr.value, key: key.value }) });
+        addr.value = r.base_url;
+        if (!name.value.trim()) name.value = guessName(r.base_url);
+        if (!r.ok) return say(false, r.error);
+        found.replaceChildren(...r.models.map(m => h("option", { value: m })));
+        if (!model.value.trim()) model.value = r.models[0];
+        say(true, r.models.length + (r.models.length === 1 ? " model: " : " models: ") + r.models.slice(0, 8).join(", ") + (r.models.length > 8 ? ", …" : ""));
+      } catch (ex) { say(false, ex.message); } finally { findBtn.disabled = false; }
+    };
+    const findBtn = h("button", { type: "button", class: "btn", onclick: find }, icon("search"), "Find models");
+    const submit = (e) => {
+      e.preventDefault();
+      api("/setup/providers", { method: "POST", body: JSON.stringify({ name: name.value.trim(), base_url: addr.value.trim(), key: key.value, model: model.value.trim(),
+        input_usd: Number(inP.value) || 0, output_usd: Number(outP.value) || 0, use_first: first.checked }) })
+        .then(r => { adding = false; toast("Added " + r.name); state.models = null; paint(); })
+        .catch(ex => toast(ex.message, true));
+    };
+    return h("form", { class: "conn-form setup-form", onsubmit: submit },
+      h("p", { class: "faint conn-help" }, "A model on another computer or server: Ollama, vLLM, LM Studio, llama.cpp, or any service with an OpenAI-compatible API. Type its IP address or URL, then find its models."),
+      h("div", { class: "conn-grid" }, field("Server address", addr, "IP or host, with the port. http:// and /v1 are added when missing."), field("API key", key)),
+      h("div", { class: "conn-actions", style: "margin-bottom:12px" }, findBtn, note),
+      h("div", { class: "conn-grid" }, field("Model", model), field("Name in Kite", name, "Lowercase letters, digits and -")),
+      found,
+      h("div", { class: "conn-grid" }, field("Input price (USD / 1M tokens)", inP, "0 for your own server"), field("Output price (USD / 1M tokens)", outP)),
+      h("label", { class: "setup-check" }, first, h("span", {}, "Use this model first for every task")),
+      h("div", { class: "conn-actions" }, h("button", { type: "submit", class: "btn primary" }, "Add provider")));
+  };
+  await paint();
+}
+
+// ---------- the app window: its own right-click menu, no browser chrome ----------
+// The launcher opens the dashboard with #app (and the key on first start)
+// in an app window; links then open inside it instead of showing their URL.
+(function appWindow() {
+  const m = location.hash.match(/^#app(?:&key=([A-Za-z0-9_\-]+))?/);
+  if (m) {
+    sessionStorage.setItem("kite_app", "1");
+    if (m[1]) { state.key = m[1]; localStorage.setItem("kite_key", m[1]); }
+    history.replaceState(null, "", location.pathname + "#/");
+  }
+  if (sessionStorage.getItem("kite_app") !== "1") return;
+  document.documentElement.classList.add("app-mode");
+  // an <a href> shows its address in a corner bubble on hover; in the app
+  // the in-page links move to data-href and are followed on click
+  const one = (a) => { a.dataset.href = a.getAttribute("href"); a.removeAttribute("href"); a.setAttribute("role", "link"); a.tabIndex = 0; };
+  const strip = (n) => {
+    if (n.nodeType !== 1) return;
+    if (n.matches('a[href^="#"]')) one(n);
+    n.querySelectorAll('a[href^="#"]').forEach(one);
+  };
+  strip(document.body);
+  new MutationObserver(ms => ms.forEach(x => x.addedNodes.forEach(strip))).observe(document.body, { childList: true, subtree: true });
+  const follow = (e) => {
+    const a = e.target.closest?.("a[data-href]");
+    if (!a) return;
+    e.preventDefault();
+    location.hash = a.dataset.href;
+  };
+  document.addEventListener("click", follow);
+  document.addEventListener("keydown", (e) => { if (e.key === "Enter") follow(e); });
+  // no browser zoom by wheel or keys, no print or find bars
+  addEventListener("wheel", (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
+  document.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && ["p", "s", "u", "f", "g", "h", "j", "d", "=", "+", "-", "0"].includes(e.key.toLowerCase())) e.preventDefault();
+  });
+})();
+
+// Right-click: what fits where you click, not the browser's own menu.
+document.addEventListener("contextmenu", (e) => {
+  if (e.shiftKey) return; // Shift + right-click still gives the browser menu
+  const t = e.target;
+  const field = t.closest("input, textarea, [contenteditable]");
+  const sel = String(getSelection() || "");
+  const anchor = { getBoundingClientRect: () => ({ left: e.clientX, right: e.clientX, top: e.clientY, bottom: e.clientY }) };
+  const items = [];
+  if (field && !field.disabled && field.type !== "password") {
+    items.push({ label: "Paste", icon: "copy", pick: () => navigator.clipboard.readText().then(txt => { field.focus(); document.execCommand("insertText", false, txt); }).catch(() => toast("Paste with Ctrl+V", true)) });
+    if (sel) items.push({ label: "Copy", icon: "copy", pick: () => navigator.clipboard.writeText(sel) });
+    items.push({ label: "Select all", icon: "list", pick: () => { field.focus(); field.select?.(); } });
+  } else if (field && field.type === "password") {
+    items.push({ label: "Paste", icon: "key", pick: () => navigator.clipboard.readText().then(txt => { field.focus(); document.execCommand("insertText", false, txt); }).catch(() => toast("Paste with Ctrl+V", true)) });
+  } else {
+    if (sel) items.push({ label: "Copy", icon: "copy", pick: () => navigator.clipboard.writeText(sel).then(() => toast("Copied")) });
+    const task = t.closest("[data-session]");
+    if (task) {
+      const id = task.dataset.session;
+      items.push({ label: "Open task", icon: "open", pick: () => { location.hash = "#/session/" + id; } });
+      items.push({ label: "Copy task ID", icon: "copy", pick: () => navigator.clipboard.writeText(id).then(() => toast("Copied " + id)) });
+      items.push({ label: "Delete task", icon: "x", red: true, desc: "Removes it and its history. Spending stays counted.", pick: () => deleteTask(id) });
+      items.push("-");
+    }
+    items.push({ label: "New task", icon: "plus", pick: () => { location.hash = "#/"; } });
+    items.push({ label: "Settings", icon: "sliders", desc: "Model keys and agent defaults", pick: () => { location.hash = "#/settings"; } });
+    items.push("-");
+    items.push({ label: "Reload", icon: "undo", pick: () => route() });
+    items.push({ label: "Theme: " + (localStorage.getItem("kite_theme") || "system"), icon: "sun", pick: () => $("#theme").click() });
+  }
+  if (!items.length) return;
+  e.preventDefault();
+  menu(anchor, items);
+});
+
+async function deleteTask(id) {
+  try {
+    await api("/sessions/" + encodeURIComponent(id), { method: "DELETE" });
+    toast("Deleted the task");
+    if (location.hash === "#/session/" + id) location.hash = "#/"; else route();
+  } catch (ex) { toast(ex.message, true); }
 }
 
 route();

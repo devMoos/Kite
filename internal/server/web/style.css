@@ -1062,3 +1062,27 @@ kbd { font-family: var(--mono); font-size: 11px; min-width: 18px; height: 18px; 
 .conn-secret { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding-left: 0; margin-bottom: 12px; }
 .conn-secret code { word-break: break-all; }
 @media (max-width: 720px) { .conn-addr span, .conn-last { display: none; } }
+
+/* settings */
+.setup-note { display: flex; align-items: center; gap: 10px; width: 100%; max-width: 760px; margin: 0 auto 12px; padding: 10px 12px; border-radius: 12px; background: var(--amber-soft); font-size: 13px; text-align: left; }
+.setup-note[hidden] { display: none; }
+.setup-note > svg { width: 16px; height: 16px; flex: none; color: var(--amber); }
+.setup-note > span { flex: 1; }
+.setup-first { box-shadow: 0 0 0 1px var(--amber); }
+.setup-key { padding: 0 12px 12px 54px; }
+.setup-key .btn svg { width: 14px; height: 14px; }
+.setup-switches { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; margin-bottom: 12px; }
+.setup-sw { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; font-size: 13px; }
+.setup-sw span { display: grid; gap: 2px; }
+.setup-sw b { font-weight: 500; }
+.setup-check { display: flex; gap: 8px; align-items: center; font-size: 13px; margin-bottom: 12px; cursor: pointer; }
+.conn-field input[type="number"] { font-variant-numeric: tabular-nums; }
+@media (max-width: 720px) { .setup-key { padding-left: 12px; flex-wrap: wrap; } }
+
+/* the app window: no text selection on controls, no link cursor tricks */
+.app-mode .sidebar, .app-mode button, .app-mode .btn, .app-mode .tag, .app-mode .page-head h1, .app-mode .card-head { user-select: none; -webkit-user-select: none; }
+.app-mode a[data-href] { cursor: pointer; }
+.app-mode { -webkit-user-drag: none; }
+.app-mode img, .app-mode svg { -webkit-user-drag: none; }
+.setup-form { margin-bottom: 16px; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
+.setup-form .conn-grid { align-items: start; }

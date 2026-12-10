@@ -53,6 +53,10 @@ Sends a follow-up message. The session continues with its full history and memor
 ### `POST /sessions/{id}/cancel`
 Cancels the running task. Returns `{"cancelled": true|false}`.
 
+### `DELETE /sessions/{id}`
+
+Deletes a session that is not running (`409` while it runs), its sub-sessions, messages, events and checkpoints. Its spending and audit entries stay.
+
 ## Events
 
 ### `GET /sessions/{id}/events`
@@ -166,6 +170,19 @@ A schedule starts a task on a cron expression while `kite serve` runs. Runs miss
 | `POST /schedules/{name}/run` | starts it now: `202 {session_id}`, `409` while the previous run is still going. Local only |
 | `DELETE /schedules/{name}` | removes it; its past sessions stay. Local only |
 
+## Settings
+
+What the dashboard's Settings page uses. Reading needs a key; every change is local only (from the machine Kite runs on, without proxy headers). Model keys go to the encrypted vault and no response ever contains one.
+
+| Endpoint | Does |
+|---|---|
+| `GET /setup` | `local`, `locked`, `needs_setup` (no cloud model has a key), `providers[{name, base_url, local, ready, source, models}]` where `source` is `vault`, `env:NAME` or `local`, `settings{default_mode, permission, network, budget_per_task_usd, budget_daily_usd, auto_verify, max_steps, workspace_roots}`, `modes`, `permissions` |
+| `PATCH /setup/settings` | any of the `settings` fields except `workspace_roots`; saved to `config.yaml`. `400` for a value the config would refuse |
+| `PUT /setup/providers/{name}/key` | body `{"key"}`: stores the provider's API key |
+| `DELETE /setup/providers/{name}/key` | removes the stored key; `404` when there is none |
+| `POST /setup/providers/{name}/test` | asks the provider for `GET {base_url}/models` with its key: `{ok, error}` |
+| `POST /setup/discover` | body `{"base_url", "key"}`: the models an OpenAI-compatible server serves, `{base_url, models, ok, error}`. `base_url` may be a bare address such as `192.168.1.20:11434`; `http://` and `/v1` are added when missing, and the normalized URL is returned |
+| `POST /setup/providers` | body `{"name", "base_url", "key", "model", "context_window", "input_usd", "output_usd", "use_first"}`: adds an OpenAI-compatible provider with one model (alias = `name`). With `use_first` the model leads the `fast`, `standard`, `strong` and `long` tiers. Without a key the server counts as local (Ollama, vLLM, LM Studio on another computer of yours) and leads the `local` tier. `201`, `409` when the name is taken |
 ## Apps, skills and background commands
 
 `POST /sessions` returns as soon as the session exists. Its apps start in the background and report through `plugin` events.
