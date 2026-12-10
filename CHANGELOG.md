@@ -7,6 +7,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Added
 
 - **`kite mcp`.** Kite as an MCP server on stdio. Claude Desktop, Claude Code, Cursor and VS Code can start a task with `kite_run`, follow it with `kite_status`, and answer its approvals and questions with `kite_approve`; `kite_continue`, `kite_cancel` and `kite_sessions` are there too. The workspace roots, `server.max_permission`, approvals and the audit log apply as in the HTTP API. See `docs/MCP.md`.
+- **`kite update --install`.** Downloads the newer release for this system, checks it against the release's `checksums.txt` and replaces the binary (on Windows the old one is moved aside and removed on the next start). A binary installed by a package manager is not replaced; Kite prints the manager's command instead.
+- **Packages.** Every release also publishes `.deb` and `.rpm` packages (amd64, arm64), a Scoop manifest (`kite.json`), a Homebrew formula (`kite.rb`, proposed to `Formula/` as a pull request) and winget manifests; with the `WINGET_TOKEN` secret set, new versions go to winget-pkgs automatically. CI builds and inspects the packages on every change.
 
 ### Fixed
 

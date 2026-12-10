@@ -9,12 +9,14 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 
 	"github.com/devmoos/kite/internal/agent"
 	"github.com/devmoos/kite/internal/config"
 	"github.com/devmoos/kite/internal/store"
+	"github.com/devmoos/kite/internal/update"
 	"github.com/devmoos/kite/internal/vault"
 	"github.com/devmoos/kite/internal/version"
 )
@@ -42,6 +44,12 @@ func register(c command) { commands = append(commands, c) }
 
 // Main runs the CLI and returns the process exit code.
 func Main(ctx context.Context, args []string) int {
+	if runtime.GOOS == "windows" {
+		// a previous `kite update --install` moved the old binary aside
+		if exe, err := os.Executable(); err == nil {
+			update.CleanOld(exe)
+		}
+	}
 	if len(args) > 0 {
 		switch args[0] {
 		case "-h", "--help", "help":
