@@ -53,6 +53,10 @@ Sends a follow-up message. The session continues with its full history and memor
 ### `POST /sessions/{id}/cancel`
 Cancels the running task. Returns `{"cancelled": true|false}`.
 
+### `DELETE /sessions/{id}`
+
+Deletes a session that is not running (`409` while it runs), its sub-sessions, messages, events and checkpoints. Its spending and audit entries stay.
+
 ## Events
 
 ### `GET /sessions/{id}/events`
@@ -166,6 +170,34 @@ A schedule starts a task on a cron expression while `kite serve` runs. Runs miss
 | `POST /schedules/{name}/run` | starts it now: `202 {session_id}`, `409` while the previous run is still going. Local only |
 | `DELETE /schedules/{name}` | removes it; its past sessions stay. Local only |
 
+## Project folders
+
+For picking a workspace. Only folders inside `server.workspace_roots` (the home folder by default) are listed or accepted.
+
+| Endpoint | Does |
+|---|---|
+| `GET /folders?path=` | the folders in `path` (the first root without one): `{path, parent, project, dirs[{name, path, project}], places[{name, path}], can_pick}`. Hidden folders and ones that never hold code (`node_modules`, `AppData`…) are left out; `project` marks a folder with `.git`, `go.mod`, `package.json` and the like |
+| `GET /folders/projects` | project folders found under the roots, up to four levels deep and three seconds of looking, most recently changed first: `{projects[{name, path, project, changed}], complete}` |
+| `POST /folders/pick?start=` | opens the system's folder dialog on the screen of the computer Kite runs on and answers `{path}` or `{cancelled: true}`; `403` for a folder outside the roots or a request from elsewhere, `501` where there is no dialog |
+
+## Settings
+
+What the dashboard's Settings page uses. Reading needs a key; every change is local only (from the machine Kite runs on, without proxy headers). Model keys go to the encrypted vault and no response ever contains one.
+
+| Endpoint | Does |
+|---|---|
+| `GET /setup` | `local`, `locked`, `needs_setup` (no cloud model has a key), `providers[{name, base_url, local, ready, source, models}]` where `source` is `vault`, `env:NAME` or `local`, `settings{default_mode, permission, network, budget_per_task_usd, budget_daily_usd, auto_verify, max_steps, workspace_roots}`, `modes`, `permissions` |
+| `PATCH /setup/settings` | any of the `settings` fields except `workspace_roots`; saved to `config.yaml`. `400` for a value the config would refuse |
+| `PUT /setup/providers/{name}/key` | body `{"key"}`: stores the provider's API key |
+| `DELETE /setup/providers/{name}/key` | removes the stored key; `404` when there is none |
+| `POST /setup/providers/{name}/test` | asks the provider for `GET {base_url}/models` with its key: `{ok, error}` |
+| `POST /setup/discover` | body `{"base_url", "key"}`: the models an OpenAI-compatible server serves, `{base_url, models, ok, error}`. `base_url` may be a bare address such as `192.168.1.20:11434`; `http://` and `/v1` are added when missing, and the normalized URL is returned |
+| `POST /setup/auto` | body `{"key"}`: the one-step setup. Kite matches the key to its provider by its shape (`sk-or-` OpenRouter, `sk-ant-` Anthropic, `gsk_` Groq, `xai-` xAI, `AIza` Gemini, `nvapi-` NVIDIA, `csk-` Cerebras, `fw_` Fireworks, `sk-` OpenAI, DeepSeek, Kimi, Qwen or OpenCode, and the formats of Z.ai GLM, Mistral and Together) and sends it only to those providers. The one whose model list opens with it wins; a provider whose list is public, like OpenRouter's, must also accept the key at a check address. Kite stores the key, scans the models, and puts the best fit first in the `strong`, `standard`, `fast` and `long` tiers. `200 {provider, label, found, chat_models, tiers{tier: alias}, catalog}`; `422` when no provider accepts the key |
+| `POST /setup/providers/{name}/scan` | lists the provider's models again with its stored key and keeps the result: the catalog |
+| `GET /setup/providers/{name}/models` | the last scan: `{provider, label, scanned_at, skipped, models[{id, name, description, tags, context_window, context_known, max_output, input_usd, output_usd, cached_usd, price_known, tools, alias}]}`. `tags` say what a model is for (`coding`, `reasoning`, `strong`, `fast`, `vision`, `long context`, `free`); the description, window and prices come from the provider where it lists them (OpenRouter, Together, Groq, Mistral) and from Kite's knowledge of model families otherwise (`context_known: false`). Embedding, image and audio models are left out and counted in `skipped`. `alias` is set when the model is set up |
+| `POST /setup/providers/{name}/models` | body `{"id", "use": true|false, "tier"}`: sets a scanned model up (optionally first in a tier) or removes it from the config and every tier |
+| `DELETE /setup/providers/{name}` | removes the provider, its models, their tier places, its key and its scan |
+| `POST /setup/providers` | body `{"name", "base_url", "key", "model", "context_window", "input_usd", "output_usd", "use_first"}`: adds an OpenAI-compatible provider with one model (alias = `name`). With `use_first` the model leads the `fast`, `standard`, `strong` and `long` tiers. Without a key the server counts as local (Ollama, vLLM, LM Studio on another computer of yours) and leads the `local` tier. `201`, `409` when the name is taken |
 ## Apps, skills and background commands
 
 `POST /sessions` returns as soon as the session exists. Its apps start in the background and report through `plugin` events.

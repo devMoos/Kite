@@ -283,7 +283,7 @@ function startNotifs() {
 }
 function stopNotifs() { if (notif.es) { notif.es.close(); notif.es = null; } notif.items = []; notif.unread = 0; paintBell(); closeNotifs(); }
 
-const NAV_ICONS = { home: "list", stats: "activity", audit: "shieldCheck", models: "cpu", plugins: "box", connections: "plug", keys: "key", secrets: "shield", skills: "spark" };
+const NAV_ICONS = { home: "list", stats: "activity", audit: "shieldCheck", models: "cpu", plugins: "box", connections: "plug", keys: "key", secrets: "shield", skills: "spark", settings: "sliders" };
 document.querySelectorAll("#nav a").forEach(a => a.prepend(icon(NAV_ICONS[a.dataset.view] || "spark")));
 $("#new-task").append(icon("plus"), "New task");
 
@@ -319,8 +319,8 @@ async function paintRecent(activeId) {
     $("#side-recent-wrap").hidden = !list.length;
     $("#side-recent").replaceChildren(...list.map(s => {
       const st = statusOf(s);
-      return h("a", { href: "#/session/" + s.id, class: "side-item" + (s.id === activeId ? " active" : ""), "data-tip": st + " · " + rel(s.updated_at) },
-        agentIcon(s.id, 16), h("span", { class: "ell" }, s.title || "(untitled)"),
+      return h("a", { href: "#/session/" + s.id, "data-session": s.id, class: "side-item" + (s.id === activeId ? " active" : ""), "data-tip": st + " · " + rel(s.updated_at) },
+        agentIcon(s.id, 16), h("span", { class: "ell" }, s.title || "Untitled task"),
         st === "running" || st === "failed" ? h("span", { class: "sdot " + st }) : null);
     }));
   } catch { /* the page itself reports errors */ }
@@ -329,7 +329,7 @@ async function paintRecent(activeId) {
 window.addEventListener("hashchange", route);
 $("#brand-word").replaceChildren(mark(22), wordmark());
 $("#login-mark").replaceChildren(mark(44));
-fetch("/api/health").then(r => r.json()).then(j => { $("#version").textContent = "v" + j.version; }).catch(() => {});
+fetch("/api/health").then(r => r.json()).then(j => { $("#version").textContent = "v" + String(j.version).replace(/^v/, ""); }).catch(() => {});
 
 async function route() {
   closeMenu();
@@ -345,7 +345,7 @@ async function route() {
   document.querySelectorAll("#nav a").forEach(a => a.classList.toggle("active", a.dataset.view === navName));
   moveIndicator();
   paintRecent(name === "session" ? parts[1] : "");
-  const views = { home: renderHome, sessions: renderHome, new: renderHome, session: renderSession, cost: renderCost, stats: renderCost, audit: renderAudit, models: renderModels, plugins: renderPlugins, connections: renderConnections, keys: renderKeys, secrets: renderSecrets, skills: renderSkills };
+  const views = { home: renderHome, sessions: renderHome, new: renderHome, session: renderSession, cost: renderCost, stats: renderCost, audit: renderAudit, models: renderModels, plugins: renderPlugins, connections: renderConnections, keys: renderKeys, secrets: renderSecrets, skills: renderSkills, settings: renderSettings };
   try {
     await (views[name] || renderHome)(parts[1]);
     scrollTo({ top: 0 });
@@ -482,29 +482,91 @@ function promptBox({ placeholder, onSubmit, recent = [], compact = false, note, 
     return { el: form, focus: () => ta.focus() };
   }
 
-  // ---- project bar + picker (slides open under the bar)
-  const custom = h("input", { placeholder: "/path/to/project   or   C:\\Users\\me\\project", value: o.workspace, "aria-label": "Project path" });
+  // ---- project bar + picker. A click opens the system's folder dialog; the
+  // chevron opens a panel with recent projects, the projects Kite found on
+  // this computer, and a folder browser.
+  const custom = h("input", { placeholder: "Filter, or paste a path", value: "", "aria-label": "Filter projects or paste a path", autocomplete: "off", spellcheck: "false" });
   const pickerList = h("div", { class: "picker-list" });
+  const foundList = h("div", { class: "picker-list" });
+  const foundTitle = h("div", { class: "picker-title" }, "Projects on this computer");
+  const browser = h("div", { class: "picker-browse" });
+  const browseBtn = h("button", { type: "button", class: "btn small primary", hidden: true, onclick: () => pickNative() }, icon("folderOpen"), "Browse…");
   const picker = h("div", { class: "picker" },
-    h("div", { class: "picker-custom" }, custom, h("button", { type: "button", class: "btn small primary", onclick: () => choose(custom.value.trim()) }, "Use")),
-    h("div", { class: "picker-title" }, recent.length ? "Recent projects" : "Type the absolute path of a project directory on this machine"),
-    pickerList);
+    h("div", { class: "picker-custom" }, browseBtn, custom, h("button", { type: "button", class: "btn small", onclick: () => useTyped() }, "Use")),
+    recent.length ? h("div", { class: "picker-title" }, "Recent") : null,
+    pickerList, foundTitle, foundList,
+    h("div", { class: "picker-title" }, "Browse folders"), browser);
   const pickerFold = fold(picker, false);
   pickerFold.classList.add("prompt-picker");
-  custom.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); choose(custom.value.trim()); } });
-  for (const ws of recent) {
-    pickerList.append(h("button", { type: "button", class: "picker-item" + (ws === o.workspace ? " sel" : ""), onclick: () => choose(ws) },
-      icon("folder"), h("span", { class: "p" }, base(ws), h("small", {}, ws))));
-  }
+  const useTyped = () => {
+    const v = custom.value.trim();
+    if (/^([A-Za-z]:[\\/]|\/|\\\\)/.test(v)) return choose(v);
+    const first = foundList.querySelector(".picker-item:not([hidden])") || pickerList.querySelector(".picker-item:not([hidden])");
+    if (first) first.click();
+  };
+  custom.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); useTyped(); } });
+  custom.addEventListener("input", () => {
+    const q = custom.value.trim().toLowerCase();
+    picker.querySelectorAll(".picker-list .picker-item").forEach(b => { b.hidden = !!q && !b.textContent.toLowerCase().includes(q); });
+  });
+  const item = (ws, extra) => h("button", { type: "button", class: "picker-item" + (ws === o.workspace ? " sel" : ""), onclick: () => choose(ws) },
+    icon("folder"), h("span", { class: "p" }, base(ws), h("small", {}, ws)), extra || null);
+  for (const ws of recent) pickerList.append(item(ws));
+  // what the server can do here: the system dialog, the found projects
+  let folders = null;
+  const loadFolders = () => folders || (folders = api("/folders").catch(() => ({ can_pick: false, places: [], dirs: [] })));
+  let found = false;
+  const loadFound = () => {
+    if (found) return;
+    found = true;
+    foundList.replaceChildren(h("p", { class: "faint picker-wait" }, braille(), " Looking for projects…"));
+    api("/folders/projects").then(r => {
+      const list = r.projects.filter(p => !recent.includes(p.path)).slice(0, 30);
+      foundTitle.hidden = !list.length;
+      foundList.replaceChildren(...list.map(p => item(p.path, h("span", { class: "faint picker-when" }, rel(p.changed)))));
+    }).catch(() => { foundTitle.hidden = true; foundList.replaceChildren(); });
+  };
+  const browse = async (path) => {
+    try {
+      const d = await api("/folders" + (path ? "?path=" + encodeURIComponent(path) : ""));
+      const crumbs = h("div", { class: "picker-crumbs" },
+        ...d.places.slice(0, 7).map(p => h("button", { type: "button", class: "picker-place" + (p.path === d.path ? " on" : ""), onclick: () => browse(p.path) }, p.name)));
+      const head = h("div", { class: "picker-here" },
+        d.parent ? h("button", { type: "button", class: "icon-btn", "aria-label": "Up", onclick: () => browse(d.parent) }, icon("back")) : null,
+        h("code", { class: "ell" }, d.path),
+        h("button", { type: "button", class: "btn small primary", onclick: () => choose(d.path) }, "Use this folder"));
+      const list = h("div", { class: "picker-dirs" }, ...d.dirs.map(x => h("button", { type: "button", class: "picker-dir", onclick: () => browse(x.path), ondblclick: () => choose(x.path) },
+        icon(x.project ? "folderOpen" : "folder"), h("span", { class: "ell" }, x.name), x.project ? h("span", { class: "tag ok" }, "project") : null)),
+        d.dirs.length ? null : h("p", { class: "faint" }, "No folders here."));
+      browser.replaceChildren(crumbs, head, list);
+    } catch (ex) { browser.replaceChildren(h("p", { class: "error-text" }, ex.message)); }
+  };
+  let browsed = false;
+  const pickNative = async () => {
+    const f = await loadFolders();
+    if (!f.can_pick) return togglePicker(true);
+    wsBtn.classList.add("busy");
+    try {
+      const r = await api("/folders/pick" + (o.workspace ? "?start=" + encodeURIComponent(o.workspace) : ""), { method: "POST" });
+      if (r.path) choose(r.path);
+    } catch (ex) { toast(ex.message, true); togglePicker(true); }
+    finally { wsBtn.classList.remove("busy"); }
+  };
   const wsName = h("b", {}, o.workspace ? base(o.workspace) : "Choose a project");
   const wsPath = h("span", { class: "path" }, o.workspace || "");
-  const wsBtn = h("button", { type: "button", class: "ctx-project", "data-tip": "Project Kite works in", onclick: () => togglePicker() }, icon("folder"), wsName, wsPath, h("span", { class: "chev" }, icon("chevron")));
+  const chev = h("span", { class: "chev", role: "button", "aria-label": "More ways to choose", onclick: (e) => { e.stopPropagation(); togglePicker(); } }, icon("chevron"));
+  const wsBtn = h("button", { type: "button", class: "ctx-project", "data-tip": "Choose the project folder", onclick: () => pickNative() }, icon("folder"), wsName, wsPath, chev);
   const togglePicker = (open) => {
     const isOpen = !pickerFold.classList.contains("closed");
     open = open == null ? !isOpen : open;
     setFold(pickerFold, open);
     wsBtn.classList.toggle("open", open);
-    if (open) setTimeout(() => custom.focus(), 120);
+    if (open) {
+      loadFound();
+      if (!browsed) { browsed = true; browse(""); }
+      loadFolders().then(f => { browseBtn.hidden = !f.can_pick; });
+      setTimeout(() => custom.focus(), 120);
+    }
   };
   function choose(ws) {
     if (!ws) return;
@@ -513,11 +575,13 @@ function promptBox({ placeholder, onSubmit, recent = [], compact = false, note, 
     refreshAround();
     wsName.textContent = base(ws);
     wsPath.textContent = ws;
-    pickerList.querySelectorAll(".picker-item").forEach(b => b.classList.toggle("sel", b.querySelector("small").textContent === ws));
+    picker.querySelectorAll(".picker-item").forEach(b => b.classList.toggle("sel", b.querySelector("small").textContent === ws));
     togglePicker(false);
     nudge(wsBtn);
     ta.focus();
   }
+  // no project yet: show what Kite found right away
+  if (!o.workspace) setTimeout(() => togglePicker(true), 300);
   // connected apps as a stack of logos
   const appsBtn = h("a", { class: "ctx-apps", href: "#/plugins", "data-tip": "Apps the agent can use" }, h("span", { class: "faint" }, "…"));
   loadPlugins().then(p => {
@@ -814,7 +878,7 @@ function promptBox({ placeholder, onSubmit, recent = [], compact = false, note, 
     e.preventDefault();
     const text = ta.value.trim();
     if (!text) return;
-    if (!o.workspace) { togglePicker(true); nudge(wsBtn); toast("Choose a project first"); return; }
+    if (!o.workspace) { nudge(wsBtn); pickNative(); return; }
     send.disabled = true;
     setLaunch("busy", "Starting task");
     try {
@@ -941,14 +1005,23 @@ async function renderHome() {
     moreBtn.setAttribute("aria-expanded", String(open));
     moreBtn.classList.toggle("on", open);
   } }, icon(sessions.length ? "list" : "spark"), h("span", {}, sessions.length ? "Recent tasks" : "How a task runs"), sessions.length ? h("span", { class: "dock-n" }, String(sessions.length)) : null);
+  const setupNote = h("div", { class: "setup-note", hidden: true });
   view().replaceChildren(
     h("div", { class: "hero clean stagger" },
       h("div", { class: "hero-agents", "aria-hidden": "true" }, h("span", { style: "--i:0" }, leadIcon(30))),
       h("h1", {}, "What should Kite do?"),
+      setupNote,
       pb.el,
       h("div", { class: "home-bar" }, moreBtn)),
     more);
   pb.focus();
+  // no cloud model yet: say so above the prompt, with the way to fix it
+  api("/setup").then(d => {
+    if (!d.needs_setup) return;
+    setupNote.hidden = false;
+    setupNote.replaceChildren(icon("key"), h("span", {}, h("b", {}, "Add a model key to start. "), "Kite has no cloud model it can use yet."),
+      h("a", { class: "btn small primary", href: "#/settings" }, "Open settings"));
+  }).catch(() => {});
 }
 
 // Empty home: four cards that show Kite at work, playing only on hover.
@@ -977,13 +1050,14 @@ function sessionCard(s, i) {
       { label: "Copy session ID", icon: "copy", pick: () => navigator.clipboard.writeText(s.id).then(() => toast("Copied " + s.id.slice(0, 12))) },
     ];
     if (st === "running") items.push("-", { label: "Stop run", icon: "stop", red: true, pick: () => api(`/sessions/${s.id}/cancel`, { method: "POST" }).then(() => toast("Stopping…")).catch(ex => toast(ex.message, true)) });
+    else items.push("-", { label: "Delete task", icon: "x", red: true, desc: "Removes it and its history. Spending stays counted.", pick: () => deleteTask(s.id) });
     menu(moreBtn, items, "right");
   } }, icon("more"));
-  const card = h("div", { class: "scard rise", style: `--i:${Math.min(i, 8) + 4}` },
+  const card = h("div", { class: "scard rise", "data-session": s.id, style: `--i:${Math.min(i, 8) + 4}` },
     h("div", { class: "scard-head", role: "button", tabindex: "0" },
       r,
       h("div", { style: "min-width:0" },
-        h("div", { class: "scard-title" }, s.title || "(untitled)"),
+        h("div", { class: "scard-title" }, s.title || "Untitled task"),
         h("div", { class: "scard-meta" },
           tag(statusLabel(st), st, st === "running"),
           h("span", {}, base(s.workspace)), h("span", { class: "sep" }, "·"),
@@ -1849,58 +1923,6 @@ async function renderSession(id) {
 // ---------- charts ----------
 const SERIES = ["var(--ink)", "#2f6bff", "#17a34a", "#d88a00", "#8e4ec6", "#0091a8", "#e5484d", "#c2410c"];
 
-function donut(parts, centerTop, centerBottom) {
-  const total = parts.reduce((a, p) => a + p.value, 0) || 1;
-  const s = document.createElementNS(SVGNS, "svg");
-  s.setAttribute("viewBox", "0 0 120 120");
-  s.setAttribute("class", "donut");
-  const R = 48, C = 2 * Math.PI * R;
-  const bg = document.createElementNS(SVGNS, "circle");
-  for (const [k, v] of [["cx", 60], ["cy", 60], ["r", R], ["class", "donut-bg"]]) bg.setAttribute(k, v);
-  s.append(bg);
-  let acc = 0;
-  parts.forEach((p, i) => {
-    const frac = p.value / total;
-    const c = document.createElementNS(SVGNS, "circle");
-    for (const [k, v] of [["cx", 60], ["cy", 60], ["r", R], ["class", "donut-seg"]]) c.setAttribute(k, v);
-    c.style.stroke = p.color;
-    const len = Math.max(0, frac * C - (parts.length > 1 ? 2 : 0));
-    c.setAttribute("stroke-dasharray", `0 ${C}`);
-    c.setAttribute("stroke-dashoffset", String(-acc * C));
-    c.style.transitionDelay = (i * 90) + "ms";
-    nextFrame().then(() => c.setAttribute("stroke-dasharray", `${len} ${C - len}`));
-    acc += frac;
-    s.append(c);
-  });
-  const wrap = h("div", { class: "donut-wrap" }, s, h("div", { class: "donut-center" }, h("div", { class: "v" }, centerTop), h("div", { class: "k" }, centerBottom)));
-  return wrap;
-}
-
-function gauge(frac, warnAt) {
-  const s = document.createElementNS(SVGNS, "svg");
-  s.setAttribute("viewBox", "0 0 200 112");
-  s.setAttribute("class", "gauge");
-  const path = "M 16 100 A 84 84 0 0 1 184 100";
-  const L = Math.PI * 84;
-  const bg = document.createElementNS(SVGNS, "path");
-  bg.setAttribute("d", path); bg.setAttribute("class", "gauge-bg");
-  const fg = document.createElementNS(SVGNS, "path");
-  fg.setAttribute("d", path); fg.setAttribute("class", "gauge-fg");
-  const f = Math.max(0, Math.min(1, frac));
-  fg.style.stroke = frac >= 1 ? "var(--red)" : frac >= warnAt ? "var(--amber)" : "var(--green)";
-  fg.setAttribute("stroke-dasharray", `0 ${L}`);
-  if (f === 0) fg.style.opacity = "0";
-  nextFrame().then(() => fg.setAttribute("stroke-dasharray", `${f * L} ${L}`));
-  // tick at the downgrade threshold
-  const a = Math.PI * (1 - warnAt);
-  const tick = document.createElementNS(SVGNS, "line");
-  tick.setAttribute("x1", String(100 + 72 * Math.cos(a))); tick.setAttribute("y1", String(100 - 72 * Math.sin(a)));
-  tick.setAttribute("x2", String(100 + 96 * Math.cos(a))); tick.setAttribute("y2", String(100 - 96 * Math.sin(a)));
-  tick.setAttribute("class", "gauge-tick");
-  s.append(bg, fg, tick);
-  return s;
-}
-
 function barList(rows, fmt) {
   const max = Math.max(1e-9, ...rows.map(r => r.value));
   return h("div", { class: "barlist" }, ...rows.map((r, i) => h("div", { class: "barlist-row", style: `--i:${i}` },
@@ -1908,128 +1930,137 @@ function barList(rows, fmt) {
     h("div", { class: "barlist-track" }, h("i", { style: `width:${(r.value / max * 100).toFixed(1)}%;animation-delay:${i * 60}ms` })))));
 }
 
-// ---------- cost ----------
+// ---------- stats ----------
+// One page, read top to bottom: the four numbers that matter, which models
+// answered (share, speed, price per call), one chart, the budget, then the
+// details for whoever wants them.
+let statsDays = 30;
 async function renderCost() {
-  const [c, sessions, sr] = await Promise.all([api("/cost?days=30"), api("/sessions?limit=200").catch(() => []), api("/stats?days=30").catch(() => null), loadModels()]);
+  const days = statsDays;
+  const [c, sessions, sr] = await Promise.all([api("/cost?days=" + days), api("/sessions?limit=200").catch(() => []), api("/stats?days=" + days).catch(() => null), loadModels()]);
   const S = (sr && sr.stats) || { by_day: [] };
   const t = c.total[0] || {};
-  const hit = t.prompt_tokens ? t.cached_tokens / t.prompt_tokens : 0;
-  const secs = (v) => v ? (v / 1000).toFixed(1) + "s" : "—";
-  const stat = (v, fmt, k, dark) => { const el = h("div", { class: "v" }, fmt(0)); ticker(el, v, fmt); return h("div", { class: "stat" + (dark ? " dark" : "") }, el, h("div", { class: "k" }, k)); };
-  const titles = new Map(sessions.map(s => [s.id, s.title || s.id]));
+  const secs = (v) => v ? (v < 1000 ? Math.round(v) + "ms" : (v / 1000).toFixed(1) + "s") : "—";
+  const dur = (x) => { x = Math.round(x || 0); return !x ? "—" : x < 60 ? x + "s" : `${Math.floor(x / 60)}m ${x % 60}s`; };
+  const titles = new Map(sessions.map(s => [s.id, s.title || "Untitled task"]));
   const budget = c.budget || {};
 
-  // spend by model (donut)
-  const models = [...c.model].sort((a, b) => b.cost_usd - a.cost_usd);
-  const useTokens = models.every(m => !m.cost_usd);
-  const parts = models.slice(0, 7).map((m, i) => ({ label: m.key, value: useTokens ? m.prompt_tokens + m.completion_tokens : m.cost_usd, color: SERIES[i % SERIES.length] }));
-  const partTotal = parts.reduce((a, p) => a + p.value, 0);
-  const modelCard = h("div", { class: "card cp" },
-    h("div", { class: "cp-head" }, h("h3", {}, useTokens ? "Tokens by model" : "Spend by model"), h("span", { class: "faint" }, "30 days")),
-    parts.length ? h("div", { class: "cp-donut" },
-      donut(parts, useTokens ? num(partTotal) : usd(partTotal), useTokens ? "tokens" : "spent"),
-      h("div", { class: "legend" }, ...parts.map(p => h("div", { class: "legend-row" },
-        h("span", { class: "sw", style: `background:${p.color}` }), h("span", { class: "with-logo ell" }, modelLogo(p.label, 14), p.label),
-        h("span", { class: "tab muted" }, partTotal ? Math.round(p.value / partTotal * 100) + "%" : "—")))))
-      : emptyScene(sceneCost(), "No usage yet."));
+  // the four numbers
+  const kpi = (value, fmt, label, sub) => {
+    const v = h("div", { class: "kpi-v" }, fmt(0));
+    typeof value === "number" ? ticker(v, value, fmt) : (v.textContent = value);
+    return h("div", { class: "kpi" }, h("div", { class: "kpi-k" }, label), v, sub ? h("div", { class: "kpi-s" }, sub) : null);
+  };
+  const kpis = h("div", { class: "kpis rise", style: "--i:1" },
+    kpi(t.cost_usd || 0, usd, "Spent", S.cost_per_done_usd ? usd(S.cost_per_done_usd) + " per finished task" : num(t.calls || 0) + " model calls"),
+    kpi(S.runs || 0, num, "Tasks", `${num(S.done || 0)} done · ${num(S.failed || 0)} failed`),
+    kpi(S.verified_rate || 0, pct, "Verified", `${num(S.verified || 0)} checked by tests`),
+    kpi(dur(S.median_seconds), (x) => x, "Median time", `${num(S.files_changed || 0)} files changed`));
 
-  // spend by task
-  const sessCost = c.session.some(r => r.cost_usd > 0);
-  const sVal = (r) => sessCost ? (r.cost_usd || 0) : (r.prompt_tokens + r.completion_tokens);
-  const bySession = [...c.session].sort((a, b) => sVal(b) - sVal(a)).slice(0, 5);
-  const taskCard = h("div", { class: "card cp" },
-    h("div", { class: "cp-head" }, h("h3", {}, sessCost ? "Spend by task" : "Tokens by task"), h("span", { class: "faint" }, "top " + bySession.length)),
-    bySession.length ? barList(bySession.map(r => ({ label: titles.get(r.key) || r.key, value: sVal(r), href: "#/session/" + r.key })), sessCost ? usd : num) : h("p", { class: "empty" }, "No tasks yet."));
-
-  // budget gauge
-  const daily = budget.daily_usd || 0, spent = budget.spent_today || 0, warnAt = budget.downgrade_at || 0.8;
-  const frac = daily ? spent / daily : 0;
-  const pctEl = h("div", { class: "v" }, "0%");
-  ticker(pctEl, frac, pct);
-  const budgetCard = h("div", { class: "card cp" },
-    h("div", { class: "cp-head" }, h("h3", {}, "Daily budget"), h("span", { class: "faint" }, "today")),
-    daily ? h("div", { class: "gauge-wrap" }, gauge(frac, warnAt), h("div", { class: "gauge-center" }, pctEl, h("div", { class: "k" }, `${usd(spent)} of ${usd(daily)}`)))
-      : h("p", { class: "empty" }, "No daily budget set."),
-    h("div", { class: "cp-foot" },
-      h("span", {}, h("span", { class: "sw", style: "background:var(--amber)" }), `router downgrades at ${Math.round(warnAt * 100)}%`),
-      h("span", { class: "muted" }, `${usd(budget.per_task_usd || 0)} per task`)));
-
-  // daily bars
-  const byDay = new Map(c.day.map(d => [d.key, d]));
-  const days = [];
-  for (let i = 29; i >= 0; i--) {
-    const d = new Date(Date.now() - i * 86400000);
-    const key = d.toISOString().slice(0, 10);
-    days.push({ key, cost: (byDay.get(key) || {}).cost_usd || 0, calls: (byDay.get(key) || {}).calls || 0 });
-  }
-  const max = Math.max(1e-9, ...days.map(d => d.cost));
-  const anyCost = days.some(d => d.cost > 0);
-  const maxCalls = Math.max(1, ...days.map(d => d.calls));
-  let tip = null;
-  const bars = h("div", { class: "bars" }, ...days.map((d, i) => {
-    const v = anyCost ? d.cost / max : d.calls / maxCalls;
-    const b = h("div", { class: "b" + (v ? "" : " zero"), style: `height:${Math.max(3, v * 100)}%;animation-delay:${i * 18}ms` });
-    b.addEventListener("pointerenter", () => {
-      tip = h("div", { class: "tip" }, `${d.key} · ${usd(d.cost)} · ${d.calls} calls`);
-      document.body.append(tip);
-      const r = b.getBoundingClientRect();
-      tip.style.left = Math.min(innerWidth - tip.offsetWidth - 8, Math.max(8, r.left + r.width / 2 - tip.offsetWidth / 2)) + "px";
-      tip.style.top = (r.top - 34) + "px";
-    });
-    b.addEventListener("pointerleave", () => { if (tip) tip.remove(); tip = null; });
-    return b;
+  // the router: lines from your tasks to each model that answered
+  const models = [...c.model].filter(m => m.calls > 0).sort((a, b) => b.calls - a.calls);
+  const totalCalls = models.reduce((a, m) => a + m.calls, 0) || 1;
+  const shown = models.slice(0, 6);
+  const rest = models.slice(6);
+  if (rest.length) shown.push({ key: rest.length + " more", calls: rest.reduce((a, m) => a + m.calls, 0), cost_usd: rest.reduce((a, m) => a + m.cost_usd, 0), p95_latency_ms: 0, other: true });
+  const ROW = 64, H = Math.max(1, shown.length) * ROW;
+  const svg = document.createElementNS(SVGNS, "svg");
+  svg.setAttribute("viewBox", `0 0 100 ${H}`);
+  svg.setAttribute("preserveAspectRatio", "none");
+  svg.setAttribute("class", "route-lines");
+  svg.style.height = H + "px";
+  shown.forEach((m, i) => {
+    const y = i * ROW + ROW / 2, share = m.calls / totalCalls;
+    for (const cls of ["route-base", "route-flow"]) {
+      const p = document.createElementNS(SVGNS, "path");
+      p.setAttribute("d", `M0 ${H / 2} C 50 ${H / 2}, 50 ${y}, 100 ${y}`);
+      p.setAttribute("class", cls);
+      p.setAttribute("vector-effect", "non-scaling-stroke");
+      p.style.strokeWidth = (1.5 + share * 5).toFixed(1);
+      p.style.setProperty("--d", (2.6 - share * 1.6).toFixed(2) + "s");
+      p.style.animationDelay = (i * 80) + "ms";
+      if (cls === "route-flow") p.style.stroke = m.other ? "var(--faint)" : SERIES[(i + 1) % SERIES.length];
+      svg.append(p);
+    }
+  });
+  const routeRows = h("div", { class: "route-models" }, ...shown.map((m, i) => {
+    const share = m.calls / totalCalls;
+    return h("div", { class: "route-model", style: `--i:${i};height:${ROW}px` },
+      h("span", { class: "route-dot", style: `background:${m.other ? "var(--faint)" : SERIES[(i + 1) % SERIES.length]}` }),
+      m.other ? h("span", { class: "route-name muted" }, m.key) : h("span", { class: "route-name with-logo" }, modelLogo(m.key, 16), h("span", { class: "ell" }, m.key)),
+      h("span", { class: "route-fig" }, h("b", {}, Math.round(share * 100) + "%"), h("small", {}, "of calls")),
+      h("span", { class: "route-fig" }, h("b", {}, m.other ? "—" : secs(m.p95_latency_ms)), h("small", {}, "p95 speed")),
+      h("span", { class: "route-fig" }, h("b", {}, usd(m.calls ? m.cost_usd / m.calls : 0)), h("small", {}, "per call")));
   }));
+  const router = h("div", { class: "card rise route", style: "--i:2" },
+    h("div", { class: "card-head" }, h("h3", {}, "Where your tasks went"), h("span", { class: "faint" }, num(t.calls || 0) + " model calls")),
+    models.length ? h("div", { class: "route-body" },
+      h("div", { class: "route-src", style: `height:${H}px` }, h("div", { class: "route-node" }, icon("spark"), h("span", {}, h("b", {}, num(S.runs || 0)), h("small", {}, S.runs === 1 ? "task" : "tasks")))),
+      svg, routeRows)
+      : h("p", { class: "muted route-empty" }, "No model has answered yet. Once tasks run, this shows which models Kite routed them to, how fast each answered and what a call cost."));
 
+  // one chart: tasks or spend per day
+  let mode = "tasks";
+  const chart = h("div", { class: "day-chart" });
+  let tip = null;
+  const byDay = new Map(c.day.map(d => [d.key, d]));
+  const series = S.by_day.length ? S.by_day.map(d => ({ day: d.day, runs: d.runs, done: d.done, failed: d.failed, cost: (byDay.get(d.day) || {}).cost_usd || 0 })) : [];
+  const drawChart = () => {
+    const val = (d) => mode === "tasks" ? d.runs : d.cost;
+    const max = Math.max(1e-9, ...series.map(val));
+    chart.replaceChildren(h("div", { class: "bars" + (mode === "tasks" ? " runs" : "") }, ...series.map((d, i) => {
+      const v = val(d) / max;
+      const b = h("div", { class: "b" + (v ? "" : " zero"), style: `height:${Math.max(3, v * 100)}%;animation-delay:${i * 12}ms` },
+        mode === "tasks" && d.failed ? h("i", { style: `height:${d.failed / d.runs * 100}%` }) : null);
+      b.addEventListener("pointerenter", () => {
+        tip = h("div", { class: "tip" }, `${d.day} · ${d.runs} task${d.runs === 1 ? "" : "s"} · ${d.failed} failed · ${usd(d.cost)}`);
+        document.body.append(tip);
+        const r = b.getBoundingClientRect();
+        tip.style.left = Math.min(innerWidth - tip.offsetWidth - 8, Math.max(8, r.left + r.width / 2 - tip.offsetWidth / 2)) + "px";
+        tip.style.top = (r.top - 34) + "px";
+      });
+      b.addEventListener("pointerleave", () => { if (tip) tip.remove(); tip = null; });
+      return b;
+    })), series.length ? h("div", { class: "bars-x" }, h("span", {}, series[0].day), h("span", {}, series[series.length - 1].day)) : null);
+  };
+  drawChart();
+  const chartCard = h("div", { class: "card rise", style: "--i:3" },
+    h("div", { class: "card-head" }, h("h3", {}, "Per day"),
+      segmented([["tasks", "Tasks"], ["spend", "Spend"]], mode, (v) => { mode = v; drawChart(); }).el),
+    chart);
+
+  // budget: one line
+  const daily = budget.daily_usd || 0, spent = budget.spent_today || 0, warnAt = budget.downgrade_at || 0.8;
+  const frac = daily ? Math.min(1, spent / daily) : 0;
+  const budgetCard = h("div", { class: "card rise budget-line", style: "--i:4" },
+    h("div", { class: "card-head" }, h("h3", {}, "Today's budget"),
+      h("span", { class: "faint" }, daily ? `${usd(spent)} of ${usd(daily)} · ${usd(budget.per_task_usd || 0)} per task` : "no daily limit set"),
+      h("span", { class: "spacer" }), h("a", { class: "btn small", href: "#/settings" }, "Change")),
+    daily ? h("div", { class: "budget-track" }, h("i", { style: `width:${(frac * 100).toFixed(1)}%;background:${frac >= 1 ? "var(--red)" : frac >= warnAt ? "var(--amber)" : "var(--green)"}` }),
+      h("span", { class: "budget-mark", style: `left:${warnAt * 100}%`, "data-tip": "Kite moves to cheaper models from here" })) : null);
+
+  // the costliest tasks
+  const top = [...c.session].filter(r => r.cost_usd > 0 || r.calls > 0).sort((a, b) => b.cost_usd - a.cost_usd || b.calls - a.calls).slice(0, 5);
+  const topCard = top.length ? h("div", { class: "card rise", style: "--i:5" },
+    h("div", { class: "card-head" }, h("h3", {}, "Costliest tasks")),
+    barList(top.map(r => ({ label: titles.get(r.key) || r.key, value: r.cost_usd || 0, href: "#/session/" + r.key })), usd)) : null;
+
+  // details, folded
   const table = (rows, label) => rows.length ? h("div", { class: "table-wrap" }, h("table", {},
     h("tr", {}, h("th", {}, label), h("th", { class: "num" }, "Calls"), h("th", { class: "num" }, "Tokens in"), h("th", { class: "num" }, "Cache hit"), h("th", { class: "num" }, "Tokens out"), h("th", { class: "num" }, "p95"), h("th", { class: "num" }, "Cost")),
     ...rows.map(r => h("tr", {}, h("td", {}, h("span", { class: "with-logo" }, label === "Provider" ? logo(PROVIDER_LOGO[r.key] || r.key, 16) : modelLogo(r.key, 16), r.key)), h("td", { class: "num" }, num(r.calls)), h("td", { class: "num" }, num(r.prompt_tokens)),
       h("td", { class: "num" }, pct(r.prompt_tokens ? r.cached_tokens / r.prompt_tokens : 0)), h("td", { class: "num" }, num(r.completion_tokens)),
       h("td", { class: "num muted" }, secs(r.p95_latency_ms)), h("td", { class: "num" }, usd(r.cost_usd))))))
     : h("p", { class: "empty" }, "No usage yet.");
+  const details = h("details", { class: "card rise stats-details", style: "--i:6" },
+    h("summary", {}, h("b", {}, "Details"), h("span", { class: "faint" }, ` · ${pct(t.prompt_tokens ? t.cached_tokens / t.prompt_tokens : 0)} cache hit · ${num(S.approvals || 0)} approvals · ${num(S.blocked || 0)} actions blocked · ${num(S.repairs || 0)} repairs`)),
+    h("h4", {}, "By model"), table(c.model, "Model"), h("h4", {}, "By provider"), table(c.provider, "Provider"));
 
-  // runs per day: finished and failed stacked
-  const maxRuns = Math.max(1, ...S.by_day.map(d => d.runs));
-  const runBars = h("div", { class: "bars runs" }, ...S.by_day.map((d, i) => {
-    const b = h("div", { class: "b" + (d.runs ? "" : " zero"), style: `height:${Math.max(3, d.runs / maxRuns * 100)}%;animation-delay:${i * 18}ms` },
-      d.failed ? h("i", { style: `height:${d.failed / d.runs * 100}%` }) : null);
-    b.addEventListener("pointerenter", () => {
-      tip = h("div", { class: "tip" }, `${d.day} · ${d.runs} task${d.runs === 1 ? "" : "s"} · ${d.done} done · ${d.failed} failed`);
-      document.body.append(tip);
-      const r = b.getBoundingClientRect();
-      tip.style.left = Math.min(innerWidth - tip.offsetWidth - 8, Math.max(8, r.left + r.width / 2 - tip.offsetWidth / 2)) + "px";
-      tip.style.top = (r.top - 34) + "px";
-    });
-    b.addEventListener("pointerleave", () => { if (tip) tip.remove(); tip = null; });
-    return b;
-  }));
-  const dur = (x) => { x = Math.round(x || 0); return x < 60 ? x + "s" : `${Math.floor(x / 60)}m ${x % 60}s`; };
-  const runsBand = h("div", { class: "band rise", style: "--i:1;margin-top:0;margin-bottom:12px" },
-    h("div", { class: "band-head" }, h("h2", {}, "Tasks"), h("p", {}, `${num(S.approvals || 0)} approved by you · ${num(S.repairs || 0)} repaired · ${num(S.files_changed || 0)} files changed · ${usd(S.cost_per_done_usd || 0)} per finished task`)),
-    h("div", { class: "stats" },
-      stat(S.runs || 0, num, "tasks", true),
-      stat(S.verified_rate || 0, pct, "finished and verified", true),
-      stat(S.blocked || 0, num, `actions blocked (${num(S.blocked_by_invariant || 0)} by a guard)`, true),
-      h("div", { class: "stat dark" }, h("div", { class: "v" }, S.median_seconds ? dur(S.median_seconds) : "—"), h("div", { class: "k" }, "median time to done"))),
-    S.by_day.length ? h("div", { class: "band-chart" }, h("div", { class: "band-sub" }, "Tasks per day", h("span", { class: "bars-key" }, h("span", { class: "sw", style: "background:var(--red)" }), "failed")), runBars,
-      h("div", { class: "bars-x" }, h("span", {}, S.by_day[0].day), h("span", {}, S.by_day[S.by_day.length - 1].day))) : null);
-
+  const period = segmented([[7, "7 days"], [30, "30 days"], [90, "90 days"]], days, (v) => { statsDays = v; renderCost(); });
   view().replaceChildren(
-    pageHead("Stats", "Last 30 days: what ran, what was checked and blocked, and what it cost."),
-    runsBand,
-    h("div", { class: "grid3 stagger" }, modelCard, taskCard, budgetCard),
-    h("div", { class: "band rise", style: "--i:4" },
-      h("div", { class: "band-head" }, h("h2", {}, "Cost")),
-      h("div", { class: "stats" },
-        stat(t.cost_usd || 0, usd, "spent", true),
-        stat(t.calls || 0, num, "model calls", true),
-        stat(hit, pct, "prompt cache hit rate", true),
-        h("div", { class: "stat dark" }, h("div", { class: "v" }, secs(t.p95_latency_ms)), h("div", { class: "k" }, "p95 latency"))),
-      h("div", { class: "band-chart" }, h("div", { class: "band-sub" }, anyCost ? "Daily spend" : "Daily model calls"), bars,
-        h("div", { class: "bars-x" }, h("span", {}, days[0].key), h("span", {}, days[days.length - 1].key)))),
-    h("div", { class: "card rise", style: "--i:5;margin-top:14px" }, h("div", { class: "card-head" }, h("h3", {}, "By model")), table(c.model, "Model")),
-    h("div", { class: "card rise", style: "--i:6" }, h("div", { class: "card-head" }, h("h3", {}, "By provider")), table(c.provider, "Provider")));
+    pageHead("Stats", `The last ${days} days.`, period.el),
+    kpis, router, chartCard, budgetCard, topCard, details);
 }
-
 // ---------- simple list pages ----------
 function pageHead(title, lead, ...actions) {
   return h("div", { class: "page-head rise" },
@@ -2587,6 +2618,317 @@ async function renderSecrets() {
     if (add && d.local) value.focus();
   };
   await paint();
+}
+
+// ---------- settings: model providers, keys and agent defaults ----------
+// Where to get a key, for the providers Kite ships with.
+const KEY_PAGES = {
+  openrouter: ["https://openrouter.ai/keys", "One key for many models. A good first choice."],
+  deepseek: ["https://platform.deepseek.com/api_keys", "Cheap and strong at code."],
+  glm: ["https://z.ai/manage-apikey/apikey-list", "Z.ai GLM models."],
+  kimi: ["https://platform.moonshot.ai/console/api-keys", "Moonshot Kimi, long context."],
+  qwen: ["https://modelstudio.console.alibabacloud.com/", "Alibaba Qwen, international region."],
+};
+async function renderSettings() {
+  const body = h("div", {});
+  view().replaceChildren(
+    pageHead("Settings", "Which models Kite may use, the keys for them, and how the agent works by default."),
+    body);
+  const field = (label, input, hint) => h("label", { class: "conn-field" }, h("span", {}, label), input, hint ? h("small", { class: "faint" }, hint) : null);
+  let adding = false;
+  let last = null; // what the last pasted key set up
+  const open = new Set(); // providers whose model list is shown
+  const fmtCtx = (n) => n >= 1e6 ? (n / 1e6).toFixed(n % 1e6 ? 1 : 0) + "M" : Math.round(n / 1000) + "K";
+  const fmtUsd = (v) => "$" + (v < 1 ? +v.toFixed(3) : +v.toFixed(2));
+  // one model of a scan: what it is for, its window, its prices, and a switch
+  const modelRow = (prov, m, d, onChange) => {
+    let on = !!m.alias;
+    const sw = h("button", { type: "button", class: "switch" + (on ? " on" : ""), role: "switch", "aria-checked": String(on), "aria-label": "Use " + m.id, disabled: !d.local, onclick: () => {
+      api(`/setup/providers/${encodeURIComponent(prov)}/models`, { method: "POST", body: JSON.stringify({ id: m.id, use: !on }) })
+        .then(r => { on = !on; m.alias = r.alias || ""; sw.classList.toggle("on", on); sw.setAttribute("aria-checked", String(on)); toast((on ? "Kite can use " : "Kite no longer uses ") + m.id); state.models = null; onChange && onChange(); })
+        .catch(ex => toast(ex.message, true));
+    } });
+    return h("div", { class: "mcat-row" },
+      h("div", { class: "mcat-main" },
+        h("div", { class: "mcat-title" }, h("b", {}, m.name || m.id), m.name ? h("code", { class: "faint" }, m.id) : null),
+        h("div", { class: "mcat-desc muted" }, m.description),
+        h("div", { class: "mcat-meta" },
+          h("span", { "data-tip": m.context_known ? "From the provider" : "Kite's estimate" }, fmtCtx(m.context_window) + " context" + (m.context_known ? "" : " ≈")),
+          h("span", {}, m.price_known ? (m.input_usd || m.output_usd ? fmtUsd(m.input_usd) + " in / " + fmtUsd(m.output_usd) + " out per 1M" : "free") : "price not listed"),
+          m.tools === false ? h("span", { class: "bad-text" }, "no tool calls") : null,
+          ...m.tags.map(t => h("span", { class: "mcat-tag" }, t)))),
+      sw);
+  };
+  const catalogView = (prov, cat, d) => {
+    const q = h("input", { class: "mcat-q", placeholder: "Filter " + cat.models.length + " models: name, coding, vision, long context…", autocomplete: "off", spellcheck: "false" });
+    const list = h("div", { class: "mcat-list" });
+    let all = false;
+    const draw = () => {
+      const words = q.value.toLowerCase().split(/\s+/).filter(Boolean);
+      const hit = cat.models.filter(m => words.every(w => (m.id + " " + (m.name || "") + " " + m.tags.join(" ") + " " + m.description).toLowerCase().includes(w)));
+      hit.sort((a, b) => (b.alias ? 1 : 0) - (a.alias ? 1 : 0)); // the ones in use first
+      const shown = all || words.length ? hit : hit.slice(0, 40);
+      list.replaceChildren(...shown.map(m => modelRow(prov, m, d)),
+        ...(shown.length < hit.length ? [h("button", { type: "button", class: "btn small mcat-more", onclick: () => { all = true; draw(); } }, "Show all " + hit.length)] : []),
+        ...(hit.length ? [] : [h("p", { class: "muted" }, "No model matches.")]));
+    };
+    q.addEventListener("input", draw);
+    draw();
+    return h("div", { class: "mcat" },
+      h("div", { class: "mcat-head" }, q,
+        h("span", { class: "faint" }, "scanned " + rel(cat.scanned_at) + (cat.skipped ? " · " + cat.skipped + " non-chat models left out" : ""))),
+      list);
+  };
+  const paint = async () => {
+    const d = await api("/setup");
+    const cards = [];
+    if (d.locked) cards.push(h("div", { class: "card rise" }, h("p", { class: "muted" }, "The vault is locked, so keys cannot be saved. Unlock it on the Secrets page.")));
+
+    // one field for any key: Kite finds the provider and the models
+    if (d.local) {
+      const key = h("input", { type: "password", placeholder: "Paste any API key: OpenRouter, OpenAI, Anthropic, Gemini, DeepSeek, Groq, xAI, Mistral, Kimi, GLM, Qwen…", autocomplete: "new-password", spellcheck: "false" });
+      const label = h("span", { class: "launch-t" }, "Connect");
+      const btn = h("button", { type: "submit", class: "btn primary" }, label);
+      const out = h("div", { class: "auto-out" });
+      const steps = ["Recognizing the key", "Scanning its models", "Setting up the agent"];
+      const go = async (e) => {
+        e.preventDefault();
+        if (!key.value.trim()) return key.focus();
+        btn.disabled = true; key.disabled = true;
+        btn.prepend(braille());
+        let i = 0; morph(label, steps[0]);
+        const tick = setInterval(() => { if (++i < steps.length) morph(label, steps[i]); }, 1400);
+        try {
+          last = await api("/setup/auto", { method: "POST", body: JSON.stringify({ key: key.value }) });
+          key.value = "";
+          open.add(last.provider);
+          state.models = null;
+          toast(last.label + " connected");
+          await paint();
+        } catch (ex) {
+          out.replaceChildren(h("p", { class: "error-text" }, ex.message));
+        } finally {
+          clearInterval(tick);
+          btn.querySelector(".braille")?.remove(); morph(label, "Connect");
+          btn.disabled = false; key.disabled = false;
+        }
+      };
+      if (last) out.replaceChildren(h("div", { class: "auto-done" },
+        h("b", {}, last.label + " connected. "),
+        h("span", {}, last.chat_models + " chat models found" + (last.found > last.chat_models ? " (of " + last.found + ")" : "") + ". The agent now uses:"),
+        h("div", { class: "auto-tiers" }, ...["strong", "standard", "fast", "long"].filter(t => last.tiers[t]).map(t => {
+          const m = last.catalog.models.find(x => x.alias === last.tiers[t]);
+          return h("span", { class: "auto-tier" }, h("small", { class: "faint" }, { strong: "hard tasks", standard: "everyday", fast: "quick steps", long: "long context" }[t]), h("b", {}, m ? (m.name || m.id) : last.tiers[t]));
+        }))));
+      cards.push(h("div", { class: "card rise" + (d.needs_setup ? " setup-first" : ""), style: "--i:0" },
+        h("div", { class: "card-head" }, icon("key"), h("h3", {}, d.needs_setup ? "Paste an API key to start" : "Add another key")),
+        h("p", { class: "muted conn-help" }, "Kite recognizes the provider, scans every model the key can use, describes each one and sets the best of them up for the agent. The key is encrypted on this computer and never shown again; it is only sent to the provider it belongs to."),
+        h("form", { class: "inline-form", onsubmit: go }, key, btn),
+        out));
+    }
+
+    // providers
+    const rows = d.providers.map((p, i) => {
+      p.source = p.source || "";
+      const status = h("span", { class: "conn-last" }, p.local ? tag(p.ready ? "local" : "off", p.ready ? "ok" : "") : p.ready ? tag("ready", "ok", true) : tag("no key", "warn"));
+      const result = h("div", { class: "app-test", hidden: true });
+      const show = (ok, msg) => { result.hidden = false; result.className = "app-test " + (ok ? "ok" : "bad"); result.replaceChildren(ok ? h("b", {}, "Works") : null, msg ? h("span", {}, msg) : null); };
+      const test = () => api(`/setup/providers/${encodeURIComponent(p.name)}/test`, { method: "POST" }).then(r => show(r.ok, r.error)).catch(ex => show(false, ex.message));
+      const page = KEY_PAGES[p.name];
+      const holder = h("div", {});
+      const scan = () => {
+        holder.replaceChildren(h("p", { class: "muted mcat-wait" }, braille(), " Scanning " + p.name + "…"));
+        return api(`/setup/providers/${encodeURIComponent(p.name)}/scan`, { method: "POST" })
+          .then(cat => { open.add(p.name); holder.replaceChildren(catalogView(p.name, cat, d)); })
+          .catch(ex => holder.replaceChildren(h("p", { class: "error-text mcat-wait" }, ex.message)));
+      };
+      const showModels = () => api(`/setup/providers/${encodeURIComponent(p.name)}/models`)
+        .then(cat => holder.replaceChildren(catalogView(p.name, cat, d)))
+        .catch(() => d.local && p.ready ? scan() : holder.replaceChildren());
+      if (open.has(p.name)) showModels();
+      const actions = [];
+      if (p.ready) actions.push({ label: "Scan models", icon: "search", desc: "List every model " + p.name + " offers, with what it is for", pick: scan });
+      if (p.ready && !p.local) actions.push({ label: "Test the key", icon: "check", desc: "Asks " + p.name + " for its model list", pick: test });
+      if (page) actions.push({ label: "Get a key", icon: "open", desc: page[0].replace(/^https:\/\//, ""), pick: () => window.open(page[0], "_blank", "noopener") });
+      if (p.ready && p.source === "vault") actions.push({ label: "Remove the key", icon: "x", red: true, desc: "Kite stops using " + p.name, pick: () => api(`/setup/providers/${encodeURIComponent(p.name)}/key`, { method: "DELETE" }).then(() => { toast("Removed the " + p.name + " key"); paint(); }).catch(ex => toast(ex.message, true)) });
+      if (!KEY_PAGES[p.name] && p.name !== "ollama" && p.name !== "vllm") actions.push({ label: "Remove " + p.name, icon: "x", red: true, desc: "Its models and key go too", pick: () => api(`/setup/providers/${encodeURIComponent(p.name)}`, { method: "DELETE" }).then(() => { open.delete(p.name); toast("Removed " + p.name); state.models = null; paint(); }).catch(ex => toast(ex.message, true)) });
+      const toggle = p.ready ? h("button", { type: "button", class: "btn small", onclick: () => {
+        if (open.has(p.name)) { open.delete(p.name); holder.replaceChildren(); toggle.textContent = "Models"; }
+        else { open.add(p.name); toggle.textContent = "Hide"; showModels(); }
+      } }, open.has(p.name) ? "Hide" : "Models") : null;
+      return h("div", { class: "agent", style: `--i:${i}` },
+        h("div", { class: "agent-row", style: "cursor:default" },
+          h("span", { class: "app-tile" }, PROVIDER_LOGO[p.name] ? logo(PROVIDER_LOGO[p.name], 18) : icon("cpu")),
+          h("span", { class: "t" }, h("b", {}, p.name), h("span", {}, p.ready ? (p.models.length + (p.models.length === 1 ? " model set up" : " models set up") + (p.source.startsWith("env:") ? " · key from " + p.source.slice(4) : "")) : page ? page[1] : p.base_url)),
+          status, toggle,
+          d.local && actions.length ? h("button", { class: "icon-btn", "aria-label": "Actions for " + p.name, onclick: (e) => menu(e.currentTarget, actions, "right") }, icon("more")) : null),
+        result, holder);
+    });
+    const ready = d.providers.filter(p => p.ready), other = d.providers.filter(p => !p.ready);
+    const readyRows = rows.filter((_, i) => d.providers[i].ready), otherRows = rows.filter((_, i) => !d.providers[i].ready);
+    cards.push(h("div", { class: "card rise", style: "--i:1" },
+      h("div", { class: "card-head" }, h("h3", {}, "Your models"), h("span", { class: "faint" }, ready.length + " providers"), h("span", { class: "spacer" }),
+        d.local ? h("button", { type: "button", class: "btn small", onclick: () => { adding = !adding; paint(); } }, adding ? "Close" : "Model on another server") : null),
+      adding && d.local ? newProviderForm() : null,
+      h("div", { class: "agents" }, ...readyRows),
+      other.length ? h("details", { class: "mcat-other" }, h("summary", { class: "muted" }, other.length + " more providers without a key"), h("div", { class: "agents" }, ...otherRows)) : null,
+      d.local ? null : h("p", { class: "muted conn-help" }, "Read-only here. Keys and settings can only be changed on the computer Kite runs on.")));
+
+    // agent defaults
+    const st = d.settings;
+    const patch = (body, msg) => api("/setup/settings", { method: "PATCH", body: JSON.stringify(body) }).then(() => toast(msg || "Saved")).catch(ex => { toast(ex.message, true); paint(); });
+    const modeSel = h("select", { class: "sel", disabled: !d.local, onchange: (e) => patch({ default_mode: e.target.value }, "Default agent: " + e.target.value) },
+      ...d.modes.map(m => h("option", { value: m, selected: m === st.default_mode }, m + (MODES[m] ? " · " + MODES[m] : ""))));
+    const permSel = h("select", { class: "sel", disabled: !d.local, onchange: (e) => patch({ permission: e.target.value }, "Default permission: " + e.target.value) },
+      ...d.permissions.map(p => h("option", { value: p, selected: p === st.permission }, (PERMS[p] ? PERMS[p].label : p))));
+    const num = (key, val, step, min, max) => h("input", { type: "number", value: String(val), step, min, max, disabled: !d.local,
+      onchange: (e) => patch({ [key]: Number(e.target.value) }) });
+    const sw = (key, on, label) => {
+      const b = h("button", { type: "button", class: "switch" + (on ? " on" : ""), role: "switch", "aria-checked": String(on), "aria-label": label, disabled: !d.local, onclick: () => {
+        on = !on; b.classList.toggle("on", on); b.setAttribute("aria-checked", String(on)); patch({ [key]: on }, label + (on ? ": on" : ": off"));
+      } });
+      return b;
+    };
+    cards.push(h("div", { class: "card rise", style: "--i:2" },
+      h("div", { class: "card-head" }, h("h3", {}, "Agent")),
+      h("div", { class: "conn-grid" },
+        field("Default agent", modeSel, "Which models a new task uses. auto picks per task."),
+        field("Default permission", permSel, PERMS[st.permission] ? PERMS[st.permission].desc : ""),
+        field("Budget per task (USD)", num("budget_per_task_usd", st.budget_per_task_usd, "0.1", "0"), "0 means no limit"),
+        field("Budget per day (USD)", num("budget_daily_usd", st.budget_daily_usd, "0.5", "0"), "0 means no limit"),
+        field("Most steps per task", num("max_steps", st.max_steps, "1", "1", "1000"), "A task stops after this many model turns")),
+      h("div", { class: "setup-switches" },
+        h("label", { class: "setup-sw" }, sw("auto_verify", st.auto_verify, "Check the result"), h("span", {}, h("b", {}, "Check the result"), h("small", { class: "faint" }, "Run the project's tests and checks after each task"))),
+        h("label", { class: "setup-sw" }, sw("network", st.network, "Internet for tools"), h("span", {}, h("b", {}, "Internet for tools"), h("small", { class: "faint" }, "Let tasks fetch pages and run network commands")))),
+      h("p", { class: "faint conn-help" }, "Projects can be opened from: ", st.workspace_roots.join(", ") || "your home folder")));
+    body.replaceChildren(...cards);
+  };
+  const newProviderForm = () => {
+    const addr = h("input", { autocomplete: "off", spellcheck: "false", placeholder: "192.168.1.20:11434  or  https://api.example.com/v1" });
+    const key = h("input", { type: "password", autocomplete: "new-password", placeholder: "Leave empty when the server needs none" });
+    const name = h("input", { maxlength: "32", autocomplete: "off", spellcheck: "false", placeholder: "gpu-box" });
+    const model = h("input", { autocomplete: "off", spellcheck: "false", placeholder: "Find models, or type the model ID", list: "kite-found-models" });
+    const found = h("datalist", { id: "kite-found-models" });
+    const inP = h("input", { type: "number", min: "0", step: "0.01", value: "0" });
+    const outP = h("input", { type: "number", min: "0", step: "0.01", value: "0" });
+    const first = h("input", { type: "checkbox", checked: true });
+    const note = h("div", { class: "app-test", hidden: true, style: "padding-left:0" });
+    const say = (ok, text) => { note.hidden = false; note.className = "app-test " + (ok ? "ok" : "bad"); note.style.paddingLeft = "0"; note.replaceChildren(ok ? h("b", {}, "Found ") : null, h("span", {}, text)); };
+    const guessName = (base) => {
+      try { const u = new URL(base); return (u.hostname.replace(/^api\./, "").split(".")[0].replace(/[^a-z0-9-]/gi, "-").toLowerCase() || "server").slice(0, 32); } catch { return ""; }
+    };
+    const find = async () => {
+      if (!addr.value.trim()) return addr.focus();
+      findBtn.disabled = true;
+      try {
+        const r = await api("/setup/discover", { method: "POST", body: JSON.stringify({ base_url: addr.value, key: key.value }) });
+        addr.value = r.base_url;
+        if (!name.value.trim()) name.value = guessName(r.base_url);
+        if (!r.ok) return say(false, r.error);
+        found.replaceChildren(...r.models.map(m => h("option", { value: m })));
+        if (!model.value.trim()) model.value = r.models[0];
+        say(true, r.models.length + (r.models.length === 1 ? " model: " : " models: ") + r.models.slice(0, 8).join(", ") + (r.models.length > 8 ? ", …" : ""));
+      } catch (ex) { say(false, ex.message); } finally { findBtn.disabled = false; }
+    };
+    const findBtn = h("button", { type: "button", class: "btn", onclick: find }, icon("search"), "Find models");
+    const submit = (e) => {
+      e.preventDefault();
+      api("/setup/providers", { method: "POST", body: JSON.stringify({ name: name.value.trim(), base_url: addr.value.trim(), key: key.value, model: model.value.trim(),
+        input_usd: Number(inP.value) || 0, output_usd: Number(outP.value) || 0, use_first: first.checked }) })
+        .then(r => { adding = false; toast("Added " + r.name); state.models = null; paint(); })
+        .catch(ex => toast(ex.message, true));
+    };
+    return h("form", { class: "conn-form setup-form", onsubmit: submit },
+      h("p", { class: "faint conn-help" }, "A model on another computer or server: Ollama, vLLM, LM Studio, llama.cpp, or any service with an OpenAI-compatible API. Type its IP address or URL, then find its models."),
+      h("div", { class: "conn-grid" }, field("Server address", addr, "IP or host, with the port. http:// and /v1 are added when missing."), field("API key", key)),
+      h("div", { class: "conn-actions", style: "margin-bottom:12px" }, findBtn, note),
+      h("div", { class: "conn-grid" }, field("Model", model), field("Name in Kite", name, "Lowercase letters, digits and -")),
+      found,
+      h("div", { class: "conn-grid" }, field("Input price (USD / 1M tokens)", inP, "0 for your own server"), field("Output price (USD / 1M tokens)", outP)),
+      h("label", { class: "setup-check" }, first, h("span", {}, "Use this model first for every task")),
+      h("div", { class: "conn-actions" }, h("button", { type: "submit", class: "btn primary" }, "Add provider")));
+  };
+  await paint();
+}
+
+// ---------- the app window: its own right-click menu, no browser chrome ----------
+// The launcher opens the dashboard with #app (and the key on first start)
+// in an app window; links then open inside it instead of showing their URL.
+(function appWindow() {
+  const m = location.hash.match(/^#app(?:&key=([A-Za-z0-9_\-]+))?/);
+  if (m) {
+    sessionStorage.setItem("kite_app", "1");
+    if (m[1]) { state.key = m[1]; localStorage.setItem("kite_key", m[1]); }
+    history.replaceState(null, "", location.pathname + "#/");
+  }
+  if (sessionStorage.getItem("kite_app") !== "1") return;
+  document.documentElement.classList.add("app-mode");
+  // an <a href> shows its address in a corner bubble on hover; in the app
+  // the in-page links move to data-href and are followed on click
+  const one = (a) => { a.dataset.href = a.getAttribute("href"); a.removeAttribute("href"); a.setAttribute("role", "link"); a.tabIndex = 0; };
+  const strip = (n) => {
+    if (n.nodeType !== 1) return;
+    if (n.matches('a[href^="#"]')) one(n);
+    n.querySelectorAll('a[href^="#"]').forEach(one);
+  };
+  strip(document.body);
+  new MutationObserver(ms => ms.forEach(x => x.addedNodes.forEach(strip))).observe(document.body, { childList: true, subtree: true });
+  const follow = (e) => {
+    const a = e.target.closest?.("a[data-href]");
+    if (!a) return;
+    e.preventDefault();
+    location.hash = a.dataset.href;
+  };
+  document.addEventListener("click", follow);
+  document.addEventListener("keydown", (e) => { if (e.key === "Enter") follow(e); });
+  // no browser zoom by wheel or keys, no print or find bars
+  addEventListener("wheel", (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
+  document.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && ["p", "s", "u", "f", "g", "h", "j", "d", "=", "+", "-", "0"].includes(e.key.toLowerCase())) e.preventDefault();
+  });
+})();
+
+// Right-click: what fits where you click, not the browser's own menu.
+document.addEventListener("contextmenu", (e) => {
+  if (e.shiftKey) return; // Shift + right-click still gives the browser menu
+  const t = e.target;
+  const field = t.closest("input, textarea, [contenteditable]");
+  const sel = String(getSelection() || "");
+  const anchor = { getBoundingClientRect: () => ({ left: e.clientX, right: e.clientX, top: e.clientY, bottom: e.clientY }) };
+  const items = [];
+  if (field && !field.disabled && field.type !== "password") {
+    items.push({ label: "Paste", icon: "copy", pick: () => navigator.clipboard.readText().then(txt => { field.focus(); document.execCommand("insertText", false, txt); }).catch(() => toast("Paste with Ctrl+V", true)) });
+    if (sel) items.push({ label: "Copy", icon: "copy", pick: () => navigator.clipboard.writeText(sel) });
+    items.push({ label: "Select all", icon: "list", pick: () => { field.focus(); field.select?.(); } });
+  } else if (field && field.type === "password") {
+    items.push({ label: "Paste", icon: "key", pick: () => navigator.clipboard.readText().then(txt => { field.focus(); document.execCommand("insertText", false, txt); }).catch(() => toast("Paste with Ctrl+V", true)) });
+  } else {
+    if (sel) items.push({ label: "Copy", icon: "copy", pick: () => navigator.clipboard.writeText(sel).then(() => toast("Copied")) });
+    const task = t.closest("[data-session]");
+    if (task) {
+      const id = task.dataset.session;
+      items.push({ label: "Open task", icon: "open", pick: () => { location.hash = "#/session/" + id; } });
+      items.push({ label: "Copy task ID", icon: "copy", pick: () => navigator.clipboard.writeText(id).then(() => toast("Copied " + id)) });
+      items.push({ label: "Delete task", icon: "x", red: true, desc: "Removes it and its history. Spending stays counted.", pick: () => deleteTask(id) });
+      items.push("-");
+    }
+    items.push({ label: "New task", icon: "plus", pick: () => { location.hash = "#/"; } });
+    items.push({ label: "Settings", icon: "sliders", desc: "Model keys and agent defaults", pick: () => { location.hash = "#/settings"; } });
+    items.push("-");
+    items.push({ label: "Reload", icon: "undo", pick: () => route() });
+    items.push({ label: "Theme: " + (localStorage.getItem("kite_theme") || "system"), icon: "sun", pick: () => $("#theme").click() });
+  }
+  if (!items.length) return;
+  e.preventDefault();
+  menu(anchor, items);
+});
+
+async function deleteTask(id) {
+  try {
+    await api("/sessions/" + encodeURIComponent(id), { method: "DELETE" });
+    toast("Deleted the task");
+    if (location.hash === "#/session/" + id) location.hash = "#/"; else route();
+  } catch (ex) { toast(ex.message, true); }
 }
 
 route();

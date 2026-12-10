@@ -63,6 +63,22 @@ func (s *Server) extraRoutes(api func(string, http.HandlerFunc)) {
 	api("DELETE /schedules/{name}", s.removeScheduleHTTP)
 	api("PATCH /schedules/{name}", s.toggleScheduleHTTP)
 	api("POST /schedules/{name}/run", s.runScheduleHTTP)
+	api("DELETE /sessions/{id}", s.deleteSession)
+	api("GET /folders", s.listFolders)
+	api("GET /folders/projects", s.findProjects)
+	api("POST /folders/pick", s.pickFolder)
+	api("GET /setup", s.getSetup)
+	api("PATCH /setup/settings", s.updateSettings)
+	api("POST /setup/providers", s.addProvider)
+	api("DELETE /setup/providers/{name}", s.removeProvider)
+	api("POST /setup/discover", s.discoverModels)
+	api("POST /setup/auto", s.autoSetup)
+	api("POST /setup/providers/{name}/scan", s.scanProvider)
+	api("GET /setup/providers/{name}/models", s.providerModels)
+	api("POST /setup/providers/{name}/models", s.toggleProviderModel)
+	api("PUT /setup/providers/{name}/key", s.setProviderKey)
+	api("DELETE /setup/providers/{name}/key", s.removeProviderKey)
+	api("POST /setup/providers/{name}/test", s.testProvider)
 }
 
 // sink is where every run's events go: to the live subscribers, and to the
