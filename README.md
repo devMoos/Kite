@@ -166,6 +166,8 @@ Calls of one step run together: everything that only reads at the same time, cha
 
 **Connections.** `kite connect add github` gives the agent a service's API as tools, one per operation (`api__github__create_issue`), with the credentials added by Kite and never shown to the model. 70 services are built in, among them GitHub, GitLab, Slack, Discord, Gmail, Google Calendar and Drive, Notion, Linear, Jira, Stripe and Salesforce (`kite connect providers`), and a service of your own is one YAML file. The dashboard has a Connections page and the HTTP API has the same routes. Webhooks (`kite hook add`) let GitHub, Slack, Stripe or any service start a task, with the signature checked. Reading is allowed, anything that changes data asks you first. See [docs/CONNECTIONS.md](docs/CONNECTIONS.md).
 
+**In your editor.** `kite mcp` makes Kite an MCP server. Claude Desktop, Claude Code (`claude mcp add kite -- kite mcp`), Cursor or VS Code can hand it a task, follow it and answer its approvals, under the same workspace and permission limits as the HTTP API. See [docs/MCP.md](docs/MCP.md).
+
 **Apps.** The catalog (`kite plugin catalog`) has 23 MCP servers, from GitHub, GitLab, Slack, Notion and Stripe to Postgres, MongoDB, Redis and Kubernetes. They start in the background, so a task never waits for them, and the dashboard can test, turn off or remove each one. With many apps, their tools are looked up on demand instead of filling the prompt.
 
 ![Apps in the dashboard](docs/img/dashboard-apps.png)

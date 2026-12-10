@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- **`kite mcp`.** Kite as an MCP server on stdio. Claude Desktop, Claude Code, Cursor and VS Code can start a task with `kite_run`, follow it with `kite_status`, and answer its approvals and questions with `kite_approve`; `kite_continue`, `kite_cancel` and `kite_sessions` are there too. The workspace roots, `server.max_permission`, approvals and the audit log apply as in the HTTP API. See `docs/MCP.md`.
+
 ### Fixed
 
 - **render_page.** A Chrome that runs past its time limit (as its first start on a freshly booted, busy machine can) is stopped together with all its child processes and tried once more, instead of failing with "signal: killed" and leaving processes behind. When it also fails, the error says so plainly and shows Chrome's last real message rather than D-Bus noise.

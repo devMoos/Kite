@@ -52,6 +52,13 @@ type rpcError struct {
 
 func (e *rpcError) Error() string { return fmt.Sprintf("mcp error %d: %s", e.Code, e.Message) }
 
+// Message is a JSON-RPC 2.0 message as MCP sends it over stdio, one per line.
+// Error is its error object. The MCP server (internal/mcpserver) uses them too.
+type (
+	Message = rpcMessage
+	Error   = rpcError
+)
+
 // Client is a connection to one MCP server process.
 type Client struct {
 	name   string
