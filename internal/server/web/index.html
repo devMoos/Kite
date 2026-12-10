@@ -17,17 +17,14 @@
 <aside class="sidebar" id="sidebar" hidden>
   <a class="brand" href="#/" aria-label="Kite home"><span id="brand-word" class="brand-word"></span></a>
   <a class="new-task" href="#/" id="new-task"></a>
+  <button type="button" class="side-search" id="side-search" aria-label="Search pages and tasks"></button>
   <nav id="nav" class="side-nav">
     <span class="nav-ind" aria-hidden="true"></span>
     <a href="#/" data-view="home">Tasks</a>
+    <a href="#/automations" data-view="automations">Automations</a>
+    <a href="#/connections" data-view="connections">Integrations</a>
     <a href="#/stats" data-view="stats">Stats</a>
-    <a href="#/audit" data-view="audit">Permissions</a>
-    <a href="#/models" data-view="models">Models</a>
-    <a href="#/plugins" data-view="plugins">Apps</a>
-    <a href="#/connections" data-view="connections">Connections</a>
-    <a href="#/keys" data-view="keys">Keys</a>
-    <a href="#/secrets" data-view="secrets">Secrets</a>
-    <a href="#/skills" data-view="skills">Skills</a>
+    <a href="#/audit" data-view="audit">Activity</a>
     <a href="#/settings" data-view="settings">Settings</a>
   </nav>
   <div class="side-group" id="side-recent-wrap" hidden>
@@ -56,6 +53,7 @@
       <p id="login-error" class="error-text"></p>
     </div>
   </section>
+  <nav id="subnav" class="subnav" aria-label="Section" hidden></nav>
   <section id="view"></section>
 </main>
 </div>
