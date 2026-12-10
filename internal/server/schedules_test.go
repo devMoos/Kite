@@ -34,6 +34,12 @@ func TestSchedules(t *testing.T) {
 	s := New(agent.Deps{Config: cfg, Store: st, KiteDir: t.TempDir()})
 	ctx := context.Background()
 	ws := t.TempDir()
+	// a path that does not exist cannot be resolved, so it is built on the
+	// real one (macOS: /private/var, Windows: long names) to stay inside the roots
+	realWS, err := filepath.EvalSymlinks(ws)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	// what a schedule may not be
 	for _, c := range []struct {
@@ -43,7 +49,7 @@ func TestSchedules(t *testing.T) {
 		{ScheduleInput{Name: "Bad Name", Cron: "@daily", Workspace: ws, Task: "x"}, "name"},
 		{ScheduleInput{Name: "a", Cron: "every day", Workspace: ws, Task: "x"}, "five fields"},
 		{ScheduleInput{Name: "a", Cron: "@daily", Workspace: ws}, "task"},
-		{ScheduleInput{Name: "a", Cron: "@daily", Workspace: filepath.Join(ws, "missing"), Task: "x"}, "does not exist"},
+		{ScheduleInput{Name: "a", Cron: "@daily", Workspace: filepath.Join(realWS, "missing"), Task: "x"}, "does not exist"},
 		{ScheduleInput{Name: "a", Cron: "@daily", Workspace: ws, Task: "x", Permission: "full"}, "at most workspace-write"},
 		{ScheduleInput{Name: "a", Cron: "@daily", Workspace: ws, Task: "x", Permission: "root"}, "permission must be"},
 		{ScheduleInput{Name: "a", Cron: "@daily", Workspace: ws, Task: "x", BudgetUSD: -1}, "negative"},
