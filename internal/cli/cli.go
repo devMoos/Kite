@@ -48,6 +48,11 @@ func Main(ctx context.Context, args []string) int {
 		// a previous `kite update --install` moved the old binary aside
 		if exe, err := os.Executable(); err == nil {
 			update.CleanOld(exe)
+			// kitew.exe, the build without a console that the Start menu
+			// runs, opens the app when it is given nothing to do
+			if len(args) == 0 && guiDefault != "" && strings.EqualFold(filepath.Base(exe), "kitew.exe") {
+				args = []string{guiDefault}
+			}
 		}
 	}
 	if len(args) > 0 {

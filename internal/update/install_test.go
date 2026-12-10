@@ -85,6 +85,7 @@ func TestInstallRefusesAMissingAssetAndManagedInstalls(t *testing.T) {
 		`C:\Users\me\scoop\apps\kite\current\kite.exe`:              "scoop update kite",
 		`C:\Users\me\AppData\Local\Microsoft\WinGet\Links\kite.exe`: "winget upgrade",
 		"/usr/bin/kite": "apt upgrade kite",
+		`C:\Program Files\WindowsApps\devMoos.Kite_0.3.0.0_x64__abc\kite.exe`: "Library > Get updates",
 	} {
 		if _, err := install(context.Background(), "1.2.3", exe, "linux", "amd64"); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v", exe, err)

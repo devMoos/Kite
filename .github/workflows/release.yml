@@ -73,6 +73,35 @@ jobs:
           Invoke-WebRequest https://aka.ms/wingetcreate/latest -OutFile wingetcreate.exe
           ./wingetcreate.exe update devMoos.Kite --version $v --submit --token $env:WINGET_TOKEN `
             --urls "$base/kite_$($env:GITHUB_REF_NAME)_windows_amd64.exe|x64" "$base/kite_$($env:GITHUB_REF_NAME)_windows_arm64.exe|arm64"
+  # Microsoft Store: Kite_<version>.msixbundle on the release, to upload in
+  # Partner Center (the Store signs it). Needs the repository variables
+  # MSIX_IDENTITY_NAME and MSIX_PUBLISHER from Partner Center > Product
+  # identity; without them this job says so and stops.
+  msix:
+    if: github.event_name == 'push'
+    needs: release
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: build and attach the bundle
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MSIX_IDENTITY_NAME: ${{ vars.MSIX_IDENTITY_NAME }}
+          MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER }}
+          MSIX_PUBLISHER_NAME: ${{ vars.MSIX_PUBLISHER_NAME }}
+          MSIX_DISPLAY_NAME: ${{ vars.MSIX_DISPLAY_NAME || 'Kite Agent' }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not $env:MSIX_IDENTITY_NAME -or -not $env:MSIX_PUBLISHER) { "MSIX_IDENTITY_NAME or MSIX_PUBLISHER is not set: skipping the Store package"; exit 0 }
+          $name = if ($env:MSIX_PUBLISHER_NAME) { $env:MSIX_PUBLISHER_NAME } else { 'devMoos' }
+          ./scripts/packaging/msix/build.ps1 -Version $env:GITHUB_REF_NAME -Commit $env:GITHUB_SHA -Name $env:MSIX_IDENTITY_NAME -Publisher $env:MSIX_PUBLISHER -PublisherName $name -DisplayName $env:MSIX_DISPLAY_NAME
+          gh release upload $env:GITHUB_REF_NAME (Get-Item dist\*.msixbundle).FullName --clobber
   # container image on GitHub Packages: ghcr.io/<owner>/kite:<version>, :<major.minor>, :latest
   image:
     runs-on: ubuntu-latest
