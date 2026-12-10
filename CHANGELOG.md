@@ -6,7 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
-- **Kite in the notification area (Windows).** Started from the Start menu, Kite keeps an icon next to the clock: a click opens the window; its menu starts a task, turns **Start with Windows** on or off, and quits (stopping the server the app started, after asking if tasks are still running). Finished tasks, failures and approvals show up as Windows notifications; clicking one opens that task. `kite app --background` starts the server and the icon without a window, which is what Windows runs at sign-in. The Store package gets a `kitew.exe` alias for this.
+- **Kite in the notification area (Windows).** Started from the Start menu, Kite keeps an icon next to the clock: a click opens the window; its menu starts a task, turns **Start with Windows** on or off, and quits (stopping the server the app started, after asking if tasks are still running). Finished tasks, failures and approvals show up as Windows notifications; clicking one opens that task. `kite app --background` starts the server and the icon without a window, which is what Windows runs at sign-in. In the Store package, Start with Windows is its startup task, switched in Windows Settings > Apps > Startup (the menu opens that page); it opens the window as well.
 - **Dashboard: command palette.** Ctrl+K (or Search in the sidebar) jumps to any page or earlier task; N starts a new task.
 - **Dashboard: first run.** With no model set up, the home page shows the three steps to a first task and takes an API key right there.
 

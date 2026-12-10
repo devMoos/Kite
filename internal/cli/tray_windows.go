@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -305,7 +306,11 @@ func (t *tray) menu() {
 	item(menuOpen, mfString, "Open Kite")
 	item(menuNew, mfString, "New task")
 	appendMenu.Call(m, mfSeparator, 0, 0)
-	if startupCommand() != "" {
+	if packaged() {
+		// the Store package has a startup task, switched in Windows Settings
+		item(menuStartup, mfString, "Start with Windows…")
+		appendMenu.Call(m, mfSeparator, 0, 0)
+	} else if startupCommand() != "" {
 		flags := uintptr(mfString)
 		if startupEnabled() {
 			flags |= mfChecked
@@ -330,6 +335,10 @@ func (t *tray) menu() {
 	case menuNew:
 		t.open("/")
 	case menuStartup:
+		if packaged() {
+			_ = exec.Command("explorer.exe", "ms-settings:startupapps").Start()
+			break
+		}
 		if err := setStartup(!startupEnabled()); err != nil {
 			showAppError("Kite could not change starting with Windows: " + err.Error())
 		}
@@ -457,21 +466,21 @@ func confirmBox(msg string) bool {
 	return r == idOK
 }
 
+// packaged reports whether this is the Microsoft Store package, whose files
+// cannot be run by their path: it starts with Windows through the startup
+// task in its manifest instead.
+func packaged() bool {
+	exe, err := os.Executable()
+	return err == nil && strings.Contains(strings.ToLower(exe), `\windowsapps\`)
+}
+
 // startupCommand is what Windows runs at sign-in to bring the tray back
 // without opening a window, or "" when this install cannot be started that
-// way. The Store package is started through its kitew.exe alias: the
-// package's own files cannot be run by path.
+// way.
 func startupCommand() string {
 	exe, err := os.Executable()
-	if err != nil {
+	if err != nil || packaged() {
 		return ""
-	}
-	if strings.Contains(strings.ToLower(exe), `\windowsapps\`) {
-		alias := filepath.Join(os.Getenv("LOCALAPPDATA"), `Microsoft\WindowsApps\kitew.exe`)
-		if _, err := os.Stat(alias); err != nil {
-			return ""
-		}
-		return `"` + alias + `" app --background`
 	}
 	// the console build would open a terminal at sign-in: use kitew.exe
 	if w := filepath.Join(filepath.Dir(exe), "kitew.exe"); !strings.EqualFold(filepath.Base(exe), "kitew.exe") {
