@@ -9,7 +9,14 @@
 One Go binary for Windows, macOS and Linux, with a command line, a desktop app
 and an HTTP API. Works with any model provider; DeepSeek by default.
 
-![Kite dashboard](docs/img/dashboard-home.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/demo-dark.gif">
+  <img alt="Kite in the dashboard: a task is typed, planned, edited, tested and verified, then its diff is opened" src="docs/img/demo-light.gif">
+</picture>
+
+<sub>Kite fixes a signup validator, runs `go test`, checks the result against the spec and shows the diff. Recorded with a scripted demo model.</sub>
+
+<img alt="How Kite runs a task: compile, plan, execute, verify, learn; a failed check goes back to execute" src="docs/img/how-it-works.svg">
 
 Kite takes a task in plain language and works through it in a fixed order:
 
@@ -54,6 +61,11 @@ kite                              # interactive session (/diff /undo /cost /mode
 
 In **Settings**, paste an API key from any provider: Kite works out whose key it is, lists every model the key opens with its context, price and strengths, and picks a model for each tier. A model on your own server is added by its address.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/settings-dark.png">
+  <img alt="Settings: paste any API key and Kite sets up its models" src="docs/img/settings-light.png">
+</picture>
+
 Other providers from the command line: `kite auth set openai|anthropic|gemini|openrouter|kimi|qwen|glm|…`. Environment variables such as `DEEPSEEK_API_KEY` and `OPENROUTER_API_KEY` work too.
 
 ## What it can do
@@ -70,7 +82,10 @@ Other providers from the command line: `kite auth set openai|anthropic|gemini|op
 
 **Skills and hooks.** Skills are instructions the agent reads only when a task needs them (`.kite/skills/<name>/SKILL.md`). Hooks in `.kite/project.yaml` run your formatter after every edit and your linter before a task may finish.
 
-![A task with its apps and a background command](docs/img/dashboard-running.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/session-dark.png">
+  <img alt="A finished task with its changes open" src="docs/img/session-light.png">
+</picture>
 
 ## Models and cost
 
@@ -83,6 +98,11 @@ Other providers from the command line: `kite auth set openai|anthropic|gemini|op
 | `local` | Ollama or vLLM only. Nothing leaves the machine. |
 
 Each tier is a fallback chain: a failing provider trips a circuit breaker, a slow one is demoted, and at 80% of the budget the router drops a tier. The Stats page shows which models answered, how fast and at what price. Prices live in `config.yaml`; check them, providers change them often.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/stats-dark.gif">
+  <img alt="The Stats page: spend, verified tasks and the route each task took to a model" src="docs/img/stats-light.gif">
+</picture>
 
 ## Permissions and secrets
 
