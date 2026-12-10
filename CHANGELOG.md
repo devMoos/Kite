@@ -8,6 +8,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - **OpenCode Go.** A key for the OpenCode Go subscription is recognized: Kite checks it on OpenCode's usage address, scans the Go models with their context, prices and tool support, and sets them up like any other provider.
 - **Any provider by its address.** When Kite cannot place a key, the dashboard asks for the provider's name and OpenAI-compatible address. Kite checks the key against its model list, scans the chat models and sets the best of them up for the agent. Pasting an address instead of a key does the same. `POST /setup/auto` takes `base_url` and `name` for this.
+- **A trailer.** A 54-second film about Kite, with music, plays (muted until you turn the sound on) the first time the dashboard opens, also after an update. The command palette has *Watch the trailer* to see it again. It is in the README too.
 
 ## [0.3.2] - 2026-12-10
 

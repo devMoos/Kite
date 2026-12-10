@@ -995,6 +995,7 @@ async function renderHome() {
   const [all, setup] = await Promise.all([api("/sessions?limit=60"), api("/setup").catch(() => ({}))]);
   const sessions = all.filter(s => !s.parent_id);
   const recent = recentWorkspaces(sessions);
+  if (!localStorage.getItem("kite_trailer")) openTrailer();
   // First run: one step at a time until a model and a project are set.
   const needKey = !!(setup.needs_setup && setup.local && !setup.locked);
   if (needKey || (!loadOpts().workspace && !recent.length)) return renderWelcome(needKey);
@@ -1061,6 +1062,32 @@ function customProviderForm(key, onDone, base = "") {
   return h("form", { class: "custom-prov", onsubmit: submit },
     h("p", { class: "custom-prov-t" }, key ? "Another provider? Give its address and Kite scans the models this key can use." : "Kite scans the models this key can use at that address."),
     name, addr, k, h("div", { class: "custom-prov-row" }, btn), err);
+}
+
+// The trailer: once on the first open (new and updated installs alike), then
+// from the palette. Muted autoplay, as browsers require; one click for sound.
+function openTrailer() {
+  if (document.querySelector(".trailer-back")) return;
+  localStorage.setItem("kite_trailer", "1");
+  const v = h("video", { src: "trailer.mp4", playsinline: true, controls: true, preload: "auto", "aria-label": "Kite trailer" });
+  v.muted = true;
+  if (!reduced) v.play().catch(() => {});
+  const soundLabel = h("span", {}, "Sound on");
+  const sound = h("button", { type: "button", class: "btn", onclick: () => {
+    v.muted = !v.muted; soundLabel.textContent = v.muted ? "Sound on" : "Sound off";
+    if (v.paused) v.play().catch(() => {});
+  } }, soundLabel);
+  const close = () => { v.pause(); back.remove(); document.removeEventListener("keydown", esc); };
+  const esc = (e) => { if (e.key === "Escape") close(); };
+  const start = h("button", { type: "button", class: "btn primary", onclick: close }, "Get started");
+  const back = h("div", { class: "trailer-back", onmousedown: (e) => { if (e.target === back) close(); } },
+    h("div", { class: "trailer", role: "dialog", "aria-label": "Meet Kite" }, v,
+      h("div", { class: "trailer-foot" },
+        h("div", { class: "trailer-t" }, h("b", {}, "Meet Kite"), h("span", {}, "The agent that does the work, then checks it.")),
+        sound, start)));
+  document.body.append(back);
+  document.addEventListener("keydown", esc);
+  start.focus();
 }
 
 // First run, one step on screen at a time: connect a model, pick a project
@@ -3088,6 +3115,7 @@ async function openPalette() {
     { label: "New task", hint: "N", ico: "plus", go: () => { location.hash = "#/"; setTimeout(() => document.querySelector(".prompt textarea")?.focus(), 80); } },
     ...PAGES.map(([href, label, ico]) => ({ label, ico, go: () => { location.hash = href; } })),
     { label: "Switch theme", ico: "sun", go: () => $("#theme").click() },
+    { label: "Watch the trailer", ico: "window", go: openTrailer },
   ];
   let sel = 0, shown = items;
   const paint = () => {
