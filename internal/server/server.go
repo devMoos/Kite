@@ -758,36 +758,46 @@ func (s *Server) answerApproval(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, `decision must be "allow", "always" or "deny", or send {"answer": "..."} to a question`)
 		return
 	}
-	sess, err := s.deps.Store.GetSession(r.Context(), r.PathValue("id"))
-	if err != nil {
-		notFoundOr(w, err)
+	if code, err := s.answer(r.Context(), r.PathValue("id"), r.PathValue("aid"), ans); err != nil {
+		if code == 0 {
+			notFoundOr(w, err)
+		} else {
+			writeErr(w, code, err.Error())
+		}
 		return
+	}
+	writeJSON(w, 200, map[string]any{"ok": true})
+}
+
+// answer hands a decision (or a reply to a question) to a waiting approval.
+// A code of 0 means the session lookup itself failed.
+func (s *Server) answer(ctx context.Context, sessionID, aid string, ans agent.Approval) (int, error) {
+	sess, err := s.deps.Store.GetSession(ctx, sessionID)
+	if err != nil {
+		return 0, err
 	}
 	s.mu.Lock()
 	rn := s.runs[sess.ID]
 	s.mu.Unlock()
 	if rn == nil {
-		writeErr(w, 404, "no pending approval")
-		return
+		return 404, errors.New("no pending approval")
 	}
 	rn.mu.Lock()
-	ch, ok := rn.approvals[r.PathValue("aid")]
-	if _, isAnswer := agent.AnswerText(ans); ok && isAnswer != (rn.pending[r.PathValue("aid")].Question != "") && ans != agent.ApproveDeny {
+	ch, ok := rn.approvals[aid]
+	if _, isAnswer := agent.AnswerText(ans); ok && isAnswer != (rn.pending[aid].Question != "") && ans != agent.ApproveDeny {
 		rn.mu.Unlock()
-		writeErr(w, 400, `a question takes {"answer": "..."} or {"decision": "deny"}; an approval takes a decision`)
-		return
+		return 400, errors.New(`a question takes {"answer": "..."} or {"decision": "deny"}; an approval takes a decision`)
 	}
 	if ok {
-		delete(rn.approvals, r.PathValue("aid"))
-		delete(rn.pending, r.PathValue("aid"))
+		delete(rn.approvals, aid)
+		delete(rn.pending, aid)
 	}
 	rn.mu.Unlock()
 	if !ok {
-		writeErr(w, 404, "no pending approval with that id")
-		return
+		return 404, errors.New("no pending approval with that id")
 	}
 	ch <- ans
-	writeJSON(w, 200, map[string]any{"ok": true})
+	return 200, nil
 }
 
 // apiApprover waits for an answer posted to /sessions/{id}/approvals/{aid}.
