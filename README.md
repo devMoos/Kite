@@ -35,6 +35,14 @@ You see every step, cost and permission decision in the CLI, the web dashboard o
 
 `kite.exe` is a single file: put it in a folder on your `PATH` (or let the PowerShell script below do it) and run `kite` in a terminal. Check the download against `checksums.txt` of the release (`Get-FileHash kite-windows-amd64.exe`). The file is not code-signed, so Windows SmartScreen may warn the first time: *More info*, then *Run anyway*. On Windows 11 with **Smart App Control** turned on, an unsigned program is blocked with no way to run it. Use Kite in WSL instead (`wsl --install`, then the Linux install script below), or turn Smart App Control off under *Windows Security → App & browser control*. On older Windows 11 builds, turning it back on requires reinstalling Windows.
 
+### Code signing policy
+
+Kite has applied to the [SignPath Foundation](https://signpath.org) for free code signing of open-source software. Once approved, the Windows binaries will be signed with a certificate issued by SignPath Foundation, and this section will say so.
+
+- Signed files are built only by the [release workflow](.github/workflows/release.yml) on GitHub Actions, from a tagged commit on `main`; nothing built on a personal machine is signed.
+- Approver of every release: [@devMoos](https://github.com/devMoos) (maintainer). Changes to `main` go through reviewed pull requests with green CI ([CONTRIBUTING.md](CONTRIBUTING.md)).
+- Privacy: Kite sends no data to the project and has no telemetry. It talks to the model providers and services you configure, and the release check reads the public latest-release page of this repository on GitHub (`KITE_UPDATE_URL` changes the address).
+
 ## Install
 
 **From source (any OS, Go 1.26+):**
