@@ -1310,5 +1310,12 @@ kbd { font-family: var(--mono); font-size: 11px; min-width: 18px; height: 18px; 
 .pal-item .ell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .pal-item.on { background: var(--surface-2); }
 .pal-empty { margin: 0; padding: 14px 10px; color: var(--muted); }
+.trailer-back { position: fixed; inset: 0; z-index: 110; display: grid; place-items: center; padding: 24px; background: color-mix(in srgb, #000 62%, transparent); animation: fade .2s both; }
+.trailer { width: min(960px, 100%); border-radius: 12px; overflow: hidden; background: var(--surface); box-shadow: 0 0 0 1px var(--line-strong), 0 30px 80px -20px rgba(0, 0, 0, .5); animation: rise .25s var(--ease-out) both; }
+.trailer video { display: block; width: 100%; aspect-ratio: 16 / 9; background: #fafaf9; }
+.trailer-foot { display: flex; align-items: center; gap: 8px; padding: 14px 16px; border-top: 1px solid var(--line); }
+.trailer-t { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.trailer-t b { font-weight: 600; }
+.trailer-t span { color: var(--muted); font-size: 13px; }
 @media (max-width: 860px) { .side-search { margin: 0; flex: none; } .side-search span, .side-search kbd { display: none; } }
 .card .empty-scene { box-shadow: none; padding: 14px 8px; }

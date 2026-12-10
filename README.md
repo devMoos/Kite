@@ -9,6 +9,8 @@
 One Go binary for Windows, macOS and Linux, with a command line, a desktop app
 and an HTTP API. Works with any model provider; DeepSeek by default.
 
+[![Watch the Kite trailer, 54 s with sound](docs/img/trailer.png)](https://github.com/devmoos/kite/blob/main/internal/server/web/trailer.mp4)
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/demo-dark.gif">
   <img alt="Kite in the dashboard: a task is typed, planned, edited, tested and verified, then its diff is opened" src="docs/img/demo-light.gif">
