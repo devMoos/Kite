@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-10
+
+A calmer dashboard that is easier to find your way around, and Kite in the Windows notification area.
+
 ### Added
 
 - **Kite in the notification area (Windows).** Started from the Start menu, Kite keeps an icon next to the clock: a click opens the window; its menu starts a task, turns **Start with Windows** on or off, and quits (stopping the server the app started, after asking if tasks are still running). Finished tasks, failures and approvals show up as Windows notifications; clicking one opens that task. `kite app --background` starts the server and the icon without a window, which is what Windows runs at sign-in. In the Store package, Start with Windows is its startup task, switched in Windows Settings > Apps > Startup (the menu opens that page); it opens the window as well.
@@ -58,6 +62,7 @@ The first published release.
 - **SDKs.** Go client in `pkg/client`; TypeScript SDK `@devmoos/kite-sdk`.
 - **Distribution.** Binaries for Linux, macOS and Windows (amd64, arm64); `kite.exe` with icon, version information and manifest; install scripts for shell and PowerShell; container image `ghcr.io/devmoos/kite`.
 
-[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/devmoos/kite/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/devmoos/kite/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/devmoos/kite/releases/tag/v0.2.0
