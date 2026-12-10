@@ -32,7 +32,7 @@ func TestKeyCandidates(t *testing.T) {
 		"AIzaSyabc":           "gemini",
 		"nvapi-abc":           "nvidia",
 		"sk-proj-abc":         "openai",
-		"sk-0123456789abcdef": "openai,deepseek,kimi,qwen,opencode",
+		"sk-0123456789abcdef": "openai,deepseek,kimi,qwen,opencode-go,opencode",
 		"0123456789abcdef0123456789abcdef.AbCdEfGhIjKlMnOp": "glm",
 		"AbCdEfGhIjKlMnOpQrStUvWxYz012345":                  "mistral",
 		"hello":                                             "",
@@ -273,6 +273,114 @@ func TestAutoSetup(t *testing.T) {
 	}
 	if code, _ := setupCall(t, s.removeProvider, "DELETE", "/", "", false, "name", "openrouter"); code != 404 {
 		t.Fatalf("remove again: %d", code)
+	}
+}
+
+// A key Kite cannot place is set up from the provider's address: the key
+// must open the model list, which is scanned like a known provider's.
+func TestAutoSetupCustomProvider(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		if r.URL.Path != "/v1/models" {
+			w.WriteHeader(404)
+			return
+		}
+		if r.Header.Get("Authorization") != "Bearer lab-key-123" {
+			w.WriteHeader(401)
+			return
+		}
+		// OpenCode's shape: limits, modalities, tools and prices per million
+		w.Write([]byte(`{"object":"list","data":[
+		 {"id":"lab-coder-2","type":"chat","created":20,"limit":{"context":400000,"output":64000},"modalities":{"input":["text","image/png"],"output":["text"]},"capabilities":{"tools":{"supported":true}},"cost":{"text":{"input":{"price":0.5,"cache":{"read":0.05}},"output":{"price":2}}}},
+		 {"id":"lab-mini","type":"chat","created":10,"limit":{"context":128000},"capabilities":{"tools":{"supported":true}}},
+		 {"id":"lab-embed","type":"embedding"}
+		]}`))
+	}))
+	defer srv.Close()
+
+	dir := t.TempDir()
+	cfg, err := config.LoadFile(filepath.Join(dir, "config.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(filepath.Join(dir, "kite.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	s := New(agent.Deps{Config: cfg, Store: st, KiteDir: dir, Vault: vault.Open(dir)})
+
+	// a key of no known shape: the answer says to ask for the address
+	if code, got := setupCall(t, s.autoSetup, "POST", "/", `{"key":"lab-key-123"}`, false); code != 422 || got["unknown"] != true {
+		t.Fatalf("unknown key: %d %v", code, got)
+	}
+	if hits.Load() != 0 {
+		t.Fatal("a key of unknown shape was sent somewhere")
+	}
+	body := func(key string) string {
+		return `{"key":"` + key + `","base_url":"` + srv.URL + `","name":"My Lab"}`
+	}
+	if code, _ := setupCall(t, s.autoSetup, "POST", "/", body("lab-key-123"), true); code != 403 {
+		t.Fatalf("remote: %d", code)
+	}
+	if code, got := setupCall(t, s.autoSetup, "POST", "/", body("wrong"), false); code != 422 || got["unknown"] != false || !strings.Contains(got["error"].(string), "refused the key") {
+		t.Fatalf("wrong key: %d %v", code, got)
+	}
+
+	code, got := setupCall(t, s.autoSetup, "POST", "/", body("lab-key-123"), false)
+	if code != 200 || got["provider"] != "my-lab" || got["label"] != "My Lab" || got["chat_models"] != float64(2) || got["found"] != float64(3) {
+		t.Fatalf("custom: %d %v", code, got)
+	}
+	if p := cfg.Providers["my-lab"]; p.BaseURL != srv.URL+"/v1" {
+		t.Fatalf("provider: %+v", p)
+	}
+	coder, ok := cfg.Models["my-lab-lab-coder-2"]
+	if !ok || coder.ContextWindow != 400000 || coder.MaxOutput != 64000 || coder.Price.Input != 0.5 || coder.Price.Output != 2 || coder.Price.CachedInput != 0.05 || !contains(coder.Tags, "vision") {
+		t.Fatalf("model: %v %+v", ok, coder)
+	}
+	if len(got["tiers"].(map[string]any)) == 0 {
+		t.Fatal("no tier uses the new models")
+	}
+	if k, _, ok := vault.NewCredentials(cfg, s.deps.Vault).Key("my-lab"); !ok || k != "lab-key-123" {
+		t.Fatal("key not stored")
+	}
+	if data, _ := os.ReadFile(cfg.Path()); strings.Contains(string(data), "lab-key-123") {
+		t.Fatal("key in the config file")
+	}
+	if raw, _ := json.Marshal(got); strings.Contains(string(raw), "lab-key-123") {
+		t.Fatal("key in the answer")
+	}
+}
+
+// OpenCode Go's model list is public: its key is proven on a usage address
+// outside the base URL.
+func TestOpenCodeGoKeyCheck(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/inference/go/v1/usage":
+			if r.Header.Get("Authorization") != "Bearer sk-go-good" {
+				w.WriteHeader(401)
+			}
+		case "/inference/go/openai/v1/models":
+			w.Write([]byte(`{"data":[{"id":"kimi-k3","type":"chat","limit":{"context":256000},"capabilities":{"tools":{"supported":true}}}]}`))
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer srv.Close()
+	saved := knownProviders
+	defer func() { knownProviders = saved }()
+	knownProviders = []knownProvider{{Name: "opencode-go", Label: "OpenCode Go", BaseURL: srv.URL + "/inference/go/openai/v1", Prefixes: []string{"sk-"}, VerifyPath: srv.URL + "/inference/go/v1/usage"}}
+	if p, _, err := detectProvider(t.Context(), "sk-go-bad"); err == nil {
+		t.Fatalf("bad key accepted by %s", p.Name)
+	}
+	p, raws, err := detectProvider(t.Context(), "sk-go-good")
+	if err != nil || p.Name != "opencode-go" || len(raws) != 1 {
+		t.Fatalf("good key: %v %v %d", p, err, len(raws))
+	}
+	if m, ok := describe(raws[0]); !ok || m.ContextWindow != 256000 || m.Tools == nil || !*m.Tools {
+		t.Fatalf("describe: %v %+v", ok, m)
 	}
 }
 

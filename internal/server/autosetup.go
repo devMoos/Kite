@@ -8,6 +8,7 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -42,7 +43,8 @@ type knownProvider struct {
 	// ProbeHeaders replace the bearer header when listing models.
 	ProbeHeaders func(key string) map[string]string
 	// VerifyPath is asked with the key when the model list is public, as
-	// OpenRouter's is: only a valid key gets a 2xx there.
+	// OpenRouter's is: only a valid key gets a 2xx there. A path is taken
+	// from BaseURL; a full address is asked as it is.
 	VerifyPath string
 }
 
@@ -62,6 +64,9 @@ var knownProviders = []knownProvider{
 	{Name: "deepseek", Label: "DeepSeek", BaseURL: "https://api.deepseek.com/v1", KeyPage: "https://platform.deepseek.com/api_keys", Prefixes: []string{"sk-"}},
 	{Name: "kimi", Label: "Moonshot Kimi", BaseURL: "https://api.moonshot.ai/v1", KeyPage: "https://platform.moonshot.ai/console/api-keys", Prefixes: []string{"sk-"}},
 	{Name: "qwen", Label: "Alibaba Qwen", BaseURL: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1", KeyPage: "https://modelstudio.console.alibabacloud.com/", Prefixes: []string{"sk-"}},
+	// OpenCode Go, the subscription: its model list is public, so a key is
+	// proven on the usage endpoint, which answers 401 to anything else.
+	{Name: "opencode-go", Label: "OpenCode Go", BaseURL: "https://opencode.ai/inference/go/openai/v1", KeyPage: "https://opencode.ai/console/go", Prefixes: []string{"sk-"}, VerifyPath: "https://opencode.ai/inference/go/v1/usage"},
 	{Name: "opencode", Label: "OpenCode Zen", BaseURL: "https://opencode.ai/zen/v1", KeyPage: "https://opencode.ai/auth", Prefixes: []string{"sk-"}},
 	{Name: "glm", Label: "Z.ai GLM", BaseURL: "https://api.z.ai/api/paas/v4", KeyPage: "https://z.ai/manage-apikey/apikey-list", Pattern: regexp.MustCompile(`^[0-9a-f]{32}\.[A-Za-z0-9]{16}$`)},
 	{Name: "mistral", Label: "Mistral", BaseURL: "https://api.mistral.ai/v1", KeyPage: "https://console.mistral.ai/api-keys", Pattern: regexp.MustCompile(`^[A-Za-z0-9]{32}$`)},
@@ -163,7 +168,32 @@ type rawModel struct {
 		CompletionChat  *bool `json:"completion_chat"`
 		FunctionCalling *bool `json:"function_calling"`
 		Vision          *bool `json:"vision"`
+		Tools           *struct {
+			Supported *bool `json:"supported"`
+		} `json:"tools"`
 	} `json:"capabilities"`
+	// OpenCode's lists: limits, modalities and prices per million tokens
+	Limit struct {
+		Context json.Number `json:"context"`
+		Output  json.Number `json:"output"`
+	} `json:"limit"`
+	Modalities struct {
+		Input  []string `json:"input"`
+		Output []string `json:"output"`
+	} `json:"modalities"`
+	Cost struct {
+		Text struct {
+			Input struct {
+				Price *float64 `json:"price"`
+				Cache struct {
+					Read float64 `json:"read"`
+				} `json:"cache"`
+			} `json:"input"`
+			Output struct {
+				Price *float64 `json:"price"`
+			} `json:"output"`
+		} `json:"text"`
+	} `json:"cost"`
 }
 
 func num(n json.Number) float64 {
@@ -236,7 +266,11 @@ func keyAccepted(ctx context.Context, p knownProvider, key string) bool {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(p.BaseURL, "/")+p.VerifyPath, nil)
+	verify := strings.TrimRight(p.BaseURL, "/") + p.VerifyPath
+	if strings.Contains(p.VerifyPath, "://") {
+		verify = p.VerifyPath
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, verify, nil)
 	if err != nil {
 		return false
 	}
@@ -388,17 +422,23 @@ func describe(r rawModel) (CatalogModel, bool) {
 	if outs := r.Architecture.OutputModalities; len(outs) > 0 && !contains(outs, "text") {
 		return CatalogModel{}, false
 	}
+	if outs := r.Modalities.Output; len(outs) > 0 && !contains(outs, "text") {
+		return CatalogModel{}, false
+	}
 	m := CatalogModel{ID: id, Name: r.Name, Created: int64(num(r.Created))}
 	if m.Name == "" {
 		m.Name = r.DisplayName
 	}
-	for _, n := range []json.Number{r.ContextLength, r.ContextWindow, r.MaxContextLength, r.MaxModelLen, r.TopProvider.ContextLength} {
+	for _, n := range []json.Number{r.ContextLength, r.ContextWindow, r.MaxContextLength, r.MaxModelLen, r.TopProvider.ContextLength, r.Limit.Context} {
 		if v := int(num(n)); v > 0 {
 			m.ContextWindow, m.ContextKnown = v, true
 			break
 		}
 	}
 	m.MaxOutput = int(num(r.TopProvider.MaxCompletionTokens))
+	if m.MaxOutput == 0 {
+		m.MaxOutput = int(num(r.Limit.Output))
+	}
 	m.Description = strings.TrimSpace(r.Description)
 	for _, k := range knowledge {
 		if k.re.MatchString(id) {
@@ -436,7 +476,11 @@ func describe(r rawModel) (CatalogModel, bool) {
 	if m.ContextWindow >= 500000 {
 		m.Tags = addTag(m.Tags, "long context")
 	}
-	if contains(r.Architecture.InputModalities, "image") || (r.Capabilities.Vision != nil && *r.Capabilities.Vision) {
+	imageIn := false
+	for _, in := range r.Modalities.Input {
+		imageIn = imageIn || strings.HasPrefix(in, "image")
+	}
+	if imageIn || contains(r.Architecture.InputModalities, "image") || (r.Capabilities.Vision != nil && *r.Capabilities.Vision) {
 		m.Tags = addTag(m.Tags, "vision")
 	}
 	if len(r.SupportedParameters) > 0 {
@@ -445,8 +489,14 @@ func describe(r rawModel) (CatalogModel, bool) {
 	} else if r.Capabilities.FunctionCalling != nil {
 		t := *r.Capabilities.FunctionCalling
 		m.Tools = &t
+	} else if t := r.Capabilities.Tools; t != nil && t.Supported != nil {
+		v := *t.Supported
+		m.Tools = &v
 	}
 	m.InputUSD, m.OutputUSD, m.CachedUSD, m.PriceKnown = parsePricing(r.Pricing)
+	if c := r.Cost.Text; !m.PriceKnown && c.Input.Price != nil && c.Output.Price != nil {
+		m.InputUSD, m.OutputUSD, m.CachedUSD, m.PriceKnown = *c.Input.Price, *c.Output.Price, c.Input.Cache.Read, true
+	}
 	if m.PriceKnown && m.InputUSD == 0 && m.OutputUSD == 0 {
 		m.Tags = addTag(m.Tags, "free")
 	}
@@ -760,15 +810,30 @@ func (s *Server) autoSetup(w http.ResponseWriter, r *http.Request) {
 	}
 	var req struct {
 		Key string `json:"key"`
+		// A provider Kite does not know: its OpenAI-compatible address and
+		// a name for it. Its models are scanned from {base_url}/models.
+		BaseURL string `json:"base_url"`
+		Name    string `json:"name"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16384)).Decode(&req); err != nil || strings.TrimSpace(req.Key) == "" {
-		writeErr(w, 400, `body must be {"key": "..."}`)
+		writeErr(w, 400, `body must be {"key": "..."}, with "base_url" and "name" for a provider Kite does not know`)
 		return
 	}
 	key := strings.TrimSpace(req.Key)
-	p, raws, err := detectProvider(r.Context(), key)
+	custom := strings.TrimSpace(req.BaseURL) != ""
+	var (
+		p    *knownProvider
+		raws []rawModel
+		err  error
+	)
+	if custom {
+		p, raws, err = customProvider(r.Context(), req.BaseURL, req.Name, key)
+	} else {
+		p, raws, err = detectProvider(r.Context(), key)
+	}
 	if err != nil {
-		writeErr(w, 422, err.Error())
+		// unknown: the dashboard then asks for the provider's address
+		writeJSON(w, 422, map[string]any{"error": err.Error(), "unknown": !custom})
 		return
 	}
 	cat := buildCatalog(*p, raws)
@@ -808,6 +873,60 @@ func (s *Server) autoSetup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, autoResult{Provider: p.Name, Label: p.Label, Found: len(raws), ChatModels: len(cat.Models), Tiers: picked, Catalog: cat})
+}
+
+// customProvider is a provider given by its address: the key must open its
+// model list. The address of a provider Kite knows sets up that provider.
+func customProvider(ctx context.Context, rawBase, name, key string) (*knownProvider, []rawModel, error) {
+	base, err := normalizeBaseURL(rawBase)
+	if err != nil {
+		return nil, nil, err
+	}
+	p := knownProvider{BaseURL: base}
+	for _, kp := range knownProviders {
+		if strings.TrimRight(kp.BaseURL, "/") == base {
+			p = kp
+		}
+	}
+	if p.Name == "" {
+		p.Label = strings.TrimSpace(name)
+		p.Name = customProviderName(p.Label, base)
+		if p.Label == "" {
+			p.Label = p.Name
+		}
+	}
+	raws, code, msg := fetchModels(ctx, base, probeHeaders(p, key))
+	if msg != "" {
+		if code == 401 || code == 403 {
+			return nil, nil, fmt.Errorf("%s refused the key (%s)", p.Label, msg)
+		}
+		return nil, nil, fmt.Errorf("%s: %s. Is it an OpenAI-compatible address, usually ending in /v1?", p.Label, msg)
+	}
+	return &p, raws, nil
+}
+
+var nameChars = regexp.MustCompile(`[^a-z0-9]+`)
+
+// customProviderName makes a config name from what the person typed, or
+// from the address: "My Lab" -> "my-lab", https://api.example.com/v1 -> "example".
+func customProviderName(label, base string) string {
+	n := strings.Trim(nameChars.ReplaceAllString(strings.ToLower(label), "-"), "-")
+	if n == "" {
+		if u, err := url.Parse(base); err == nil {
+			parts := strings.Split(strings.TrimPrefix(u.Hostname(), "api."), ".")
+			if len(parts) > 1 {
+				parts = parts[:len(parts)-1]
+			}
+			n = strings.Trim(nameChars.ReplaceAllString(strings.ToLower(parts[len(parts)-1]), "-"), "-")
+		}
+	}
+	if len(n) > 32 {
+		n = strings.TrimRight(n[:32], "-")
+	}
+	if !providerName.MatchString(n) {
+		n = "custom"
+	}
+	return n
 }
 
 // scanProvider lists a set-up provider's models again with its stored key.
