@@ -2930,11 +2930,11 @@ async function renderSettings() {
 // The launcher opens the dashboard with #app (and the key on first start)
 // in an app window; links then open inside it instead of showing their URL.
 (function appWindow() {
-  const m = location.hash.match(/^#app(?:&key=([A-Za-z0-9_\-]+))?/);
+  const m = location.hash.match(/^#app(?:&key=([A-Za-z0-9_\-]+))?(?:&go=([A-Za-z0-9_\-\/]+))?/);
   if (m) {
     sessionStorage.setItem("kite_app", "1");
     if (m[1]) { state.key = m[1]; localStorage.setItem("kite_key", m[1]); }
-    history.replaceState(null, "", location.pathname + "#/");
+    history.replaceState(null, "", location.pathname + "#" + (m[2] && m[2].startsWith("/") ? m[2] : "/"));
   }
   if (sessionStorage.getItem("kite_app") !== "1") return;
   document.documentElement.classList.add("app-mode");

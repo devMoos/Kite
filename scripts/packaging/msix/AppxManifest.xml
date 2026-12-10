@@ -8,10 +8,11 @@
   xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
   xmlns:uap5="http://schemas.microsoft.com/appx/manifest/uap/windows10/5"
+  xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
   xmlns:desktop4="http://schemas.microsoft.com/appx/manifest/desktop/windows10/4"
   xmlns:desktop6="http://schemas.microsoft.com/appx/manifest/desktop/windows10/6"
   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
-  IgnorableNamespaces="uap uap5 desktop4 desktop6 rescap">
+  IgnorableNamespaces="uap uap5 desktop desktop4 desktop6 rescap">
 
   <Identity Name="{{NAME}}" Publisher="{{PUBLISHER}}" Version="{{VERSION}}" ProcessorArchitecture="{{ARCH}}" />
 
@@ -57,6 +58,11 @@
             <uap5:ExecutionAlias Alias="kite.exe" />
           </uap5:AppExecutionAlias>
         </uap5:Extension>
+        <!-- Start with Windows: off until the person turns it on in
+             Settings > Apps > Startup (the tray menu opens that page). -->
+        <desktop:Extension Category="windows.startupTask" Executable="kitew.exe" EntryPoint="Windows.FullTrustApplication">
+          <desktop:StartupTask TaskId="KiteAgentStartup" Enabled="false" DisplayName="{{DISPLAY_NAME}}" />
+        </desktop:Extension>
       </Extensions>
     </Application>
   </Applications>

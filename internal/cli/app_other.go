@@ -3,6 +3,8 @@
 package cli
 
 import (
+	"context"
+	"errors"
 	"os/exec"
 	"syscall"
 )
@@ -16,3 +18,12 @@ func detach(cmd *exec.Cmd) {
 func showAppError(string) {}
 
 const guiDefault = ""
+
+// There is no tray outside Windows yet: `kite app` opens the window and ends.
+const trayAvailable = false
+
+func runTray(context.Context, *App, string, string) error { return nil }
+
+var errAlreadyRunning = errors.New("the Kite tray is already running")
+
+func hasConsole() bool { return true }

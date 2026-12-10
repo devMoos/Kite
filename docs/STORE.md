@@ -6,7 +6,7 @@ like any app and keeps it up to date. The package holds two programs:
 
 | File | What it is |
 |---|---|
-| `kitew.exe` | the Start menu entry *Kite Agent*: starts `kite serve` in the background when it is not running and opens the dashboard in a window of its own (`kite app`) |
+| `kitew.exe` | the Start menu entry *Kite Agent*: starts `kite serve` in the background when it is not running, opens the dashboard in a window of its own (`kite app`) and keeps an icon in the notification area; its startup task (off until turned on in Settings > Apps > Startup) starts it at sign-in |
 | `kite.exe` | the command line: `kite` in any terminal, through an app execution alias |
 
 Both are the same Go program; `kitew.exe` is built without a console.
