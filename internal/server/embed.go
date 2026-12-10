@@ -110,9 +110,16 @@ func (s *Server) Cancel(sessionID string) bool {
 	return true
 }
 
-// Subscribe receives the live events of one session; "*" receives the
-// notification events (approval needed, done, failed, deferred) of all
-// sessions. Call the returned function to stop. A slow reader misses events.
+// Subscribe receives the live events of one session. Call the returned
+// function to stop. A slow reader misses events.
 func (s *Server) Subscribe(sessionID string) (<-chan agent.Event, func()) {
 	return s.broker.subscribe(sessionID)
+}
+
+// SubscribeNotifications receives every new notification (an approval is
+// waiting, a run finished or failed, a newer release) as an event of type
+// "notification" whose data is the store.Notification. Call the returned
+// function to stop.
+func (s *Server) SubscribeNotifications() (<-chan agent.Event, func()) {
+	return s.broker.subscribe(notifyKey)
 }

@@ -151,6 +151,9 @@ type Config struct {
 	Server  Server              `yaml:"server"`
 	Updates Updates             `yaml:"updates"`
 	Plugins Plugins             `yaml:"plugins"`
+	// Bots are chat bots (Telegram, Discord, Slack) that start and follow
+	// tasks while `kite serve` runs.
+	Bots Bots `yaml:"bots,omitempty"`
 
 	path string
 }
@@ -163,6 +166,36 @@ type Plugins struct {
 	// DeferAbove is how many app tools are sent to the model outright; with
 	// more, the model looks them up with find_tools (default 25).
 	DeferAbove int `yaml:"defer_above,omitempty"`
+}
+
+// Bots configures the chat bots. Each runs while `kite serve` runs and only
+// when its section is present.
+type Bots struct {
+	Telegram *Bot `yaml:"telegram,omitempty"`
+	Discord  *Bot `yaml:"discord,omitempty"`
+	Slack    *Bot `yaml:"slack,omitempty"`
+}
+
+// Bot is one chat bot.
+type Bot struct {
+	// Connection names the connection (kite connect add telegram) whose token
+	// the bot uses; default: the platform's name.
+	Connection string `yaml:"connection,omitempty"`
+	// Allowed are the user IDs the bot takes orders from. Nobody else can
+	// use it; an empty list keeps the bot off.
+	Allowed []string `yaml:"allowed"`
+	// Workspaces maps short names to project directories: /run <name> <task>.
+	// A chat can never name a path itself.
+	Workspaces map[string]string `yaml:"workspaces"`
+	// Permission of the runs it starts: read-only (default) or
+	// workspace-write. full is refused.
+	Permission string `yaml:"permission,omitempty"`
+	// BudgetUSD per run; 0 means $1.
+	BudgetUSD float64 `yaml:"budget_usd,omitempty"`
+	// NotifyChat, when set, also receives the notifications of runs the bot
+	// did not start (scheduled, webhook, dashboard): approvals, finished and
+	// failed runs.
+	NotifyChat string `yaml:"notify_chat,omitempty"`
 }
 
 // Updates controls the check for a newer Kite release.
