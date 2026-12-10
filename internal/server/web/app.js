@@ -482,29 +482,91 @@ function promptBox({ placeholder, onSubmit, recent = [], compact = false, note, 
     return { el: form, focus: () => ta.focus() };
   }
 
-  // ---- project bar + picker (slides open under the bar)
-  const custom = h("input", { placeholder: "/path/to/project   or   C:\\Users\\me\\project", value: o.workspace, "aria-label": "Project path" });
+  // ---- project bar + picker. A click opens the system's folder dialog; the
+  // chevron opens a panel with recent projects, the projects Kite found on
+  // this computer, and a folder browser.
+  const custom = h("input", { placeholder: "Filter, or paste a path", value: "", "aria-label": "Filter projects or paste a path", autocomplete: "off", spellcheck: "false" });
   const pickerList = h("div", { class: "picker-list" });
+  const foundList = h("div", { class: "picker-list" });
+  const foundTitle = h("div", { class: "picker-title" }, "Projects on this computer");
+  const browser = h("div", { class: "picker-browse" });
+  const browseBtn = h("button", { type: "button", class: "btn small primary", hidden: true, onclick: () => pickNative() }, icon("folderOpen"), "Browse…");
   const picker = h("div", { class: "picker" },
-    h("div", { class: "picker-custom" }, custom, h("button", { type: "button", class: "btn small primary", onclick: () => choose(custom.value.trim()) }, "Use")),
-    h("div", { class: "picker-title" }, recent.length ? "Recent projects" : "Type the absolute path of a project directory on this machine"),
-    pickerList);
+    h("div", { class: "picker-custom" }, browseBtn, custom, h("button", { type: "button", class: "btn small", onclick: () => useTyped() }, "Use")),
+    recent.length ? h("div", { class: "picker-title" }, "Recent") : null,
+    pickerList, foundTitle, foundList,
+    h("div", { class: "picker-title" }, "Browse folders"), browser);
   const pickerFold = fold(picker, false);
   pickerFold.classList.add("prompt-picker");
-  custom.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); choose(custom.value.trim()); } });
-  for (const ws of recent) {
-    pickerList.append(h("button", { type: "button", class: "picker-item" + (ws === o.workspace ? " sel" : ""), onclick: () => choose(ws) },
-      icon("folder"), h("span", { class: "p" }, base(ws), h("small", {}, ws))));
-  }
+  const useTyped = () => {
+    const v = custom.value.trim();
+    if (/^([A-Za-z]:[\\/]|\/|\\\\)/.test(v)) return choose(v);
+    const first = foundList.querySelector(".picker-item:not([hidden])") || pickerList.querySelector(".picker-item:not([hidden])");
+    if (first) first.click();
+  };
+  custom.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); useTyped(); } });
+  custom.addEventListener("input", () => {
+    const q = custom.value.trim().toLowerCase();
+    picker.querySelectorAll(".picker-list .picker-item").forEach(b => { b.hidden = !!q && !b.textContent.toLowerCase().includes(q); });
+  });
+  const item = (ws, extra) => h("button", { type: "button", class: "picker-item" + (ws === o.workspace ? " sel" : ""), onclick: () => choose(ws) },
+    icon("folder"), h("span", { class: "p" }, base(ws), h("small", {}, ws)), extra || null);
+  for (const ws of recent) pickerList.append(item(ws));
+  // what the server can do here: the system dialog, the found projects
+  let folders = null;
+  const loadFolders = () => folders || (folders = api("/folders").catch(() => ({ can_pick: false, places: [], dirs: [] })));
+  let found = false;
+  const loadFound = () => {
+    if (found) return;
+    found = true;
+    foundList.replaceChildren(h("p", { class: "faint picker-wait" }, braille(), " Looking for projects…"));
+    api("/folders/projects").then(r => {
+      const list = r.projects.filter(p => !recent.includes(p.path)).slice(0, 30);
+      foundTitle.hidden = !list.length;
+      foundList.replaceChildren(...list.map(p => item(p.path, h("span", { class: "faint picker-when" }, rel(p.changed)))));
+    }).catch(() => { foundTitle.hidden = true; foundList.replaceChildren(); });
+  };
+  const browse = async (path) => {
+    try {
+      const d = await api("/folders" + (path ? "?path=" + encodeURIComponent(path) : ""));
+      const crumbs = h("div", { class: "picker-crumbs" },
+        ...d.places.slice(0, 7).map(p => h("button", { type: "button", class: "picker-place" + (p.path === d.path ? " on" : ""), onclick: () => browse(p.path) }, p.name)));
+      const head = h("div", { class: "picker-here" },
+        d.parent ? h("button", { type: "button", class: "icon-btn", "aria-label": "Up", onclick: () => browse(d.parent) }, icon("back")) : null,
+        h("code", { class: "ell" }, d.path),
+        h("button", { type: "button", class: "btn small primary", onclick: () => choose(d.path) }, "Use this folder"));
+      const list = h("div", { class: "picker-dirs" }, ...d.dirs.map(x => h("button", { type: "button", class: "picker-dir", onclick: () => browse(x.path), ondblclick: () => choose(x.path) },
+        icon(x.project ? "folderOpen" : "folder"), h("span", { class: "ell" }, x.name), x.project ? h("span", { class: "tag ok" }, "project") : null)),
+        d.dirs.length ? null : h("p", { class: "faint" }, "No folders here."));
+      browser.replaceChildren(crumbs, head, list);
+    } catch (ex) { browser.replaceChildren(h("p", { class: "error-text" }, ex.message)); }
+  };
+  let browsed = false;
+  const pickNative = async () => {
+    const f = await loadFolders();
+    if (!f.can_pick) return togglePicker(true);
+    wsBtn.classList.add("busy");
+    try {
+      const r = await api("/folders/pick" + (o.workspace ? "?start=" + encodeURIComponent(o.workspace) : ""), { method: "POST" });
+      if (r.path) choose(r.path);
+    } catch (ex) { toast(ex.message, true); togglePicker(true); }
+    finally { wsBtn.classList.remove("busy"); }
+  };
   const wsName = h("b", {}, o.workspace ? base(o.workspace) : "Choose a project");
   const wsPath = h("span", { class: "path" }, o.workspace || "");
-  const wsBtn = h("button", { type: "button", class: "ctx-project", "data-tip": "Project Kite works in", onclick: () => togglePicker() }, icon("folder"), wsName, wsPath, h("span", { class: "chev" }, icon("chevron")));
+  const chev = h("span", { class: "chev", role: "button", "aria-label": "More ways to choose", onclick: (e) => { e.stopPropagation(); togglePicker(); } }, icon("chevron"));
+  const wsBtn = h("button", { type: "button", class: "ctx-project", "data-tip": "Choose the project folder", onclick: () => pickNative() }, icon("folder"), wsName, wsPath, chev);
   const togglePicker = (open) => {
     const isOpen = !pickerFold.classList.contains("closed");
     open = open == null ? !isOpen : open;
     setFold(pickerFold, open);
     wsBtn.classList.toggle("open", open);
-    if (open) setTimeout(() => custom.focus(), 120);
+    if (open) {
+      loadFound();
+      if (!browsed) { browsed = true; browse(""); }
+      loadFolders().then(f => { browseBtn.hidden = !f.can_pick; });
+      setTimeout(() => custom.focus(), 120);
+    }
   };
   function choose(ws) {
     if (!ws) return;
@@ -513,11 +575,13 @@ function promptBox({ placeholder, onSubmit, recent = [], compact = false, note, 
     refreshAround();
     wsName.textContent = base(ws);
     wsPath.textContent = ws;
-    pickerList.querySelectorAll(".picker-item").forEach(b => b.classList.toggle("sel", b.querySelector("small").textContent === ws));
+    picker.querySelectorAll(".picker-item").forEach(b => b.classList.toggle("sel", b.querySelector("small").textContent === ws));
     togglePicker(false);
     nudge(wsBtn);
     ta.focus();
   }
+  // no project yet: show what Kite found right away
+  if (!o.workspace) setTimeout(() => togglePicker(true), 300);
   // connected apps as a stack of logos
   const appsBtn = h("a", { class: "ctx-apps", href: "#/plugins", "data-tip": "Apps the agent can use" }, h("span", { class: "faint" }, "…"));
   loadPlugins().then(p => {
@@ -814,7 +878,7 @@ function promptBox({ placeholder, onSubmit, recent = [], compact = false, note, 
     e.preventDefault();
     const text = ta.value.trim();
     if (!text) return;
-    if (!o.workspace) { togglePicker(true); nudge(wsBtn); toast("Choose a project first"); return; }
+    if (!o.workspace) { nudge(wsBtn); pickNative(); return; }
     send.disabled = true;
     setLaunch("busy", "Starting task");
     try {
@@ -1859,58 +1923,6 @@ async function renderSession(id) {
 // ---------- charts ----------
 const SERIES = ["var(--ink)", "#2f6bff", "#17a34a", "#d88a00", "#8e4ec6", "#0091a8", "#e5484d", "#c2410c"];
 
-function donut(parts, centerTop, centerBottom) {
-  const total = parts.reduce((a, p) => a + p.value, 0) || 1;
-  const s = document.createElementNS(SVGNS, "svg");
-  s.setAttribute("viewBox", "0 0 120 120");
-  s.setAttribute("class", "donut");
-  const R = 48, C = 2 * Math.PI * R;
-  const bg = document.createElementNS(SVGNS, "circle");
-  for (const [k, v] of [["cx", 60], ["cy", 60], ["r", R], ["class", "donut-bg"]]) bg.setAttribute(k, v);
-  s.append(bg);
-  let acc = 0;
-  parts.forEach((p, i) => {
-    const frac = p.value / total;
-    const c = document.createElementNS(SVGNS, "circle");
-    for (const [k, v] of [["cx", 60], ["cy", 60], ["r", R], ["class", "donut-seg"]]) c.setAttribute(k, v);
-    c.style.stroke = p.color;
-    const len = Math.max(0, frac * C - (parts.length > 1 ? 2 : 0));
-    c.setAttribute("stroke-dasharray", `0 ${C}`);
-    c.setAttribute("stroke-dashoffset", String(-acc * C));
-    c.style.transitionDelay = (i * 90) + "ms";
-    nextFrame().then(() => c.setAttribute("stroke-dasharray", `${len} ${C - len}`));
-    acc += frac;
-    s.append(c);
-  });
-  const wrap = h("div", { class: "donut-wrap" }, s, h("div", { class: "donut-center" }, h("div", { class: "v" }, centerTop), h("div", { class: "k" }, centerBottom)));
-  return wrap;
-}
-
-function gauge(frac, warnAt) {
-  const s = document.createElementNS(SVGNS, "svg");
-  s.setAttribute("viewBox", "0 0 200 112");
-  s.setAttribute("class", "gauge");
-  const path = "M 16 100 A 84 84 0 0 1 184 100";
-  const L = Math.PI * 84;
-  const bg = document.createElementNS(SVGNS, "path");
-  bg.setAttribute("d", path); bg.setAttribute("class", "gauge-bg");
-  const fg = document.createElementNS(SVGNS, "path");
-  fg.setAttribute("d", path); fg.setAttribute("class", "gauge-fg");
-  const f = Math.max(0, Math.min(1, frac));
-  fg.style.stroke = frac >= 1 ? "var(--red)" : frac >= warnAt ? "var(--amber)" : "var(--green)";
-  fg.setAttribute("stroke-dasharray", `0 ${L}`);
-  if (f === 0) fg.style.opacity = "0";
-  nextFrame().then(() => fg.setAttribute("stroke-dasharray", `${f * L} ${L}`));
-  // tick at the downgrade threshold
-  const a = Math.PI * (1 - warnAt);
-  const tick = document.createElementNS(SVGNS, "line");
-  tick.setAttribute("x1", String(100 + 72 * Math.cos(a))); tick.setAttribute("y1", String(100 - 72 * Math.sin(a)));
-  tick.setAttribute("x2", String(100 + 96 * Math.cos(a))); tick.setAttribute("y2", String(100 - 96 * Math.sin(a)));
-  tick.setAttribute("class", "gauge-tick");
-  s.append(bg, fg, tick);
-  return s;
-}
-
 function barList(rows, fmt) {
   const max = Math.max(1e-9, ...rows.map(r => r.value));
   return h("div", { class: "barlist" }, ...rows.map((r, i) => h("div", { class: "barlist-row", style: `--i:${i}` },
@@ -1918,128 +1930,137 @@ function barList(rows, fmt) {
     h("div", { class: "barlist-track" }, h("i", { style: `width:${(r.value / max * 100).toFixed(1)}%;animation-delay:${i * 60}ms` })))));
 }
 
-// ---------- cost ----------
+// ---------- stats ----------
+// One page, read top to bottom: the four numbers that matter, which models
+// answered (share, speed, price per call), one chart, the budget, then the
+// details for whoever wants them.
+let statsDays = 30;
 async function renderCost() {
-  const [c, sessions, sr] = await Promise.all([api("/cost?days=30"), api("/sessions?limit=200").catch(() => []), api("/stats?days=30").catch(() => null), loadModels()]);
+  const days = statsDays;
+  const [c, sessions, sr] = await Promise.all([api("/cost?days=" + days), api("/sessions?limit=200").catch(() => []), api("/stats?days=" + days).catch(() => null), loadModels()]);
   const S = (sr && sr.stats) || { by_day: [] };
   const t = c.total[0] || {};
-  const hit = t.prompt_tokens ? t.cached_tokens / t.prompt_tokens : 0;
-  const secs = (v) => v ? (v / 1000).toFixed(1) + "s" : "—";
-  const stat = (v, fmt, k, dark) => { const el = h("div", { class: "v" }, fmt(0)); ticker(el, v, fmt); return h("div", { class: "stat" + (dark ? " dark" : "") }, el, h("div", { class: "k" }, k)); };
-  const titles = new Map(sessions.map(s => [s.id, s.title || s.id]));
+  const secs = (v) => v ? (v < 1000 ? Math.round(v) + "ms" : (v / 1000).toFixed(1) + "s") : "—";
+  const dur = (x) => { x = Math.round(x || 0); return !x ? "—" : x < 60 ? x + "s" : `${Math.floor(x / 60)}m ${x % 60}s`; };
+  const titles = new Map(sessions.map(s => [s.id, s.title || "Untitled task"]));
   const budget = c.budget || {};
 
-  // spend by model (donut)
-  const models = [...c.model].sort((a, b) => b.cost_usd - a.cost_usd);
-  const useTokens = models.every(m => !m.cost_usd);
-  const parts = models.slice(0, 7).map((m, i) => ({ label: m.key, value: useTokens ? m.prompt_tokens + m.completion_tokens : m.cost_usd, color: SERIES[i % SERIES.length] }));
-  const partTotal = parts.reduce((a, p) => a + p.value, 0);
-  const modelCard = h("div", { class: "card cp" },
-    h("div", { class: "cp-head" }, h("h3", {}, useTokens ? "Tokens by model" : "Spend by model"), h("span", { class: "faint" }, "30 days")),
-    parts.length ? h("div", { class: "cp-donut" },
-      donut(parts, useTokens ? num(partTotal) : usd(partTotal), useTokens ? "tokens" : "spent"),
-      h("div", { class: "legend" }, ...parts.map(p => h("div", { class: "legend-row" },
-        h("span", { class: "sw", style: `background:${p.color}` }), h("span", { class: "with-logo ell" }, modelLogo(p.label, 14), p.label),
-        h("span", { class: "tab muted" }, partTotal ? Math.round(p.value / partTotal * 100) + "%" : "—")))))
-      : emptyScene(sceneCost(), "No usage yet."));
+  // the four numbers
+  const kpi = (value, fmt, label, sub) => {
+    const v = h("div", { class: "kpi-v" }, fmt(0));
+    typeof value === "number" ? ticker(v, value, fmt) : (v.textContent = value);
+    return h("div", { class: "kpi" }, h("div", { class: "kpi-k" }, label), v, sub ? h("div", { class: "kpi-s" }, sub) : null);
+  };
+  const kpis = h("div", { class: "kpis rise", style: "--i:1" },
+    kpi(t.cost_usd || 0, usd, "Spent", S.cost_per_done_usd ? usd(S.cost_per_done_usd) + " per finished task" : num(t.calls || 0) + " model calls"),
+    kpi(S.runs || 0, num, "Tasks", `${num(S.done || 0)} done · ${num(S.failed || 0)} failed`),
+    kpi(S.verified_rate || 0, pct, "Verified", `${num(S.verified || 0)} checked by tests`),
+    kpi(dur(S.median_seconds), (x) => x, "Median time", `${num(S.files_changed || 0)} files changed`));
 
-  // spend by task
-  const sessCost = c.session.some(r => r.cost_usd > 0);
-  const sVal = (r) => sessCost ? (r.cost_usd || 0) : (r.prompt_tokens + r.completion_tokens);
-  const bySession = [...c.session].sort((a, b) => sVal(b) - sVal(a)).slice(0, 5);
-  const taskCard = h("div", { class: "card cp" },
-    h("div", { class: "cp-head" }, h("h3", {}, sessCost ? "Spend by task" : "Tokens by task"), h("span", { class: "faint" }, "top " + bySession.length)),
-    bySession.length ? barList(bySession.map(r => ({ label: titles.get(r.key) || r.key, value: sVal(r), href: "#/session/" + r.key })), sessCost ? usd : num) : h("p", { class: "empty" }, "No tasks yet."));
-
-  // budget gauge
-  const daily = budget.daily_usd || 0, spent = budget.spent_today || 0, warnAt = budget.downgrade_at || 0.8;
-  const frac = daily ? spent / daily : 0;
-  const pctEl = h("div", { class: "v" }, "0%");
-  ticker(pctEl, frac, pct);
-  const budgetCard = h("div", { class: "card cp" },
-    h("div", { class: "cp-head" }, h("h3", {}, "Daily budget"), h("span", { class: "faint" }, "today")),
-    daily ? h("div", { class: "gauge-wrap" }, gauge(frac, warnAt), h("div", { class: "gauge-center" }, pctEl, h("div", { class: "k" }, `${usd(spent)} of ${usd(daily)}`)))
-      : h("p", { class: "empty" }, "No daily budget set."),
-    h("div", { class: "cp-foot" },
-      h("span", {}, h("span", { class: "sw", style: "background:var(--amber)" }), `router downgrades at ${Math.round(warnAt * 100)}%`),
-      h("span", { class: "muted" }, `${usd(budget.per_task_usd || 0)} per task`)));
-
-  // daily bars
-  const byDay = new Map(c.day.map(d => [d.key, d]));
-  const days = [];
-  for (let i = 29; i >= 0; i--) {
-    const d = new Date(Date.now() - i * 86400000);
-    const key = d.toISOString().slice(0, 10);
-    days.push({ key, cost: (byDay.get(key) || {}).cost_usd || 0, calls: (byDay.get(key) || {}).calls || 0 });
-  }
-  const max = Math.max(1e-9, ...days.map(d => d.cost));
-  const anyCost = days.some(d => d.cost > 0);
-  const maxCalls = Math.max(1, ...days.map(d => d.calls));
-  let tip = null;
-  const bars = h("div", { class: "bars" }, ...days.map((d, i) => {
-    const v = anyCost ? d.cost / max : d.calls / maxCalls;
-    const b = h("div", { class: "b" + (v ? "" : " zero"), style: `height:${Math.max(3, v * 100)}%;animation-delay:${i * 18}ms` });
-    b.addEventListener("pointerenter", () => {
-      tip = h("div", { class: "tip" }, `${d.key} · ${usd(d.cost)} · ${d.calls} calls`);
-      document.body.append(tip);
-      const r = b.getBoundingClientRect();
-      tip.style.left = Math.min(innerWidth - tip.offsetWidth - 8, Math.max(8, r.left + r.width / 2 - tip.offsetWidth / 2)) + "px";
-      tip.style.top = (r.top - 34) + "px";
-    });
-    b.addEventListener("pointerleave", () => { if (tip) tip.remove(); tip = null; });
-    return b;
+  // the router: lines from your tasks to each model that answered
+  const models = [...c.model].filter(m => m.calls > 0).sort((a, b) => b.calls - a.calls);
+  const totalCalls = models.reduce((a, m) => a + m.calls, 0) || 1;
+  const shown = models.slice(0, 6);
+  const rest = models.slice(6);
+  if (rest.length) shown.push({ key: rest.length + " more", calls: rest.reduce((a, m) => a + m.calls, 0), cost_usd: rest.reduce((a, m) => a + m.cost_usd, 0), p95_latency_ms: 0, other: true });
+  const ROW = 64, H = Math.max(1, shown.length) * ROW;
+  const svg = document.createElementNS(SVGNS, "svg");
+  svg.setAttribute("viewBox", `0 0 100 ${H}`);
+  svg.setAttribute("preserveAspectRatio", "none");
+  svg.setAttribute("class", "route-lines");
+  svg.style.height = H + "px";
+  shown.forEach((m, i) => {
+    const y = i * ROW + ROW / 2, share = m.calls / totalCalls;
+    for (const cls of ["route-base", "route-flow"]) {
+      const p = document.createElementNS(SVGNS, "path");
+      p.setAttribute("d", `M0 ${H / 2} C 50 ${H / 2}, 50 ${y}, 100 ${y}`);
+      p.setAttribute("class", cls);
+      p.setAttribute("vector-effect", "non-scaling-stroke");
+      p.style.strokeWidth = (1.5 + share * 5).toFixed(1);
+      p.style.setProperty("--d", (2.6 - share * 1.6).toFixed(2) + "s");
+      p.style.animationDelay = (i * 80) + "ms";
+      if (cls === "route-flow") p.style.stroke = m.other ? "var(--faint)" : SERIES[(i + 1) % SERIES.length];
+      svg.append(p);
+    }
+  });
+  const routeRows = h("div", { class: "route-models" }, ...shown.map((m, i) => {
+    const share = m.calls / totalCalls;
+    return h("div", { class: "route-model", style: `--i:${i};height:${ROW}px` },
+      h("span", { class: "route-dot", style: `background:${m.other ? "var(--faint)" : SERIES[(i + 1) % SERIES.length]}` }),
+      m.other ? h("span", { class: "route-name muted" }, m.key) : h("span", { class: "route-name with-logo" }, modelLogo(m.key, 16), h("span", { class: "ell" }, m.key)),
+      h("span", { class: "route-fig" }, h("b", {}, Math.round(share * 100) + "%"), h("small", {}, "of calls")),
+      h("span", { class: "route-fig" }, h("b", {}, m.other ? "—" : secs(m.p95_latency_ms)), h("small", {}, "p95 speed")),
+      h("span", { class: "route-fig" }, h("b", {}, usd(m.calls ? m.cost_usd / m.calls : 0)), h("small", {}, "per call")));
   }));
+  const router = h("div", { class: "card rise route", style: "--i:2" },
+    h("div", { class: "card-head" }, h("h3", {}, "Where your tasks went"), h("span", { class: "faint" }, num(t.calls || 0) + " model calls")),
+    models.length ? h("div", { class: "route-body" },
+      h("div", { class: "route-src", style: `height:${H}px` }, h("div", { class: "route-node" }, icon("spark"), h("span", {}, h("b", {}, num(S.runs || 0)), h("small", {}, S.runs === 1 ? "task" : "tasks")))),
+      svg, routeRows)
+      : h("p", { class: "muted route-empty" }, "No model has answered yet. Once tasks run, this shows which models Kite routed them to, how fast each answered and what a call cost."));
 
+  // one chart: tasks or spend per day
+  let mode = "tasks";
+  const chart = h("div", { class: "day-chart" });
+  let tip = null;
+  const byDay = new Map(c.day.map(d => [d.key, d]));
+  const series = S.by_day.length ? S.by_day.map(d => ({ day: d.day, runs: d.runs, done: d.done, failed: d.failed, cost: (byDay.get(d.day) || {}).cost_usd || 0 })) : [];
+  const drawChart = () => {
+    const val = (d) => mode === "tasks" ? d.runs : d.cost;
+    const max = Math.max(1e-9, ...series.map(val));
+    chart.replaceChildren(h("div", { class: "bars" + (mode === "tasks" ? " runs" : "") }, ...series.map((d, i) => {
+      const v = val(d) / max;
+      const b = h("div", { class: "b" + (v ? "" : " zero"), style: `height:${Math.max(3, v * 100)}%;animation-delay:${i * 12}ms` },
+        mode === "tasks" && d.failed ? h("i", { style: `height:${d.failed / d.runs * 100}%` }) : null);
+      b.addEventListener("pointerenter", () => {
+        tip = h("div", { class: "tip" }, `${d.day} · ${d.runs} task${d.runs === 1 ? "" : "s"} · ${d.failed} failed · ${usd(d.cost)}`);
+        document.body.append(tip);
+        const r = b.getBoundingClientRect();
+        tip.style.left = Math.min(innerWidth - tip.offsetWidth - 8, Math.max(8, r.left + r.width / 2 - tip.offsetWidth / 2)) + "px";
+        tip.style.top = (r.top - 34) + "px";
+      });
+      b.addEventListener("pointerleave", () => { if (tip) tip.remove(); tip = null; });
+      return b;
+    })), series.length ? h("div", { class: "bars-x" }, h("span", {}, series[0].day), h("span", {}, series[series.length - 1].day)) : null);
+  };
+  drawChart();
+  const chartCard = h("div", { class: "card rise", style: "--i:3" },
+    h("div", { class: "card-head" }, h("h3", {}, "Per day"),
+      segmented([["tasks", "Tasks"], ["spend", "Spend"]], mode, (v) => { mode = v; drawChart(); }).el),
+    chart);
+
+  // budget: one line
+  const daily = budget.daily_usd || 0, spent = budget.spent_today || 0, warnAt = budget.downgrade_at || 0.8;
+  const frac = daily ? Math.min(1, spent / daily) : 0;
+  const budgetCard = h("div", { class: "card rise budget-line", style: "--i:4" },
+    h("div", { class: "card-head" }, h("h3", {}, "Today's budget"),
+      h("span", { class: "faint" }, daily ? `${usd(spent)} of ${usd(daily)} · ${usd(budget.per_task_usd || 0)} per task` : "no daily limit set"),
+      h("span", { class: "spacer" }), h("a", { class: "btn small", href: "#/settings" }, "Change")),
+    daily ? h("div", { class: "budget-track" }, h("i", { style: `width:${(frac * 100).toFixed(1)}%;background:${frac >= 1 ? "var(--red)" : frac >= warnAt ? "var(--amber)" : "var(--green)"}` }),
+      h("span", { class: "budget-mark", style: `left:${warnAt * 100}%`, "data-tip": "Kite moves to cheaper models from here" })) : null);
+
+  // the costliest tasks
+  const top = [...c.session].filter(r => r.cost_usd > 0 || r.calls > 0).sort((a, b) => b.cost_usd - a.cost_usd || b.calls - a.calls).slice(0, 5);
+  const topCard = top.length ? h("div", { class: "card rise", style: "--i:5" },
+    h("div", { class: "card-head" }, h("h3", {}, "Costliest tasks")),
+    barList(top.map(r => ({ label: titles.get(r.key) || r.key, value: r.cost_usd || 0, href: "#/session/" + r.key })), usd)) : null;
+
+  // details, folded
   const table = (rows, label) => rows.length ? h("div", { class: "table-wrap" }, h("table", {},
     h("tr", {}, h("th", {}, label), h("th", { class: "num" }, "Calls"), h("th", { class: "num" }, "Tokens in"), h("th", { class: "num" }, "Cache hit"), h("th", { class: "num" }, "Tokens out"), h("th", { class: "num" }, "p95"), h("th", { class: "num" }, "Cost")),
     ...rows.map(r => h("tr", {}, h("td", {}, h("span", { class: "with-logo" }, label === "Provider" ? logo(PROVIDER_LOGO[r.key] || r.key, 16) : modelLogo(r.key, 16), r.key)), h("td", { class: "num" }, num(r.calls)), h("td", { class: "num" }, num(r.prompt_tokens)),
       h("td", { class: "num" }, pct(r.prompt_tokens ? r.cached_tokens / r.prompt_tokens : 0)), h("td", { class: "num" }, num(r.completion_tokens)),
       h("td", { class: "num muted" }, secs(r.p95_latency_ms)), h("td", { class: "num" }, usd(r.cost_usd))))))
     : h("p", { class: "empty" }, "No usage yet.");
+  const details = h("details", { class: "card rise stats-details", style: "--i:6" },
+    h("summary", {}, h("b", {}, "Details"), h("span", { class: "faint" }, ` · ${pct(t.prompt_tokens ? t.cached_tokens / t.prompt_tokens : 0)} cache hit · ${num(S.approvals || 0)} approvals · ${num(S.blocked || 0)} actions blocked · ${num(S.repairs || 0)} repairs`)),
+    h("h4", {}, "By model"), table(c.model, "Model"), h("h4", {}, "By provider"), table(c.provider, "Provider"));
 
-  // runs per day: finished and failed stacked
-  const maxRuns = Math.max(1, ...S.by_day.map(d => d.runs));
-  const runBars = h("div", { class: "bars runs" }, ...S.by_day.map((d, i) => {
-    const b = h("div", { class: "b" + (d.runs ? "" : " zero"), style: `height:${Math.max(3, d.runs / maxRuns * 100)}%;animation-delay:${i * 18}ms` },
-      d.failed ? h("i", { style: `height:${d.failed / d.runs * 100}%` }) : null);
-    b.addEventListener("pointerenter", () => {
-      tip = h("div", { class: "tip" }, `${d.day} · ${d.runs} task${d.runs === 1 ? "" : "s"} · ${d.done} done · ${d.failed} failed`);
-      document.body.append(tip);
-      const r = b.getBoundingClientRect();
-      tip.style.left = Math.min(innerWidth - tip.offsetWidth - 8, Math.max(8, r.left + r.width / 2 - tip.offsetWidth / 2)) + "px";
-      tip.style.top = (r.top - 34) + "px";
-    });
-    b.addEventListener("pointerleave", () => { if (tip) tip.remove(); tip = null; });
-    return b;
-  }));
-  const dur = (x) => { x = Math.round(x || 0); return x < 60 ? x + "s" : `${Math.floor(x / 60)}m ${x % 60}s`; };
-  const runsBand = h("div", { class: "band rise", style: "--i:1;margin-top:0;margin-bottom:12px" },
-    h("div", { class: "band-head" }, h("h2", {}, "Tasks"), h("p", {}, `${num(S.approvals || 0)} approved by you · ${num(S.repairs || 0)} repaired · ${num(S.files_changed || 0)} files changed · ${usd(S.cost_per_done_usd || 0)} per finished task`)),
-    h("div", { class: "stats" },
-      stat(S.runs || 0, num, "tasks", true),
-      stat(S.verified_rate || 0, pct, "finished and verified", true),
-      stat(S.blocked || 0, num, `actions blocked (${num(S.blocked_by_invariant || 0)} by a guard)`, true),
-      h("div", { class: "stat dark" }, h("div", { class: "v" }, S.median_seconds ? dur(S.median_seconds) : "—"), h("div", { class: "k" }, "median time to done"))),
-    S.by_day.length ? h("div", { class: "band-chart" }, h("div", { class: "band-sub" }, "Tasks per day", h("span", { class: "bars-key" }, h("span", { class: "sw", style: "background:var(--red)" }), "failed")), runBars,
-      h("div", { class: "bars-x" }, h("span", {}, S.by_day[0].day), h("span", {}, S.by_day[S.by_day.length - 1].day))) : null);
-
+  const period = segmented([[7, "7 days"], [30, "30 days"], [90, "90 days"]], days, (v) => { statsDays = v; renderCost(); });
   view().replaceChildren(
-    pageHead("Stats", "Last 30 days: what ran, what was checked and blocked, and what it cost."),
-    runsBand,
-    h("div", { class: "grid3 stagger" }, modelCard, taskCard, budgetCard),
-    h("div", { class: "band rise", style: "--i:4" },
-      h("div", { class: "band-head" }, h("h2", {}, "Cost")),
-      h("div", { class: "stats" },
-        stat(t.cost_usd || 0, usd, "spent", true),
-        stat(t.calls || 0, num, "model calls", true),
-        stat(hit, pct, "prompt cache hit rate", true),
-        h("div", { class: "stat dark" }, h("div", { class: "v" }, secs(t.p95_latency_ms)), h("div", { class: "k" }, "p95 latency"))),
-      h("div", { class: "band-chart" }, h("div", { class: "band-sub" }, anyCost ? "Daily spend" : "Daily model calls"), bars,
-        h("div", { class: "bars-x" }, h("span", {}, days[0].key), h("span", {}, days[days.length - 1].key)))),
-    h("div", { class: "card rise", style: "--i:5;margin-top:14px" }, h("div", { class: "card-head" }, h("h3", {}, "By model")), table(c.model, "Model")),
-    h("div", { class: "card rise", style: "--i:6" }, h("div", { class: "card-head" }, h("h3", {}, "By provider")), table(c.provider, "Provider")));
+    pageHead("Stats", `The last ${days} days.`, period.el),
+    kpis, router, chartCard, budgetCard, topCard, details);
 }
-
 // ---------- simple list pages ----------
 function pageHead(title, lead, ...actions) {
   return h("div", { class: "page-head rise" },

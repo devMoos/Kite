@@ -170,6 +170,16 @@ A schedule starts a task on a cron expression while `kite serve` runs. Runs miss
 | `POST /schedules/{name}/run` | starts it now: `202 {session_id}`, `409` while the previous run is still going. Local only |
 | `DELETE /schedules/{name}` | removes it; its past sessions stay. Local only |
 
+## Project folders
+
+For picking a workspace. Only folders inside `server.workspace_roots` (the home folder by default) are listed or accepted.
+
+| Endpoint | Does |
+|---|---|
+| `GET /folders?path=` | the folders in `path` (the first root without one): `{path, parent, project, dirs[{name, path, project}], places[{name, path}], can_pick}`. Hidden folders and ones that never hold code (`node_modules`, `AppData`…) are left out; `project` marks a folder with `.git`, `go.mod`, `package.json` and the like |
+| `GET /folders/projects` | project folders found under the roots, up to four levels deep and three seconds of looking, most recently changed first: `{projects[{name, path, project, changed}], complete}` |
+| `POST /folders/pick?start=` | opens the system's folder dialog on the screen of the computer Kite runs on and answers `{path}` or `{cancelled: true}`; `403` for a folder outside the roots or a request from elsewhere, `501` where there is no dialog |
+
 ## Settings
 
 What the dashboard's Settings page uses. Reading needs a key; every change is local only (from the machine Kite runs on, without proxy headers). Model keys go to the encrypted vault and no response ever contains one.
