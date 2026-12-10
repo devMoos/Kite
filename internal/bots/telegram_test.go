@@ -70,6 +70,7 @@ type fakeTelegram struct {
 	sent    []map[string]any // sendMessage and editMessageText bodies, with "method"
 	acks    []string
 	msgID   int64
+	polls   int // getUpdates calls
 }
 
 func (f *fakeTelegram) push(u map[string]any) {
@@ -100,6 +101,9 @@ func (f *fakeTelegram) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	reply := func(v any) { _ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "result": v}) }
 	switch method {
 	case "getUpdates":
+		f.mu.Lock()
+		f.polls++
+		f.mu.Unlock()
 		offset, _ := body["offset"].(float64)
 		deadline := time.Now().Add(300 * time.Millisecond)
 		for {
@@ -208,6 +212,18 @@ func TestTelegramBot(t *testing.T) {
 	defer cancel()
 	done := make(chan error, 1)
 	go func() { done <- bot.Run(ctx) }()
+	// messages sent before the bot skipped the backlog would be skipped too
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		tg.mu.Lock()
+		polls := tg.polls
+		tg.mu.Unlock()
+		if polls >= 2 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the bot never polled")
+		}
+	}
 
 	// a stranger is turned away with their ID
 	tg.text(7, 700, "/run proj delete everything")
