@@ -1,5 +1,8 @@
 blank_issues_enabled: false
 contact_links:
+  - name: Questions and ideas
+    url: https://github.com/devmoos/kite/discussions
+    about: Ask how to do something or share an idea in Discussions.
   - name: Security vulnerability
     url: https://github.com/devmoos/kite/security/advisories/new
     about: Report security problems privately, not in a public issue.
