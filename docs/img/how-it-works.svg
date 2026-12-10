@@ -1,90 +1,59 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 230" width="960" height="230" role="img" aria-label="How Kite runs a task: compile, plan, execute, verify, repair when a check fails, learn">
-  <style>
-    .bg { fill: #ffffff; }
-    .node { fill: #f4f5f7; stroke: #e2e4e9; stroke-width: 1; }
-    .t { font: 600 15px -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #111318; }
-    .s { font: 12px -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #6b7383; }
-    .line { stroke: #d5d8de; stroke-width: 2; fill: none; }
-    .loop { stroke: #e5484d; stroke-width: 1.6; fill: none; stroke-dasharray: 4 5; }
-    .loopt { font: 12px -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #e5484d; }
-    .num { font: 600 11px ui-monospace, "SFMono-Regular", Consolas, monospace; fill: #1f8fff; }
-    .hl { fill: none; stroke: #1f8fff; stroke-width: 2; opacity: 0; }
-    .dot { fill: #1f8fff; }
-    .ok { fill: #17a34a; }
-    @media (prefers-color-scheme: dark) {
-      .bg { fill: #0d1117; }
-      .node { fill: #161b22; stroke: #30363d; }
-      .t { fill: #f0f3f6; }
-      .s { fill: #8b949e; }
-      .line { stroke: #30363d; }
-    }
-    .hl { animation: glow 9s infinite; }
-    .n2 { animation-delay: 1.5s; } .n3 { animation-delay: 3s; } .n4 { animation-delay: 4.5s; }
-    .n5 { animation-delay: 6s; } .n6 { animation-delay: 7.5s; }
-    @keyframes glow { 0% { opacity: 0; } 3% { opacity: 1; } 14% { opacity: 1; } 18% { opacity: 0; } 100% { opacity: 0; } }
-    .loop { animation: march 1s linear infinite; }
-    @keyframes march { to { stroke-dashoffset: -9; } }
-    @media (prefers-reduced-motion: reduce) { .hl, .loop { animation: none; } .dot { display: none; } }
-  </style>
-  <rect class="bg" width="960" height="230" rx="12"/>
-
-  <!-- the path a task travels -->
-  <path id="track" class="line" d="M 90 58 H 880"/>
-
-  <!-- repair loop: verify back to execute -->
-  <path class="loop" d="M 570 132 C 570 188, 410 188, 410 136"/>
-  <polygon points="404,141 410,130 416,141" fill="#e5484d"/>
-  <text class="loopt" x="480" y="200" text-anchor="middle">a check fails → repair, within the budget</text>
-
-  <g>
-    <rect class="node" x="20" y="58" width="140" height="74" rx="12"/>
-    <rect class="hl n1" x="20" y="58" width="140" height="74" rx="12"/>
-    <text class="num" x="36" y="80">1</text>
-    <text class="t" x="36" y="102">Compile</text>
-    <text class="s" x="36" y="121">a spec with checks</text>
-  </g>
-  <g>
-    <rect class="node" x="180" y="58" width="140" height="74" rx="12"/>
-    <rect class="hl n2" x="180" y="58" width="140" height="74" rx="12"/>
-    <text class="num" x="196" y="80">2</text>
-    <text class="t" x="196" y="102">Plan</text>
-    <text class="s" x="196" y="121">steps, model per step</text>
-  </g>
-  <g>
-    <rect class="node" x="340" y="58" width="140" height="74" rx="12"/>
-    <rect class="hl n3" x="340" y="58" width="140" height="74" rx="12"/>
-    <text class="num" x="356" y="80">3</text>
-    <text class="t" x="356" y="102">Execute</text>
-    <text class="s" x="356" y="121">every action gated</text>
-  </g>
-  <g>
-    <rect class="node" x="500" y="58" width="140" height="74" rx="12"/>
-    <rect class="hl n4" x="500" y="58" width="140" height="74" rx="12"/>
-    <text class="num" x="516" y="80">4</text>
-    <text class="t" x="516" y="102">Verify</text>
-    <text class="s" x="516" y="121">spec + your tests</text>
-  </g>
-  <g>
-    <rect class="node" x="660" y="58" width="140" height="74" rx="12"/>
-    <rect class="hl n5" x="660" y="58" width="140" height="74" rx="12"/>
-    <text class="num" x="676" y="80">5</text>
-    <text class="t" x="676" y="102">Learn</text>
-    <text class="s" x="676" y="121">a lesson for next time</text>
-  </g>
-  <g>
-    <rect class="node" x="820" y="58" width="120" height="74" rx="12"/>
-    <rect class="hl n6" x="820" y="58" width="120" height="74" rx="12"/>
-    <circle class="ok" cx="844" cy="77" r="5"/>
-    <text class="t" x="836" y="102">Done</text>
-    <text class="s" x="836" y="121">verified</text>
-  </g>
-
-  <text class="s" x="20" y="34">How Kite runs a task</text>
-
-  <!-- a dot travelling along the steps -->
-  <circle class="dot" r="5">
-    <animateMotion dur="9s" repeatCount="indefinite" keyPoints="0;0;0.2025;0.2025;0.405;0.405;0.6076;0.6076;0.81;0.81;1;1" keyTimes="0;0.1;0.167;0.267;0.333;0.433;0.5;0.6;0.667;0.767;0.833;1" calcMode="linear">
-      <mpath href="#track"/>
-    </animateMotion>
-  </circle>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 470" width="960" height="470" role="img" aria-label="How Kite runs a task: compile, plan, execute, verify, learn, done. A failed check sends the task back to execute for a repair.">
+<style>
+.bt{fill:#f1f2f4}.bl{fill:#dcdfe4}.br{fill:#c9ced6}
+.ft{fill:#e9ebef}
+.ct{fill:#6cb4ff}.cl{fill:#1f8fff}.cr{fill:#146fd1}
+.on{fill:#1f8fff}.bad{fill:#e5484d}.ok{fill:#1e9e55}
+.sh{fill:#0b0d12;opacity:.12}
+.track{stroke:#c4c9d1;stroke-width:1.5;fill:none;stroke-dasharray:2 5;stroke-linecap:round}
+.rep{stroke:#e5484d;stroke-width:1.5;fill:none;stroke-dasharray:2 5;stroke-linecap:round}
+.n{font:600 15px -apple-system,"Segoe UI",Helvetica,Arial,sans-serif;fill:#14171c}
+.s{font:12.5px -apple-system,"Segoe UI",Helvetica,Arial,sans-serif;fill:#6b7280}
+.r{font:12.5px -apple-system,"Segoe UI",Helvetica,Arial,sans-serif;fill:#d9363e}
+@media (prefers-color-scheme:dark){
+.bt{fill:#262c35}.bl{fill:#1a1f26}.br{fill:#12161c}.ft{fill:#161b22}
+.sh{fill:#000;opacity:.35}.track{stroke:#3a414c}
+.n{fill:#eef1f5}.s{fill:#8b949e}.r{fill:#ff6b70}}
+@media (prefers-reduced-motion:reduce){.cube,.sh{display:none}}
+</style>
+<path class="track" d="M 190.0,96.0 L 718.3,401.0"/>
+<path class="rep" d="M 507.0,279.0 L 492.2,282.5 L 477.5,285.8 L 463.3,289.0 L 449.5,291.8 L 436.4,294.3 L 424.2,296.3 L 412.9,297.7 L 402.7,298.5 L 393.7,298.6 L 386.0,298.0 L 379.5,296.6 L 374.5,294.5 L 370.7,291.6 L 368.4,287.8 L 367.3,283.4 L 367.5,278.2 L 368.9,272.3 L 371.4,265.8 L 374.8,258.7 L 379.1,251.2 L 384.0,243.2 L 389.5,235.0 L 395.3,226.5 L 401.3,218.0"/>
+<text class="r" x="364.1" y="322.5" text-anchor="middle">a check fails, so it goes back for a repair</text>
+<g><polygon class="bl" points="131.1,80.0 190.0,114.0 190.0,130.0 131.1,96.0"/><polygon class="br" points="248.9,80.0 190.0,114.0 190.0,130.0 248.9,96.0"/><polygon class="bt" points="190.0,46.0 248.9,80.0 190.0,114.0 131.1,80.0"/>
+<polygon class="on" opacity="0" points="190.0,53.0 236.8,80.0 190.0,107.0 143.2,80.0"><animate attributeName="opacity" calcMode="discrete" dur="12s" repeatCount="indefinite" values="0;1;0" keyTimes="0;0.0000;0.0833"/></polygon>
+</g>
+<text class="n" x="262.9" y="84.0">Compile</text>
+<text class="s" x="262.9" y="101.0">a spec with checks</text>
+<g><polygon class="bl" points="236.8,141.0 295.7,175.0 295.7,191.0 236.8,157.0"/><polygon class="br" points="354.5,141.0 295.7,175.0 295.7,191.0 354.5,157.0"/><polygon class="bt" points="295.7,107.0 354.5,141.0 295.7,175.0 236.8,141.0"/>
+<polygon class="on" opacity="0" points="295.7,114.0 342.4,141.0 295.7,168.0 248.9,141.0"><animate attributeName="opacity" calcMode="discrete" dur="12s" repeatCount="indefinite" values="0;1;0" keyTimes="0;0.1292;0.2125"/></polygon>
+</g>
+<text class="n" x="368.5" y="145.0">Plan</text>
+<text class="s" x="368.5" y="162.0">steps, a model each</text>
+<g><polygon class="bl" points="342.4,202.0 401.3,236.0 401.3,252.0 342.4,218.0"/><polygon class="br" points="460.2,202.0 401.3,236.0 401.3,252.0 460.2,218.0"/><polygon class="bt" points="401.3,168.0 460.2,202.0 401.3,236.0 342.4,202.0"/>
+<polygon class="on" opacity="0" points="401.3,175.0 448.1,202.0 401.3,229.0 354.5,202.0"><animate attributeName="opacity" calcMode="discrete" dur="12s" repeatCount="indefinite" values="0;1;0;1;0" keyTimes="0;0.2583;0.3417;0.5083;0.5750"/></polygon>
+</g>
+<text class="n" x="474.2" y="206.0">Execute</text>
+<text class="s" x="474.2" y="223.0">tools, behind the policy gate</text>
+<g><polygon class="bl" points="448.1,263.0 507.0,297.0 507.0,313.0 448.1,279.0"/><polygon class="br" points="565.8,263.0 507.0,297.0 507.0,313.0 565.8,279.0"/><polygon class="bt" points="507.0,229.0 565.8,263.0 507.0,297.0 448.1,263.0"/>
+<polygon class="on" opacity="0" points="507.0,236.0 553.7,263.0 507.0,290.0 460.2,263.0"><animate attributeName="opacity" calcMode="discrete" dur="12s" repeatCount="indefinite" values="0;1;0;1;0" keyTimes="0;0.3875;0.4083;0.6208;0.6417"/></polygon>
+<polygon class="bad" opacity="0" points="507.0,236.0 553.7,263.0 507.0,290.0 460.2,263.0"><animate attributeName="opacity" calcMode="discrete" dur="12s" repeatCount="indefinite" values="0;1;0" keyTimes="0;0.4083;0.5083"/></polygon>
+<polygon class="ok" opacity="0" points="507.0,236.0 553.7,263.0 507.0,290.0 460.2,263.0"><animate attributeName="opacity" calcMode="discrete" dur="12s" repeatCount="indefinite" values="0;1;0" keyTimes="0;0.6417;0.7500"/></polygon>
+</g>
+<text class="n" x="579.8" y="267.0">Verify</text>
+<text class="s" x="579.8" y="284.0">the spec and your tests</text>
+<g><polygon class="bl" points="553.7,324.0 612.6,358.0 612.6,374.0 553.7,340.0"/><polygon class="br" points="671.5,324.0 612.6,358.0 612.6,374.0 671.5,340.0"/><polygon class="bt" points="612.6,290.0 671.5,324.0 612.6,358.0 553.7,324.0"/>
+<polygon class="on" opacity="0" points="612.6,297.0 659.4,324.0 612.6,351.0 565.8,324.0"><animate attributeName="opacity" calcMode="discrete" dur="12s" repeatCount="indefinite" values="0;1;0" keyTimes="0;0.7500;0.8333"/></polygon>
+</g>
+<text class="n" x="685.5" y="328.0">Learn</text>
+<text class="s" x="685.5" y="345.0">keeps a lesson</text>
+<g><polygon class="bl" points="659.4,385.0 718.3,419.0 718.3,435.0 659.4,401.0"/><polygon class="br" points="777.1,385.0 718.3,419.0 718.3,435.0 777.1,401.0"/><polygon class="bt" points="718.3,351.0 777.1,385.0 718.3,419.0 659.4,385.0"/>
+<polygon class="on" opacity="0" points="718.3,358.0 765.0,385.0 718.3,412.0 671.5,385.0"><animate attributeName="opacity" calcMode="discrete" dur="12s" repeatCount="indefinite" values="0;1;0" keyTimes="0;0.8792;0.9000"/></polygon>
+<polygon class="ok" opacity="0" points="718.3,358.0 765.0,385.0 718.3,412.0 671.5,385.0"><animate attributeName="opacity" calcMode="discrete" dur="12s" repeatCount="indefinite" values="0;1;0" keyTimes="0;0.9000;0.9999"/></polygon>
+</g>
+<text class="n" x="791.1" y="389.0">Done</text>
+<text class="s" x="791.1" y="406.0">verified</text>
+<g class="sh"><polygon points="190.0,85.0 209.1,96.0 190.0,107.0 170.9,96.0"/>
+<animateTransform attributeName="transform" type="translate" dur="12s" repeatCount="indefinite" values="0.0 -16.0;0.0 -16.0;2.1 -14.8;7.8 -11.5;16.5 -6.5;27.4 -0.2;39.7 22.9;52.8 30.5;65.9 38.1;78.3 29.2;89.1 35.5;97.8 40.5;103.6 43.8;105.7 45.0;105.7 45.0;105.7 45.0;107.7 46.2;113.5 49.5;122.2 54.5;133.0 60.8;145.4 83.9;158.5 91.5;171.6 99.1;183.9 90.2;194.8 96.5;203.5 101.5;209.2 104.8;211.3 106.0;211.3 106.0;211.3 106.0;213.4 107.2;219.1 110.5;227.8 115.5;238.7 121.8;251.0 144.9;264.1 152.5;277.2 160.1;289.6 151.2;300.4 157.5;309.1 162.5;314.9 165.8;317.0 167.0;317.0 167.0;317.0 167.0;294.3 177.7;269.3 201.5;244.1 206.0;220.6 207.0;200.3 204.5;184.5 198.5;174.1 189.4;169.7 177.7;171.5 164.1;179.3 149.5;192.8 119.1;211.3 106.0;211.3 106.0;211.3 106.0;213.4 107.2;219.1 110.5;227.8 115.5;238.7 121.8;251.0 144.9;264.1 152.5;277.2 160.1;289.6 151.2;300.4 157.5;309.1 162.5;314.9 165.8;317.0 167.0;317.0 167.0;317.0 167.0;319.0 168.2;324.8 171.5;333.5 176.5;344.3 182.8;356.7 205.9;369.8 213.5;382.9 221.1;395.2 212.2;406.1 218.5;414.8 223.5;420.5 226.8;422.6 228.0;422.6 228.0;422.6 228.0;424.7 229.2;430.4 232.5;439.1 237.5;450.0 243.8;462.3 266.9;475.4 274.5;488.5 282.1;500.9 273.2;511.8 279.5;520.4 284.5;526.2 287.8;528.3 289.0;528.3 289.0;528.3 289.0" keyTimes="0.0000;0.0833;0.0872;0.0910;0.0948;0.0986;0.1024;0.1062;0.1101;0.1139;0.1177;0.1215;0.1253;0.1292;0.1293;0.2125;0.2163;0.2201;0.2240;0.2278;0.2316;0.2354;0.2392;0.2431;0.2469;0.2507;0.2545;0.2583;0.2584;0.3417;0.3455;0.3493;0.3531;0.3569;0.3608;0.3646;0.3684;0.3722;0.3760;0.3799;0.3837;0.3875;0.3876;0.4625;0.4663;0.4701;0.4740;0.4778;0.4816;0.4854;0.4892;0.4931;0.4969;0.5007;0.5045;0.5083;0.5084;0.5750;0.5788;0.5826;0.5865;0.5903;0.5941;0.5979;0.6017;0.6056;0.6094;0.6132;0.6170;0.6208;0.6209;0.7042;0.7080;0.7118;0.7156;0.7194;0.7233;0.7271;0.7309;0.7347;0.7385;0.7424;0.7462;0.7500;0.7501;0.8333;0.8372;0.8410;0.8448;0.8486;0.8524;0.8563;0.8601;0.8639;0.8677;0.8715;0.8753;0.8792;0.8793;1.0000"/></g>
+<g class="cube"><polygon class="cl" points="170.9,74.0 190.0,85.0 190.0,107.0 170.9,96.0"/><polygon class="cr" points="209.1,74.0 190.0,85.0 190.0,107.0 209.1,96.0"/><polygon class="ct" points="190.0,63.0 209.1,74.0 190.0,85.0 170.9,74.0"/>
+<animateTransform attributeName="transform" type="translate" dur="12s" repeatCount="indefinite" values="0.0 -16.0;0.0 -16.0;2.1 -23.6;7.8 -28.5;16.5 -30.5;27.4 -29.6;39.7 -25.9;52.8 -19.5;65.9 -10.8;78.3 -0.3;89.1 11.4;97.8 23.5;103.6 35.0;105.7 45.0;105.7 45.0;105.7 45.0;107.7 37.4;113.5 32.5;122.2 30.5;133.0 31.4;145.4 35.1;158.5 41.5;171.6 50.2;183.9 60.7;194.8 72.4;203.5 84.5;209.2 96.0;211.3 106.0;211.3 106.0;211.3 106.0;213.4 98.4;219.1 93.5;227.8 91.5;238.7 92.4;251.0 96.1;264.1 102.5;277.2 111.2;289.6 121.7;300.4 133.4;309.1 145.5;314.9 157.0;317.0 167.0;317.0 167.0;317.0 167.0;294.3 174.1;269.3 178.5;244.1 180.1;220.6 178.9;200.3 175.0;184.5 168.5;174.1 159.9;169.7 149.5;171.5 138.2;179.3 126.5;192.8 115.5;211.3 106.0;211.3 106.0;211.3 106.0;213.4 98.4;219.1 93.5;227.8 91.5;238.7 92.4;251.0 96.1;264.1 102.5;277.2 111.2;289.6 121.7;300.4 133.4;309.1 145.5;314.9 157.0;317.0 167.0;317.0 167.0;317.0 167.0;319.0 159.4;324.8 154.5;333.5 152.5;344.3 153.4;356.7 157.1;369.8 163.5;382.9 172.2;395.2 182.7;406.1 194.4;414.8 206.5;420.5 218.0;422.6 228.0;422.6 228.0;422.6 228.0;424.7 220.4;430.4 215.5;439.1 213.5;450.0 214.4;462.3 218.1;475.4 224.5;488.5 233.2;500.9 243.7;511.8 255.4;520.4 267.5;526.2 279.0;528.3 289.0;528.3 289.0;528.3 289.0" keyTimes="0.0000;0.0833;0.0872;0.0910;0.0948;0.0986;0.1024;0.1062;0.1101;0.1139;0.1177;0.1215;0.1253;0.1292;0.1293;0.2125;0.2163;0.2201;0.2240;0.2278;0.2316;0.2354;0.2392;0.2431;0.2469;0.2507;0.2545;0.2583;0.2584;0.3417;0.3455;0.3493;0.3531;0.3569;0.3608;0.3646;0.3684;0.3722;0.3760;0.3799;0.3837;0.3875;0.3876;0.4625;0.4663;0.4701;0.4740;0.4778;0.4816;0.4854;0.4892;0.4931;0.4969;0.5007;0.5045;0.5083;0.5084;0.5750;0.5788;0.5826;0.5865;0.5903;0.5941;0.5979;0.6017;0.6056;0.6094;0.6132;0.6170;0.6208;0.6209;0.7042;0.7080;0.7118;0.7156;0.7194;0.7233;0.7271;0.7309;0.7347;0.7385;0.7424;0.7462;0.7500;0.7501;0.8333;0.8372;0.8410;0.8448;0.8486;0.8524;0.8563;0.8601;0.8639;0.8677;0.8715;0.8753;0.8792;0.8793;1.0000"/></g>
 </svg>
