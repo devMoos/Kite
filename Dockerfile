@@ -18,7 +18,7 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
       -ldflags "-s -w -X github.com/devmoos/kite/internal/version.Version=$VERSION -X github.com/devmoos/kite/internal/version.Commit=$COMMIT" \
       -o /out/kite ./cmd/kite
 
-FROM alpine:3.22
+FROM alpine:3.25
 # the tools the agent uses in a workspace, and bubblewrap for isolation where
 # the container runtime allows user namespaces (kite doctor shows what is active)
 RUN apk add --no-cache bash ca-certificates git ripgrep bubblewrap tini \
