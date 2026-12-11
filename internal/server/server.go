@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net"
 	"net/http"
@@ -42,6 +43,7 @@ type Server struct {
 	// failed counts requests without a valid key, per client address
 	failed  *limiter
 	streams streamTokens
+	idem    idempotency
 	logins  logins
 	hooks   hookState
 	mux     *http.ServeMux
@@ -86,6 +88,13 @@ func (s *Server) Handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasSuffix(r.URL.Path, "/events") && !strings.Contains(r.Header.Get("Accept"), "text/event-stream") {
 			_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(writeLimit))
+		}
+		// /v1 is the versioned name of the same API: /v1/sessions is /sessions
+		if rest, ok := strings.CutPrefix(r.URL.Path, "/v1/"); ok {
+			r2 := r.Clone(r.Context())
+			r2.URL.Path = "/" + rest
+			r2.URL.RawPath = ""
+			r = r2
 		}
 		s.mux.ServeHTTP(w, r)
 	})
@@ -212,12 +221,53 @@ type createReq struct {
 }
 
 func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+	if err != nil {
+		writeErr(w, 400, "the request body is too large or could not be read")
+		return
+	}
 	var req createReq
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
+	if err := json.Unmarshal(body, &req); err != nil {
 		writeErr(w, 400, "invalid JSON: "+err.Error())
 		return
 	}
+	// Idempotency-Key: a retry of the same request gets the session the
+	// first one made, not a second run
+	idem := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
+	if len(idem) > 200 {
+		writeErr(w, 400, "Idempotency-Key is longer than 200 characters")
+		return
+	}
+	var entry *idemEntry
+	if idem != "" {
+		idem = apiKey(r).ID + "\x00" + idem
+		for entry == nil {
+			e, first := s.idem.begin(idem, body)
+			if first {
+				entry = e
+				break
+			}
+			select {
+			case <-e.done:
+			case <-r.Context().Done():
+				return
+			}
+			if !e.ok {
+				continue // the first request failed and was forgotten: this one is the first now
+			}
+			if e.body != bodyHash(body) {
+				writeErr(w, 422, "this Idempotency-Key was already used with a different request")
+				return
+			}
+			w.Header().Set("Idempotent-Replay", "true")
+			writeJSON(w, 201, e.sess)
+			return
+		}
+	}
 	_, sess, code, err := s.launch(r.Context(), req, apiKey(r).ID)
+	if entry != nil {
+		s.idem.finish(idem, entry, sess, err == nil)
+	}
 	if err != nil {
 		writeErr(w, code, err.Error())
 		return

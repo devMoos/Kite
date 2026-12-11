@@ -110,7 +110,8 @@ func TestAuditChainAnchorsOldRows(t *testing.T) {
 	// make it look like an older database: rows without chain entries
 	_, _ = st.db.Exec(`INSERT INTO audit(session_id,ts,tool,kind,summary,decision,reason,decided_by) VALUES('ses_0',1,'t','k','old one','allow','r','user')`)
 	_, _ = st.db.Exec(`INSERT INTO audit(session_id,ts,tool,kind,summary,decision,reason,decided_by) VALUES('ses_0',2,'t','k','old two','deny','r','policy')`)
-	_, _ = st.db.Exec(`DELETE FROM audit_chain`)
+	_, _ = st.db.Exec(`DROP TABLE audit_chain`)
+	_, _ = st.db.Exec(`DROP TABLE schema_migrations`)
 	st.Close()
 
 	st, err = Open(path)

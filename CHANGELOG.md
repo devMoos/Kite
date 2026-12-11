@@ -9,6 +9,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Added
 
 - **A tamper-evident audit log.** Every decision and outcome is also an entry in a hash chain. `kite audit verify` fails and names the first record when a row of the audit table was changed, deleted or added outside Kite. `kite audit export` writes the chain as JSON lines with a signed head, and `kite audit verify --head file` shows a log that was cut back since. Existing databases get an anchor over the records they already hold.
+- **Schema versions for the database.** `kite.db` now records its schema steps. Before a new version changes the schema it writes a copy, `kite.db.before-schema-N`, and a database written by a newer Kite is refused with a clear message instead of being opened.
+- **`/v1` and `Idempotency-Key`.** Every route is also served under `/v1`. `POST /sessions` with an `Idempotency-Key` header answers a retry with the session the first request made instead of starting a second run.
 - **`GET /metrics`** in the Prometheus text format: sessions by status, active runs, approvals waiting, spend, calls, tokens, cost and p95 latency per model, provider health, audit decisions. It needs a full API key.
 
 ## [0.3.11] - 2026-12-11

@@ -96,6 +96,11 @@ A shell command can also come across a protected file without naming it (`grep -
 - `server.max_permission` (default `workspace-write`) caps what API clients may request. `full` is refused unless you raise it.
 - Approvals for API sessions are answered through `POST /sessions/{id}/approvals/{aid}`. An unanswered approval is denied after 15 minutes.
 
+## The database across versions
+
+- `kite.db` records which schema steps it has (`schema_migrations`). A new Kite adds the steps it is missing; before it does, it writes a copy of the database beside it, `kite.db.before-schema-N`. To go back after a bad update, stop Kite, put that copy in place of `kite.db` and install the older version.
+- A database that a newer Kite has written is refused with a message that says so, untouched. Versions up to 0.3.11 do not know about this and would open a newer database as before.
+
 ## Releases and what they are built from
 
 - **Build provenance.** Every file of a release has a signed statement that it was built by this repository's release workflow from the tagged commit. Check a download with `gh attestation verify <file> --repo devmoos/kite`. `kite update --install` and the install scripts check the SHA-256 from the release's `checksums.txt`.

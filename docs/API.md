@@ -4,6 +4,10 @@ Start the server with `kite serve [--addr 127.0.0.1:7878]`. On first start it cr
 
 Every endpoint below needs `Authorization: Bearer <key>`. The only exceptions are `GET /api/health` and the dashboard at `/`. Requests are rate-limited per key (`server.rate_per_minute`, default 120); over the limit you get `429` with `Retry-After`. Errors look like `{"error": "message"}`.
 
+**Versioned paths.** Every route is also served under `/v1` (`/v1/sessions` is `/sessions`). New clients should use `/v1`; the paths without it stay as aliases.
+
+**Retries.** `POST /sessions` takes an `Idempotency-Key` header (up to 200 characters). A second request with the same key and the same body, from the same API key, answers with the session the first one made and the header `Idempotent-Replay: true`, and starts nothing. The same key with another body gets `422`. A request that failed is forgotten, so it can be retried. Keys are remembered for 24 hours, in memory: a restart of the server forgets them.
+
 **Who sees what.** A session belongs to the API key that created it. Every `/sessions/{id}…` route answers `404` to any other key, the same as for an id that does not exist. `GET /sessions`, `/notifications`, `/audit`, `/stats` and `/cost` cover the caller's own sessions plus those nobody owns (runs started with `kite run` on the same machine).
 
 **Workspaces.** A workspace passed to the API (`POST /sessions`, `/files`, `/memory`, `/guards`, `/skills`) must be inside one of `server.workspace_roots`. When that list is empty, it is the home directory of the user running the server. Anything else is `400`. Symbolic links are resolved first.
