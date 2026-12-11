@@ -74,7 +74,7 @@ Other providers from the command line: `kite auth set openai|anthropic|gemini|op
 
 **Tools.** 43 built-in tools, each behind the policy gate: files and patches, code search and symbols, shell and test runners, background processes, git, web fetch and search, a headless browser, checkpoints, memory, subagents and `ask_user`. [docs/TOOLS.md](docs/TOOLS.md)
 
-**Connections.** `kite connect add github` turns a service's API into tools, with credentials added by Kite and never shown to the model. 70 services are built in (GitHub, GitLab, Slack, Gmail, Notion, Linear, Jira, Stripe, …), and your own is one YAML file. Reading is allowed; anything that changes data asks first. [docs/CONNECTIONS.md](docs/CONNECTIONS.md)
+**Connections.** `kite connect add github` turns a service's API into tools, with credentials added by Kite and never shown to the model. 71 services are built in (GitHub, GitLab, Slack, Gmail, Notion, Linear, Jira, Stripe, …), and your own is one YAML file. Reading is allowed; anything that changes data asks first. [docs/CONNECTIONS.md](docs/CONNECTIONS.md)
 
 **Apps (MCP).** A catalog of 23 MCP servers (`kite plugin catalog`), from GitHub and Slack to Postgres and Kubernetes. They start in the background and their tools are looked up on demand.
 
