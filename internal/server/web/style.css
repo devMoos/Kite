@@ -1319,3 +1319,41 @@ kbd { font-family: var(--mono); font-size: 11px; min-width: 18px; height: 18px; 
 .trailer-t span { color: var(--muted); font-size: 13px; }
 @media (max-width: 860px) { .side-search { margin: 0; flex: none; } .side-search span, .side-search kbd { display: none; } }
 .card .empty-scene { box-shadow: none; padding: 14px 8px; }
+
+/* ---------- a lighter, roomier look: light display weights, segmented tabs,
+   pill section headers, framed panels ---------- */
+h1 { font-weight: 400; letter-spacing: -.03em; }
+.page-head h1, .subnav-title { font-size: 30px; font-weight: 400; letter-spacing: -.03em; }
+.hero h1, .hero.clean h1 { font-weight: 400; letter-spacing: -.035em; }
+.card-head h3 { font-weight: 500; }
+.kpi-v { font-size: 40px; font-weight: 300; letter-spacing: -.045em; }
+.btn { box-shadow: inset 0 0 0 1px var(--line-strong), 0 1px 2px rgba(22, 22, 24, .05); }
+.btn.primary, .btn.danger, .btn.ok { box-shadow: 0 1px 2px rgba(22, 22, 24, .12); }
+.card { box-shadow: inset 0 0 0 1px var(--line), 0 1px 2px rgba(22, 22, 24, .03); }
+/* new task: a quiet bordered button, centred, as in the menu */
+.new-task { justify-content: center; background: var(--surface); color: var(--text); box-shadow: inset 0 0 0 1px var(--line-strong), 0 1px 2px rgba(22, 22, 24, .05); }
+.new-task:hover { filter: none; background: var(--surface-2); }
+.new-task kbd { position: absolute; right: 10px; }
+.new-task { position: relative; }
+/* section tabs: a segmented control */
+.subnav-tabs { display: inline-flex; gap: 2px; padding: 3px; border-bottom: 0; border-radius: 10px; background: var(--surface-2); }
+.subnav a { padding: 5px 12px; border-radius: 8px; }
+.subnav a.on { background: var(--surface); box-shadow: 0 0 0 1px var(--line), 0 1px 2px rgba(22, 22, 24, .06); }
+.subnav a.on::after { display: none; }
+/* task details: each section opens with a grey pill */
+.inspector .dock-panel { border-top: 0; padding: 8px 0 14px; }
+.inspector .dock-title { margin-bottom: 10px; padding: 7px 10px; border-radius: 8px; background: var(--surface-2); }
+.inspector .dock-title h3 { font-size: 13px; font-weight: 500; color: var(--text); letter-spacing: 0; }
+/* stats: the figures sit in a grey frame */
+.kpis { gap: 1px; padding: 0; }
+.kpi { padding: 18px 20px; }
+/* home: the agent's face, its title, the models it can use */
+.agent-av { display: flex; justify-content: center; margin-bottom: 16px; }
+.agent-av .mark { filter: drop-shadow(0 6px 14px rgba(26, 107, 230, .25)); }
+.hero.clean h1 { margin-bottom: 14px; }
+.agent-apps { display: flex; justify-content: center; align-items: center; gap: 6px; margin: 0 auto 28px; width: max-content; padding: 4px 10px 4px 4px; border-radius: 20px; color: var(--muted); font-size: 12px; transition: background .15s; }
+.agent-apps:hover { background: var(--surface-2); }
+.app-dot { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--surface); box-shadow: 0 0 0 1px var(--line-strong); font-size: 11px; font-weight: 500; color: var(--muted); }
+.app-dot svg { width: 14px; height: 14px; }
+.app-dot + .app-dot { margin-left: -2px; }
+.agent-apps-t { margin-left: 4px; }

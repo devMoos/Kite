@@ -1028,12 +1028,25 @@ async function renderHome() {
     : null;
   view().replaceChildren(
     h("div", { class: "hero clean stagger" },
+      h("div", { class: "agent-av" }, mark(44)),
       h("h1", {}, sessions.length ? "What should Kite do?" : "Your first task"),
+      agentApps(setup),
       note,
       pb.el,
       sessions.length ? h("div", { class: "home-bar" }, moreBtn) : null),
     sessions.length ? more : null);
   pb.focus();
+}
+
+// The models Kite can use right now, as a row of logos under the home title.
+function agentApps(setup) {
+  const ready = (setup.providers || []).filter(p => p.ready);
+  if (!ready.length) return null;
+  const shown = ready.slice(0, 6);
+  return h("a", { class: "agent-apps", href: "#/models", title: "Models Kite can use: " + ready.map(p => p.name).join(", ") },
+    ...shown.map(p => h("span", { class: "app-dot" }, PROVIDER_LOGO[p.name] ? logo(PROVIDER_LOGO[p.name], 14) : icon("cpu"))),
+    ready.length > shown.length ? h("span", { class: "app-dot more" }, "+" + (ready.length - shown.length)) : null,
+    h("span", { class: "agent-apps-t" }, ready.length === 1 ? ready[0].name : `${ready.length} providers`));
 }
 
 // A provider Kite does not recognize: its name and OpenAI-compatible
