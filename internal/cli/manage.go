@@ -1037,15 +1037,37 @@ func cmdKeys(ctx context.Context, app *App, args []string) error {
 	}
 	switch args[0] {
 	case "create", "new":
-		name := "default"
-		if len(args) > 1 {
-			name = args[1]
+		fs := flag.NewFlagSet("keys create", flag.ContinueOnError)
+		role := fs.String("role", "", "admin (default), operator (works with sessions) or viewer (reads)")
+		pos, err := parseFlags(fs, args[1:])
+		if err != nil {
+			return err
 		}
-		k, token, err := app.Store.CreateAPIKey(ctx, name)
+		name := "default"
+		if len(pos) > 0 {
+			name = pos[0]
+		}
+		k, token, err := app.Store.CreateAPIKeyWith(ctx, name, "", *role)
 		if err != nil {
 			return err
 		}
 		fmt.Printf("API key %q (%s) — shown once:\n\n  %s\n", k.Name, k.ID, token)
+		if k.Role != "" {
+			fmt.Printf("\nrole: %s\n", k.Role)
+		}
+		return nil
+	case "role":
+		if len(args) < 3 {
+			return errors.New("usage: kite keys role <id|prefix> <admin|operator|viewer>")
+		}
+		ok, err := app.Store.SetAPIKeyRole(ctx, args[1], args[2])
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return errors.New("no such key")
+		}
+		fmt.Printf("this key is now %s\n", args[2])
 		return nil
 	case "list":
 		ks, err := app.Store.ListAPIKeys(ctx)
@@ -1053,7 +1075,7 @@ func cmdKeys(ctx context.Context, app *App, args []string) error {
 			return err
 		}
 		tw := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
-		fmt.Fprintln(tw, "ID\tNAME\tPREFIX\tCREATED\tLAST USED\tSTATUS\tDAILY BUDGET")
+		fmt.Fprintln(tw, "ID\tNAME\tPREFIX\tCREATED\tLAST USED\tSTATUS\tDAILY BUDGET\tROLE")
 		for _, k := range ks {
 			last := "never"
 			if !k.LastUsed.IsZero() {
@@ -1067,7 +1089,11 @@ func cmdKeys(ctx context.Context, app *App, args []string) error {
 			if k.BudgetUSDDaily > 0 {
 				limit = cost.Format(k.BudgetUSDDaily)
 			}
-			fmt.Fprintf(tw, "%s\t%s\t%s…\t%s\t%s\t%s\t%s\n", k.ID, k.Name, k.Prefix, k.CreatedAt.Format("2006-01-02"), last, status, limit)
+			role := k.Role
+			if role == "" {
+				role = store.RoleAdmin
+			}
+			fmt.Fprintf(tw, "%s\t%s\t%s…\t%s\t%s\t%s\t%s\t%s\n", k.ID, k.Name, k.Prefix, k.CreatedAt.Format("2006-01-02"), last, status, limit, role)
 		}
 		return tw.Flush()
 	case "budget":

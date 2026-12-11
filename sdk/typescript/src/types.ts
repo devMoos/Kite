@@ -272,6 +272,8 @@ export interface ApiKey {
   limited?: boolean;
   /** The key that made this one, for a limited key. */
   created_by?: string;
+  /** "viewer" reads, "operator" also works with sessions, "admin" or absent does everything. */
+  role?: "admin" | "operator" | "viewer";
 }
 
 /** `POST /keys`. */

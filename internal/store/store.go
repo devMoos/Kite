@@ -179,6 +179,9 @@ var migrations = []migration{
 		}
 		return s.anchorAudit()
 	}},
+	{"api_keys.role", func(s *Store) error {
+		return s.addColumn("api_keys", "role", "TEXT NOT NULL DEFAULT ''")
+	}},
 }
 
 // SchemaVersion is the schema this binary reads and writes.
@@ -843,6 +846,35 @@ type APIKey struct {
 	// BudgetUSDDaily is the most the runs of this key may spend in one day
 	// (0: no limit of its own; the global budget still applies).
 	BudgetUSDDaily float64 `json:"budget_usd_daily,omitempty"`
+	// Role limits what the key may do over the API: RoleViewer reads,
+	// RoleOperator also runs and answers sessions, RoleAdmin (or empty, as
+	// every key was before roles) does everything.
+	Role string `json:"role,omitempty"`
+}
+
+// The roles of an API key.
+const (
+	RoleAdmin    = "admin"
+	RoleOperator = "operator"
+	RoleViewer   = "viewer"
+)
+
+// ValidRole reports whether a role is one a key can have ("" means admin).
+func ValidRole(role string) bool {
+	return role == "" || role == RoleAdmin || role == RoleOperator || role == RoleViewer
+}
+
+// SetAPIKeyRole changes a key's role by id or prefix.
+func (s *Store) SetAPIKeyRole(ctx context.Context, idOrPrefix, role string) (bool, error) {
+	if !ValidRole(role) {
+		return false, fmt.Errorf("unknown role %q: admin, operator or viewer", role)
+	}
+	res, err := s.db.ExecContext(ctx, `UPDATE api_keys SET role=? WHERE id=? OR prefix=?`, role, idOrPrefix, idOrPrefix)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
 }
 
 // SetAPIKeyBudget sets a key's daily limit by id or prefix (0 removes it).
@@ -881,14 +913,22 @@ func (s *Store) CreateAPIKey(ctx context.Context, name string) (*APIKey, string,
 // CreateAPIKeyBy creates a key on behalf of another key (by its ID). The new
 // key is limited when createdBy is set.
 func (s *Store) CreateAPIKeyBy(ctx context.Context, name, createdBy string) (*APIKey, string, error) {
+	return s.CreateAPIKeyWith(ctx, name, createdBy, "")
+}
+
+// CreateAPIKeyWith is CreateAPIKeyBy for a key with a role.
+func (s *Store) CreateAPIKeyWith(ctx context.Context, name, createdBy, role string) (*APIKey, string, error) {
+	if !ValidRole(role) {
+		return nil, "", fmt.Errorf("unknown role %q: admin, operator or viewer", role)
+	}
 	raw := make([]byte, 24)
 	if _, err := rand.Read(raw); err != nil {
 		return nil, "", err
 	}
 	token := "kite_" + hex.EncodeToString(raw)
-	k := &APIKey{ID: NewID("key"), Name: name, Prefix: token[:13], CreatedAt: time.Now(), CreatedBy: createdBy, Limited: createdBy != ""}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO api_keys(id,name,prefix,hash,created_at,created_by) VALUES(?,?,?,?,?,?)`,
-		k.ID, k.Name, k.Prefix, hashToken(token), k.CreatedAt.UnixMilli(), createdBy)
+	k := &APIKey{ID: NewID("key"), Name: name, Prefix: token[:13], CreatedAt: time.Now(), CreatedBy: createdBy, Limited: createdBy != "", Role: role}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO api_keys(id,name,prefix,hash,created_at,created_by,role) VALUES(?,?,?,?,?,?,?)`,
+		k.ID, k.Name, k.Prefix, hashToken(token), k.CreatedAt.UnixMilli(), createdBy, role)
 	if err != nil {
 		return nil, "", err
 	}
@@ -900,8 +940,8 @@ func (s *Store) VerifyAPIKey(ctx context.Context, token string) (*APIKey, error)
 	var k APIKey
 	var c, l int64
 	var rev int
-	err := s.db.QueryRowContext(ctx, `SELECT id,name,prefix,created_at,last_used,revoked,created_by,budget_usd_daily FROM api_keys WHERE hash=?`, hashToken(token)).
-		Scan(&k.ID, &k.Name, &k.Prefix, &c, &l, &rev, &k.CreatedBy, &k.BudgetUSDDaily)
+	err := s.db.QueryRowContext(ctx, `SELECT id,name,prefix,created_at,last_used,revoked,created_by,budget_usd_daily,role FROM api_keys WHERE hash=?`, hashToken(token)).
+		Scan(&k.ID, &k.Name, &k.Prefix, &c, &l, &rev, &k.CreatedBy, &k.BudgetUSDDaily, &k.Role)
 	if errors.Is(err, sql.ErrNoRows) || rev != 0 {
 		return nil, ErrNotFound
 	}
@@ -916,7 +956,7 @@ func (s *Store) VerifyAPIKey(ctx context.Context, token string) (*APIKey, error)
 
 // ListAPIKeys returns keys without secrets.
 func (s *Store) ListAPIKeys(ctx context.Context) ([]APIKey, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id,name,prefix,created_at,last_used,revoked,created_by,budget_usd_daily FROM api_keys ORDER BY created_at`)
+	rows, err := s.db.QueryContext(ctx, `SELECT id,name,prefix,created_at,last_used,revoked,created_by,budget_usd_daily,role FROM api_keys ORDER BY created_at`)
 	if err != nil {
 		return nil, err
 	}
@@ -926,7 +966,7 @@ func (s *Store) ListAPIKeys(ctx context.Context) ([]APIKey, error) {
 		var k APIKey
 		var c, l int64
 		var rev int
-		if err := rows.Scan(&k.ID, &k.Name, &k.Prefix, &c, &l, &rev, &k.CreatedBy, &k.BudgetUSDDaily); err != nil {
+		if err := rows.Scan(&k.ID, &k.Name, &k.Prefix, &c, &l, &rev, &k.CreatedBy, &k.BudgetUSDDaily, &k.Role); err != nil {
 			return nil, err
 		}
 		k.CreatedAt = time.UnixMilli(c)

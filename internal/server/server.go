@@ -193,6 +193,10 @@ func (s *Server) auth(next http.HandlerFunc) http.Handler {
 			writeErr(w, 429, "rate limit exceeded")
 			return
 		}
+		if reason := roleRefuses(k.Role, r.Method, r.URL.Path); reason != "" {
+			writeErr(w, 403, reason)
+			return
+		}
 		if !s.ownsSession(w, r, k) {
 			return
 		}
@@ -699,16 +703,21 @@ func (s *Server) createKey(w http.ResponseWriter, r *http.Request) {
 	}
 	var req struct {
 		Name string `json:"name"`
+		Role string `json:"role"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&req); err != nil || strings.TrimSpace(req.Name) == "" {
 		writeErr(w, 400, `body must be {"name": "..."}`)
+		return
+	}
+	if !store.ValidRole(req.Role) {
+		writeErr(w, 400, "role must be admin, operator or viewer")
 		return
 	}
 	by := ""
 	if cur := apiKey(r); cur != nil {
 		by = cur.ID
 	}
-	k, token, err := s.deps.Store.CreateAPIKeyBy(r.Context(), strings.TrimSpace(req.Name), by)
+	k, token, err := s.deps.Store.CreateAPIKeyWith(r.Context(), strings.TrimSpace(req.Name), by, req.Role)
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
