@@ -50,6 +50,8 @@ type Env struct {
 	Protected func(abs string) bool
 	// Redact hides known secret values in text (nil: nothing to hide).
 	Redact func(s string) string
+	// Automations stores schedules and webhooks the run proposes (nil: none).
+	Automations Automations
 }
 
 // cut shortens tool output to MaxOutput. Secrets are hidden first, on the

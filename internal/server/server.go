@@ -112,6 +112,7 @@ func (s *Server) routes() {
 	api("GET /hooks", s.listHooks)
 	api("POST /hooks", s.addHook)
 	api("DELETE /hooks/{name}", s.removeHook)
+	api("GET /hooks/{name}/secret", s.hookSecret)
 	s.extraRoutes(api)
 	s.mux = m
 }
@@ -246,6 +247,7 @@ func (s *Server) launch(ctx context.Context, req createReq, keyID string) (*run,
 	deps := s.deps
 	deps.Approver = &apiApprover{run: rn}
 	deps.Sink = s.sink
+	deps.Automations = automations{s}
 	a, err := agent.New(ctx, deps, req.Workspace, req.Permission, agent.Options{
 		Mode: req.Mode, Pin: req.Model, BudgetUSD: req.BudgetUSD, NoVerify: req.NoVerify, OffPeak: req.OffPeak, Invariants: s.workspaceInvariants(ctx, req.Workspace, req.Invariants), APIKeyID: keyID,
 	})
@@ -319,6 +321,7 @@ func (s *Server) getRun(ctx context.Context, id string) (*run, error) {
 	deps := s.deps
 	deps.Approver = &apiApprover{run: rn}
 	deps.Sink = s.sink
+	deps.Automations = automations{s}
 	a, err := agent.Resume(ctx, deps, sess.ID, agent.Options{})
 	if err != nil {
 		return nil, err
