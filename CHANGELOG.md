@@ -4,6 +4,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.3.18] - 2026-12-11
+
+### Added
+
+- **OS keychain for the vault key on macOS and Linux.** `kite secrets keychain on` keeps the master key under a second key in the macOS Keychain or the Secret Service keyring, so a copy of the Kite directory alone does not open the vault. `kite secrets keychain off` undoes it; `kite secrets keychain` shows the state. Opt-in, because a machine without an unlocked keyring could not start otherwise. Windows already binds the key to the account with DPAPI.
+
 ## [0.3.17] - 2026-12-11
 
 ### Changed
@@ -215,7 +221,8 @@ The first published release.
 - **SDKs.** Go client in `pkg/client`; TypeScript SDK `@devmoos/kite-sdk`.
 - **Distribution.** Binaries for Linux, macOS and Windows (amd64, arm64); `kite.exe` with icon, version information and manifest; install scripts for shell and PowerShell; container image `ghcr.io/devmoos/kite`.
 
-[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.17...HEAD
+[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.18...HEAD
+[0.3.18]: https://github.com/devmoos/kite/compare/v0.3.17...v0.3.18
 [0.3.17]: https://github.com/devmoos/kite/compare/v0.3.16...v0.3.17
 [0.3.16]: https://github.com/devmoos/kite/compare/v0.3.15...v0.3.16
 [0.3.15]: https://github.com/devmoos/kite/compare/v0.3.14...v0.3.15
