@@ -96,6 +96,13 @@ A shell command can also come across a protected file without naming it (`grep -
 - `server.max_permission` (default `workspace-write`) caps what API clients may request. `full` is refused unless you raise it.
 - Approvals for API sessions are answered through `POST /sessions/{id}/approvals/{aid}`. An unanswered approval is denied after 15 minutes.
 
+## Releases and what they are built from
+
+- **Build provenance.** Every file of a release has a signed statement that it was built by this repository's release workflow from the tagged commit. Check a download with `gh attestation verify <file> --repo devmoos/kite`. `kite update --install` and the install scripts check the SHA-256 from the release's `checksums.txt`.
+- **SBOM.** Each release carries `kite.cdx.json`: every Go module in the build and its version, in CycloneDX format.
+- **Go.** Releases are built with the newest patch release of the Go line in use, and CI runs `govulncheck` on every change, the standard library included.
+- **Plugins from the catalog** run an exact version of their package (`npx pkg@1.2.3`, `uvx pkg@1.2.3`, a tagged image), not whatever the registry serves that day. To move one, edit `args` in its manifest.
+
 ## Untrusted inputs
 
 - `.kite/project.yaml` (verify commands, instructions) and `KITE.md` / `AGENTS.md` come from the repository, so they are untrusted. They cannot change permissions. Their verify commands still pass the policy gate.

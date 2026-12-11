@@ -798,6 +798,10 @@ func (a *Agent) run(ctx context.Context, input string) (*Result, error) {
 			a.to(StateFailed, why)
 			return res, fmt.Errorf("stopped: %s", why)
 		}
+		if over, why := a.keyOverBudget(ctx); over {
+			a.to(StateFailed, why)
+			return res, fmt.Errorf("stopped: %s", why)
+		}
 		if !a.fsm.Step() {
 			a.to(StateFailed, "step limit reached")
 			return res, fmt.Errorf("stopped after %d steps (agent.max_steps)", a.fsm.Bounds.MaxSteps)

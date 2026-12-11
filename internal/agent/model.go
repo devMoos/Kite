@@ -54,6 +54,9 @@ func (a *Agent) stickyModel() string {
 
 // callModel routes, calls with retry and fallback, and records usage.
 func (a *Agent) callModel(ctx context.Context, class router.Class) (*llm.Response, error) {
+	if over, why := a.keyOverBudget(ctx); over {
+		return nil, errors.New("stopped: " + why)
+	}
 	dec, err := a.router.Route(router.Input{Mode: a.opts.Mode, Class: class, Failures: a.failures, Used: a.budgetUsed(), Pin: a.opts.Pin, Sticky: a.stickyModel()})
 	if err != nil {
 		return nil, err
@@ -157,6 +160,9 @@ func (a *Agent) callModel(ctx context.Context, class router.Class) (*llm.Respons
 // auxCall is a small, non-streaming helper call (intent compiler, foresight, review,
 // reflection, compaction) on the fast tier. It counts against the budget.
 func (a *Agent) auxCall(ctx context.Context, purpose string, msgs []llm.Message, maxTokens int) (string, error) {
+	if over, why := a.keyOverBudget(ctx); over {
+		return "", errors.New("stopped: " + why)
+	}
 	mode := "fast"
 	if a.opts.Mode == "local" {
 		mode = "local"

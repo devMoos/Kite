@@ -52,7 +52,7 @@ func init() {
 		return cmdPlugin(ctx, app, append([]string{"list"}, args...))
 	}})
 	register(command{name: "serve", summary: "start the HTTP API and web dashboard", usage: "serve [--addr 127.0.0.1:7878]", run: cmdServe})
-	register(command{name: "keys", summary: "manage API keys for the HTTP API", usage: "keys create <name> | keys list | keys revoke <id|prefix>", run: cmdKeys})
+	register(command{name: "keys", summary: "manage API keys for the HTTP API", usage: "keys create <name> | keys list | keys revoke <id|prefix> | keys budget <id|prefix> <usd>", run: cmdKeys})
 	register(command{name: "init", summary: "set up Kite in this project (.kite/project.yaml, KITE.md)", usage: "init [--template nextjs|python-api|landing|data|go]", run: cmdInit})
 	register(command{name: "doctor", summary: "check configuration, keys, shell and sandbox", usage: "doctor", run: cmdDoctor})
 	register(command{name: "memory", summary: "show or edit persistent project memory", usage: "memory [list] | memory add <kind> \"<text>\" | memory forget <id>", run: cmdMemory})
@@ -988,7 +988,7 @@ func cmdKeys(ctx context.Context, app *App, args []string) error {
 			return err
 		}
 		tw := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
-		fmt.Fprintln(tw, "ID\tNAME\tPREFIX\tCREATED\tLAST USED\tSTATUS")
+		fmt.Fprintln(tw, "ID\tNAME\tPREFIX\tCREATED\tLAST USED\tSTATUS\tDAILY BUDGET")
 		for _, k := range ks {
 			last := "never"
 			if !k.LastUsed.IsZero() {
@@ -998,9 +998,34 @@ func cmdKeys(ctx context.Context, app *App, args []string) error {
 			if k.Revoked {
 				status = "revoked"
 			}
-			fmt.Fprintf(tw, "%s\t%s\t%s…\t%s\t%s\t%s\n", k.ID, k.Name, k.Prefix, k.CreatedAt.Format("2006-01-02"), last, status)
+			limit := "-"
+			if k.BudgetUSDDaily > 0 {
+				limit = cost.Format(k.BudgetUSDDaily)
+			}
+			fmt.Fprintf(tw, "%s\t%s\t%s…\t%s\t%s\t%s\t%s\n", k.ID, k.Name, k.Prefix, k.CreatedAt.Format("2006-01-02"), last, status, limit)
 		}
 		return tw.Flush()
+	case "budget":
+		if len(args) < 3 {
+			return errors.New("usage: kite keys budget <id|prefix> <usd per day, 0 for no limit>")
+		}
+		usd, err := strconv.ParseFloat(strings.TrimPrefix(args[2], "$"), 64)
+		if err != nil || usd < 0 {
+			return errors.New("the budget must be a number of dollars, 0 or more")
+		}
+		ok, err := app.Store.SetAPIKeyBudget(ctx, args[1], usd)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return errors.New("no such key")
+		}
+		if usd == 0 {
+			fmt.Println("no daily limit for this key")
+		} else {
+			fmt.Printf("this key may spend %s a day\n", cost.Format(usd))
+		}
+		return nil
 	case "revoke":
 		if len(args) < 2 {
 			return errors.New("usage: kite keys revoke <id|prefix>")

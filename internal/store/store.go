@@ -159,7 +159,10 @@ func (s *Store) migrate() error {
 	if _, err := s.db.Exec(schemaSchedules); err != nil {
 		return err
 	}
-	return s.addColumn("api_keys", "created_by", "TEXT NOT NULL DEFAULT ''")
+	if err := s.addColumn("api_keys", "created_by", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		return err
+	}
+	return s.addColumn("api_keys", "budget_usd_daily", "REAL NOT NULL DEFAULT 0")
 }
 
 // addColumn adds a column to a table that an older Kite created without it.
@@ -729,6 +732,37 @@ type APIKey struct {
 	// list or revoke other keys.
 	CreatedBy string `json:"created_by,omitempty"`
 	Limited   bool   `json:"limited"`
+	// BudgetUSDDaily is the most the runs of this key may spend in one day
+	// (0: no limit of its own; the global budget still applies).
+	BudgetUSDDaily float64 `json:"budget_usd_daily,omitempty"`
+}
+
+// SetAPIKeyBudget sets a key's daily limit by id or prefix (0 removes it).
+func (s *Store) SetAPIKeyBudget(ctx context.Context, idOrPrefix string, usd float64) (bool, error) {
+	if usd < 0 {
+		return false, errors.New("a budget cannot be negative")
+	}
+	res, err := s.db.ExecContext(ctx, `UPDATE api_keys SET budget_usd_daily=? WHERE id=? OR prefix=?`, usd, idOrPrefix, idOrPrefix)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
+}
+
+// KeyBudget returns a key's daily limit and what its runs have spent since t.
+// It reads the usage table each time, so runs that share a key see each
+// other's spend.
+func (s *Store) KeyBudget(ctx context.Context, keyID string, t time.Time) (limit, spent float64, err error) {
+	err = s.db.QueryRowContext(ctx, `SELECT budget_usd_daily FROM api_keys WHERE id=?`, keyID).Scan(&limit)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, 0, nil
+	}
+	if err != nil {
+		return 0, 0, err
+	}
+	err = s.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(cost_usd),0) FROM usage WHERE api_key_id=? AND ts >= ?`, keyID, t.UnixMilli()).Scan(&spent)
+	return limit, spent, err
 }
 
 // CreateAPIKey creates a key and returns the plaintext token once.
@@ -758,8 +792,8 @@ func (s *Store) VerifyAPIKey(ctx context.Context, token string) (*APIKey, error)
 	var k APIKey
 	var c, l int64
 	var rev int
-	err := s.db.QueryRowContext(ctx, `SELECT id,name,prefix,created_at,last_used,revoked,created_by FROM api_keys WHERE hash=?`, hashToken(token)).
-		Scan(&k.ID, &k.Name, &k.Prefix, &c, &l, &rev, &k.CreatedBy)
+	err := s.db.QueryRowContext(ctx, `SELECT id,name,prefix,created_at,last_used,revoked,created_by,budget_usd_daily FROM api_keys WHERE hash=?`, hashToken(token)).
+		Scan(&k.ID, &k.Name, &k.Prefix, &c, &l, &rev, &k.CreatedBy, &k.BudgetUSDDaily)
 	if errors.Is(err, sql.ErrNoRows) || rev != 0 {
 		return nil, ErrNotFound
 	}
@@ -774,7 +808,7 @@ func (s *Store) VerifyAPIKey(ctx context.Context, token string) (*APIKey, error)
 
 // ListAPIKeys returns keys without secrets.
 func (s *Store) ListAPIKeys(ctx context.Context) ([]APIKey, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id,name,prefix,created_at,last_used,revoked,created_by FROM api_keys ORDER BY created_at`)
+	rows, err := s.db.QueryContext(ctx, `SELECT id,name,prefix,created_at,last_used,revoked,created_by,budget_usd_daily FROM api_keys ORDER BY created_at`)
 	if err != nil {
 		return nil, err
 	}
@@ -784,7 +818,7 @@ func (s *Store) ListAPIKeys(ctx context.Context) ([]APIKey, error) {
 		var k APIKey
 		var c, l int64
 		var rev int
-		if err := rows.Scan(&k.ID, &k.Name, &k.Prefix, &c, &l, &rev, &k.CreatedBy); err != nil {
+		if err := rows.Scan(&k.ID, &k.Name, &k.Prefix, &c, &l, &rev, &k.CreatedBy, &k.BudgetUSDDaily); err != nil {
 			return nil, err
 		}
 		k.CreatedAt = time.UnixMilli(c)

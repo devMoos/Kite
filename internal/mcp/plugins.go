@@ -502,7 +502,7 @@ func (p *pluginTool) Run(parent context.Context, env *tools.Env, args json.RawMe
 	}
 	if err != nil {
 		if ctx.Err() == context.DeadlineExceeded && parent.Err() == nil {
-			return "", fmt.Errorf("%s did not answer within %s (plugin %s); the call was cancelled. Try smaller input, or raise call_timeout in the plugin\x27s manifest", p.tool.Name, limit, p.plugin)
+			return "", fmt.Errorf("%s did not answer within %s (plugin %s); the call was cancelled. Try smaller input, or raise call_timeout in the plugin's manifest", p.tool.Name, limit, p.plugin)
 		}
 		return "", err
 	}

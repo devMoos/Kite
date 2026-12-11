@@ -18,7 +18,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: go.mod
+          go-version: "1.26"
+          check-latest: true
       # bubblewrap for the Linux isolation tests. Ubuntu runners restrict
       # unprivileged user namespaces through AppArmor, which stops bubblewrap
       # (and Chrome's sandbox); this lifts it for the runner only.
@@ -54,6 +55,17 @@ jobs:
           go test -count=1 -v -run 'PutBack|HiddenFromCommandOutput|ShellWritesAreTracked' ./internal/agent | grep -E '^(--- |\s+--- |ok|FAIL)|_test\.go:'
           go test -count=1 -run 'TestPosixIsolationHoldsForARealCommand/landlock' ./internal/sandbox
       - run: go build -o kite-bin ./cmd/kite
+  # known vulnerabilities in the code Kite calls, the standard library included
+  vuln:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.26"
+          check-latest: true
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
   sdk:
     runs-on: ubuntu-latest
     defaults:
@@ -86,7 +98,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: go.mod
+          go-version: "1.26"
+          check-latest: true
       - run: ./scripts/build.sh v0.0.0-ci ${{ github.sha }}
       # the packages a release publishes, built and inspected but not published
       - run: go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.41.1
@@ -113,7 +126,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: go.mod
+          go-version: "1.26"
+          check-latest: true
       - name: build the bundle
         shell: powershell
         run: ./scripts/packaging/msix/build.ps1 -Version v0.0.0-ci -Commit ${{ github.sha }}
