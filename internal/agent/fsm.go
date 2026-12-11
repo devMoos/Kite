@@ -247,3 +247,12 @@ func findCycle(skip func(from, to State) bool) string {
 	}
 	return ""
 }
+
+// to moves the run's state machine and reports a refused move as a warning
+// event: a transition the machine does not allow is a bug worth seeing in the
+// run's log, not something to drop.
+func (a *Agent) to(next State, reason string) {
+	if err := a.fsm.To(next, reason); err != nil {
+		a.emit("warning", map[string]any{"message": "state machine: " + err.Error()})
+	}
+}

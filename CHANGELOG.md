@@ -4,6 +4,16 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- **A time limit for plugin tool calls.** A call an MCP server never answers is given up after 120 seconds, or after `call_timeout` seconds from the plugin\x27s manifest. The server is told the call was cancelled and the model gets an error it can act on.
+
+### Changed
+
+- **MCP versions.** Kite tells MCP servers its real version instead of 0.1.0. Its own MCP server answers in the client\x27s protocol revision only when it supports it (2025-06-18, 2025-03-26, 2024-11-05) and in its own otherwise.
+- **Security policy.** The supported version is the latest release, with what happens after 1.0 and how a coordinated disclosure is timed.
+- A move the run\x27s state machine refuses is now a warning event in the run instead of being dropped.
+
 ## [0.3.10] - 2026-12-11
 
 ### Added

@@ -708,7 +708,7 @@ func (a *Agent) run(ctx context.Context, input string) (*Result, error) {
 	res := &Result{}
 	class := router.Classify(input)
 	if err := a.waitOffPeak(ctx, class); err != nil {
-		_ = a.fsm.To(StateCancelled, "cancelled while waiting for the off-peak window")
+		a.to(StateCancelled, "cancelled while waiting for the off-peak window")
 		return res, err
 	}
 	if len(a.messages) == 0 {
@@ -727,7 +727,7 @@ func (a *Agent) run(ctx context.Context, input string) (*Result, error) {
 	}
 	a.emit("spec", map[string]any{"spec": a.spec, "formal": a.spec.Formal(), "class": class.Kind, "reason": class.Reason})
 	if ctx.Err() != nil {
-		_ = a.fsm.To(StateCancelled, "cancelled")
+		a.to(StateCancelled, "cancelled")
 		return res, ctx.Err()
 	}
 
@@ -746,7 +746,7 @@ func (a *Agent) run(ctx context.Context, input string) (*Result, error) {
 	}
 	pre, failedPre := a.checkPreconditions(ctx)
 	if stop, why := a.preconditionsBlock(ctx, failedPre); stop {
-		_ = a.fsm.To(StateFailed, why)
+		a.to(StateFailed, why)
 		return res, errors.New(why)
 	}
 	if pre != "" {
@@ -758,7 +758,7 @@ func (a *Agent) run(ctx context.Context, input string) (*Result, error) {
 		case err == nil:
 			userMsg.WriteString("\n\n" + note)
 		case ctx.Err() != nil:
-			_ = a.fsm.To(StateCancelled, "cancelled")
+			a.to(StateCancelled, "cancelled")
 			return res, ctx.Err()
 		default:
 			a.emit("warning", map[string]any{"message": "parallel edits did not run: " + err.Error()})
@@ -783,23 +783,23 @@ func (a *Agent) run(ctx context.Context, input string) (*Result, error) {
 	a.appendMessages(ctx, llm.Message{Role: "user", Content: userMsg.String()})
 
 	if class.Kind == router.KindChat {
-		_ = a.fsm.To(StateExecute, "short question: no plan needed")
+		a.to(StateExecute, "short question: no plan needed")
 	} else {
-		_ = a.fsm.To(StatePlan, "multi-step task: plan first")
+		a.to(StatePlan, "multi-step task: plan first")
 	}
 
 	// 3. Execute / verify / repair loop.
 	for {
 		if err := ctx.Err(); err != nil {
-			_ = a.fsm.To(StateCancelled, "cancelled by user")
+			a.to(StateCancelled, "cancelled by user")
 			return res, err
 		}
 		if over, why := a.budget.snapshot().Exceeded(); over {
-			_ = a.fsm.To(StateFailed, why)
+			a.to(StateFailed, why)
 			return res, fmt.Errorf("stopped: %s", why)
 		}
 		if !a.fsm.Step() {
-			_ = a.fsm.To(StateFailed, "step limit reached")
+			a.to(StateFailed, "step limit reached")
 			return res, fmt.Errorf("stopped after %d steps (agent.max_steps)", a.fsm.Bounds.MaxSteps)
 		}
 		a.maybeCompact(ctx)
@@ -808,10 +808,10 @@ func (a *Agent) run(ctx context.Context, input string) (*Result, error) {
 		resp, err := a.callModel(ctx, class)
 		if err != nil {
 			if ctx.Err() != nil {
-				_ = a.fsm.To(StateCancelled, "cancelled by user")
+				a.to(StateCancelled, "cancelled by user")
 				return res, ctx.Err()
 			}
-			_ = a.fsm.To(StateFailed, "model error: "+err.Error())
+			a.to(StateFailed, "model error: "+err.Error())
 			return res, err
 		}
 		msg := resp.Message
@@ -836,42 +836,42 @@ func (a *Agent) run(ctx context.Context, input string) (*Result, error) {
 				continue
 			}
 			if a.fsm.State == StatePlan {
-				_ = a.fsm.To(StateExecute, "model answered without tools")
+				a.to(StateExecute, "model answered without tools")
 			}
 			res.Final = msg.Content
 			if plan.Verify && !a.opts.NoVerify && a.needsVerify() {
-				_ = a.fsm.To(StateVerify, "model reports completion")
+				a.to(StateVerify, "model reports completion")
 				rep := a.verify(ctx)
 				res.VerifyReport = rep.Text
 				res.Verified = rep.OK && rep.Checked > 0
 				if res.Verified {
-					_ = a.fsm.To(StateDone, rep.Summary)
+					a.to(StateDone, rep.Summary)
 					return res, nil
 				}
 				if rep.OK {
 					// Nothing failed because nothing was checked. That is not a verification.
 					a.emit("verify_vacuous", map[string]any{"reason": rep.Summary})
-					_ = a.fsm.To(StateUnverified, rep.Summary)
+					a.to(StateUnverified, rep.Summary)
 					return res, nil
 				}
 				a.failures++
 				if a.fsm.Repairs >= a.fsm.Bounds.MaxRepairs {
-					_ = a.fsm.To(StateFailed, "verification still failing after repairs")
+					a.to(StateFailed, "verification still failing after repairs")
 					return res, errors.New("verification failed: " + rep.Summary)
 				}
-				_ = a.fsm.To(StateRepair, rep.Summary)
+				a.to(StateRepair, rep.Summary)
 				a.appendMessages(ctx, llm.Message{Role: "user", Content: "Kite verification FAILED. Do not claim success.\n\n" + rep.Text +
 					"\n\nWrite a short repair plan with update_plan (root cause first), fix the problem, then finish again. Repair attempt " +
 					fmt.Sprintf("%d of %d.", a.fsm.Repairs, a.fsm.Bounds.MaxRepairs)})
-				_ = a.fsm.To(StateExecute, "repair plan")
+				a.to(StateExecute, "repair plan")
 				continue
 			}
 			if plan.Verify && !a.opts.NoVerify && a.verifiedReal && a.env.Changes.Version == a.verifiedVersion {
 				// A verification already passed on exactly this state of the files.
-				_ = a.fsm.To(StateVerify, "model reports completion")
+				a.to(StateVerify, "model reports completion")
 				res.VerifyReport = a.lastVerify
 				res.Verified = true
-				_ = a.fsm.To(StateDone, "verified earlier in this run; no changes since")
+				a.to(StateDone, "verified earlier in this run; no changes since")
 				return res, nil
 			}
 			reason := "nothing to verify"
@@ -882,7 +882,7 @@ func (a *Agent) run(ctx context.Context, input string) (*Result, error) {
 				reason = "no verification planned for this kind of task"
 			}
 			a.emit("verify_vacuous", map[string]any{"reason": reason})
-			_ = a.fsm.To(StateUnverified, reason)
+			a.to(StateUnverified, reason)
 			return res, nil
 		}
 
@@ -891,7 +891,7 @@ func (a *Agent) run(ctx context.Context, input string) (*Result, error) {
 			if !onlyPlanCalls(msg.ToolCalls) {
 				reason = "executing"
 			}
-			_ = a.fsm.To(StateExecute, reason)
+			a.to(StateExecute, reason)
 		}
 		a.execToolCalls(ctx, calls)
 	}

@@ -4,8 +4,10 @@
 
 | Version | Supported |
 |---|---|
-| latest release (0.2.x) | yes |
-| older releases | no: upgrade to the latest |
+| the latest release | yes: security fixes are released as a new patch or minor version |
+| older releases | no: upgrade to the latest (`kite update --install`, or your package manager) |
+
+Kite is before 1.0: fixes are not backported. After 1.0 the latest minor release and the one before it will get security fixes.
 
 ## Reporting a vulnerability
 
@@ -19,7 +21,7 @@ Report it privately through GitHub: on the repository page open **Security → R
 
 Leave out real secrets: mask tokens and keys to at most four characters.
 
-You will get an answer within 7 days. Once the problem is confirmed, a fix is prepared in a private advisory, released, and the advisory is published with credit to you unless you prefer otherwise.
+You will get an answer within 7 days. If you hear nothing by then, open a public issue that says only that a private report is waiting, with no details. For a coordinated disclosure, say in the report which date you plan to publish on; the default is 90 days after the report or the day a fix is released, whichever comes first. Once the problem is confirmed, a fix is prepared in a private advisory, released, and the advisory is published with credit to you unless you prefer otherwise.
 
 ## Scope
 
