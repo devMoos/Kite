@@ -196,6 +196,17 @@ type Plugins struct {
 	// DeferAbove is how many app tools are sent to the model outright; with
 	// more, the model looks them up with find_tools (default 25).
 	DeferAbove int `yaml:"defer_above,omitempty"`
+	// Isolation "none" starts apps outside the OS isolation. Empty: they run
+	// under sandbox.isolation, like commands.
+	Isolation string `yaml:"isolation,omitempty"`
+}
+
+// PluginIsolation is the isolation mode apps run under.
+func (c *Config) PluginIsolation() string {
+	if c.Plugins.Isolation == "none" {
+		return "none"
+	}
+	return c.Sandbox.Isolation
 }
 
 // Bots configures the chat bots. Each runs while `kite serve` runs and only
@@ -377,6 +388,9 @@ func PermissionRank(p string) int {
 // Validate checks internal consistency.
 func (c *Config) Validate() error {
 	var problems []string
+	if c.Plugins.Isolation != "" && c.Plugins.Isolation != "none" {
+		problems = append(problems, "plugins.isolation must be empty or none")
+	}
 	if _, err := c.Server.ProxyNets(); err != nil {
 		problems = append(problems, err.Error())
 	}

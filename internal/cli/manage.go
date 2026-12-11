@@ -860,7 +860,8 @@ func cmdPlugin(ctx context.Context, app *App, args []string) error {
 				return err
 			}
 			m.Enabled = true
-			mgr := mcp.StartAll(ctx, []*mcp.Manifest{m}, ws, func(n string) (string, bool) {
+			iso := &mcp.Isolation{Mode: app.Cfg.PluginIsolation(), Hidden: []string{app.Dir}, Writable: app.Cfg.Sandbox.Writable}
+			mgr := mcp.StartAllIn(ctx, iso, []*mcp.Manifest{m}, ws, func(n string) (string, bool) {
 				v, ok, err := app.Vault.Get(n)
 				return v, ok && err == nil
 			})

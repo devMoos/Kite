@@ -422,7 +422,8 @@ func build(ctx context.Context, deps Deps, sess *store.Session, ws *sandbox.Work
 			a.emit("warning", map[string]any{"message": "plugins: " + err.Error()})
 		} else if len(manifests) > 0 {
 			timeout := time.Duration(cfg.Plugins.StartTimeoutSec) * time.Second
-			a.plugins = mcp.StartBackground(manifests, ws, func(name string) (string, bool) {
+			iso := &mcp.Isolation{Mode: cfg.PluginIsolation(), Hidden: []string{deps.KiteDir}, Writable: cfg.Sandbox.Writable}
+			a.plugins = mcp.StartBackgroundIn(iso, manifests, ws, func(name string) (string, bool) {
 				if deps.Vault == nil {
 					return "", false
 				}
