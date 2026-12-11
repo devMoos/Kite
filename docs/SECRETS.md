@@ -20,11 +20,14 @@ kite secrets remove github_token
 kite secrets lock                 # add a passphrase
 kite secrets passwd               # change it
 kite secrets unlock               # remove it
+kite secrets rotate               # new master key; everything is encrypted again under it
 kite secrets export --out backup.kitevault   # encrypted with a passphrase you choose
 kite secrets import backup.kitevault [--overwrite]
 ```
 
 With a passphrase set, Kite asks for it when it starts in a terminal. A server without a terminal reads `KITE_PASSPHRASE`, or you unlock it on the dashboard's Secrets page; the opened key stays in that process's memory only.
+
+**Rotating the key.** `kite secrets rotate` makes a new master key and writes the secrets, connections and webhook secrets again under it; a passphrase stays the same. Use it after the key file may have been copied (a backup that left the machine, a plugin you no longer trust). The old files are kept as `*.old` until the new ones are in place and removed after; if the machine stops in between, rename them back. A copy of the old key no longer opens the vault, but values an attacker already read stay known: change those at the service.
 
 ## How a task uses a secret
 

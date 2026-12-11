@@ -43,7 +43,7 @@ func init() {
 	register(command{name: "cost", summary: "cost dashboard: per session, model, provider, day", usage: "cost [--session id] [--days N]", run: cmdCost})
 	register(command{name: "audit", summary: "permission log (every policy decision)", usage: "audit [--session id] [--limit N] | audit verify [--head file] | audit export [--out file] [--after N]", run: cmdAudit})
 	register(command{name: "auth", summary: "manage model provider API keys (stored encrypted, locally)", usage: "auth set <provider> | auth list | auth remove <provider>", run: cmdAuth})
-	register(command{name: "secrets", summary: "manage plugin secrets in the local vault", usage: "secrets set <name> | list | remove <name> | lock | unlock | passwd | export --out <file> | import <file> [--overwrite]", run: cmdSecrets})
+	register(command{name: "secrets", summary: "manage plugin secrets in the local vault", usage: "secrets set <name> | list | remove <name> | lock | unlock | passwd | rotate | export --out <file> | import <file> [--overwrite]", run: cmdSecrets})
 	register(command{name: "skills", summary: "list or create skills (instructions the agent loads on demand)", usage: "skills list | new <name> [--user] [--description <text>] | show <name>", run: cmdSkills})
 	register(command{name: "models", summary: "list models, prices, tiers and availability", usage: "models [--check]", run: cmdModels})
 	register(command{name: "config", summary: "show or change configuration", usage: "config [path | show | set <key> <value>]", run: cmdConfig})
@@ -429,6 +429,22 @@ func cmdSecrets(ctx context.Context, app *App, args []string) error {
 			return err
 		}
 		fmt.Println("passphrase set")
+		return nil
+	case "rotate":
+		pass := ""
+		if app.Vault.Locked() {
+			var err error
+			if pass = os.Getenv("KITE_PASSPHRASE"); pass == "" {
+				if pass, err = readSecret("passphrase: "); err != nil {
+					return err
+				}
+			}
+		}
+		n, err := app.Vault.Rotate(pass)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("new master key; %d encrypted file(s) written again under it. Restart Kite if it is running: a running server with a passphrase still holds the old key.\n", n)
 		return nil
 	case "export":
 		fs := flag.NewFlagSet("secrets export", flag.ContinueOnError)
