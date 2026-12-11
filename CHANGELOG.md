@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Changed
+
+- **Dashboard: a lighter look.** Light display weights for titles and figures, segmented section tabs, a grey header for each part of a task's details, a quiet bordered *New task* button. The home shows Kite's face above the prompt and the models it can use right now.
+
 ## [0.3.3] - 2026-12-10
 
 ### Added
