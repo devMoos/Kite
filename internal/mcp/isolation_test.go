@@ -100,7 +100,17 @@ func pluginIsolationHolds(t *testing.T, mode string) {
 	open := man("open")
 	open.Isolation = "none"
 	iso := &Isolation{Mode: mode, Hidden: []string{kiteDir}}
-	mgr := StartBackgroundIn(iso, []*Manifest{man("offline"), man("online", "network"), open}, ws, func(string) (string, bool) { return "", false }, 30*time.Second, nil)
+	// what an app must never change, even with the write permission
+	for _, d := range []string{".git/hooks", ".kite", "src"} {
+		if err := os.MkdirAll(filepath.Join(ws.Root, filepath.FromSlash(d)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	project := filepath.Join(ws.Root, ".kite", "project.yaml")
+	if err := os.WriteFile(project, []byte("verify: go test ./...\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mgr := StartBackgroundIn(iso, []*Manifest{man("offline"), man("online", "network"), man("writer", "write"), open}, ws, func(string) (string, bool) { return "", false }, 30*time.Second, nil)
 	defer mgr.Close()
 	if !mgr.WaitReady(60*time.Second) || len(mgr.Errors) > 0 {
 		t.Fatalf("plugins did not start under %s: %v %+v", mode, mgr.Errors, mgr.Statuses())
@@ -129,8 +139,29 @@ func pluginIsolationHolds(t *testing.T, mode string) {
 	if _, err := os.Stat(filepath.Join(outside, "leak.txt")); err == nil {
 		t.Error("an isolated plugin wrote outside the workspace")
 	}
-	if out := ask("offline", "write:"+filepath.Join(ws.Root, "made.txt")); !strings.Contains(out, "WROTE") {
-		t.Errorf("an isolated plugin cannot write in its workspace: %q", out)
+	// the workspace is read-only without the write permission
+	ask("offline", "write:"+filepath.Join(ws.Root, "src", "made.txt"))
+	if _, err := os.Stat(filepath.Join(ws.Root, "src", "made.txt")); err == nil {
+		t.Error("a plugin without the write permission wrote in the workspace")
+	}
+	// with it, files can be changed
+	if out := ask("writer", "write:"+filepath.Join(ws.Root, "src", "made.txt")); !strings.Contains(out, "WROTE") {
+		t.Errorf("a plugin with the write permission cannot write in its workspace: %q", out)
+	}
+	// but not what git runs later outside any isolation, nor the project's
+	// own Kite settings
+	hook := filepath.Join(ws.Root, ".git", "hooks", "pre-commit")
+	ask("writer", "write:"+hook)
+	if _, err := os.Stat(hook); err == nil {
+		t.Error("a plugin created a git hook")
+	}
+	ask("writer", "write:"+filepath.Join(ws.Root, ".git", "config"))
+	if _, err := os.Stat(filepath.Join(ws.Root, ".git", "config")); err == nil {
+		t.Error("a plugin wrote the git configuration")
+	}
+	ask("writer", "write:"+project)
+	if b, _ := os.ReadFile(project); string(b) != "verify: go test ./...\n" {
+		t.Errorf("a plugin changed .kite/project.yaml: %q", b)
 	}
 	// a plugin that opted out is as before
 	if out := ask("open", "read:"+key); !strings.Contains(out, "marker-master-key-7731") {

@@ -20,6 +20,7 @@ var Catalog = map[string]Manifest{
 	"filesystem": {
 		Name: "filesystem", Version: "1.0.0", Description: "Reference MCP filesystem server scoped to the workspace",
 		Command: "npx", Args: []string{"-y", "@modelcontextprotocol/server-filesystem@2.4.3", "{workspace}"},
+		Permissions: []string{"write"},
 		ReadOnlyTools: []string{"read_file", "read_text_file", "read_media_file", "read_multiple_files", "list_directory",
 			"list_directory_with_sizes", "directory_tree", "search_files", "get_file_info", "list_allowed_directories"},
 		Setup: "Needs Node.js (npx).",
@@ -46,6 +47,7 @@ var Catalog = map[string]Manifest{
 	"sqlite": {
 		Name: "sqlite", Version: "1.0.0", Description: "Query a SQLite database in the workspace (mcp-server-sqlite)",
 		Command: "uvx", Args: []string{"mcp-server-sqlite@2025.4.25", "--db-path", "{workspace}/data.db"},
+		Permissions:   []string{"write"},
 		ReadOnlyTools: []string{"read_query", "list_tables", "describe_table"},
 		Setup:         "Needs uv (uvx). Edit args in the manifest to point at your database file.",
 	},
@@ -80,9 +82,10 @@ var Catalog = map[string]Manifest{
 	"memory": {
 		Name: "memory", Version: "1.0.0", Description: "Knowledge-graph memory kept in a local file (@modelcontextprotocol/server-memory)",
 		Command: "npx", Args: []string{"-y", "@modelcontextprotocol/server-memory@2.2.3"},
-		Env:           map[string]string{"MEMORY_FILE_PATH": "{workspace}/.kite/memory.jsonl"},
+		Env:           map[string]string{"MEMORY_FILE_PATH": "{workspace}/.kite-memory.jsonl"},
+		Permissions:   []string{"write"},
 		ReadOnlyTools: []string{"read_graph", "search_nodes", "open_nodes"},
-		Setup:         "Needs Node.js (npx). The graph is stored in .kite/memory.jsonl in the workspace.",
+		Setup:         "Needs Node.js (npx). The graph is stored in .kite-memory.jsonl in the workspace.",
 	},
 	"thinking": {
 		Name: "thinking", Version: "1.0.0", Description: "Step-by-step structured thinking (@modelcontextprotocol/server-sequential-thinking)",

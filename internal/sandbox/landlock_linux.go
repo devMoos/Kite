@@ -32,7 +32,9 @@ const landlockArg = "__kite_landlock"
 type landlockRules struct {
 	Write  []string `json:"write"`  // trees a command may change
 	Hidden []string `json:"hidden"` // files and trees it may not read
-	NoNet  bool     `json:"no_net"` // refuse TCP
+	// Guarded are paths inside a writable tree that stay read-only
+	Guarded []string `json:"guarded,omitempty"`
+	NoNet   bool     `json:"no_net"` // refuse TCP
 }
 
 const (
@@ -157,8 +159,40 @@ func landlockChild(encoded string, argv []string) error {
 		}
 	}
 	grant("/", llRead)
+	// write access goes around guarded paths the same way: a directory with
+	// one inside it is not allowed as a whole, its other entries are. Nothing
+	// new can then be created in that directory.
+	guarded := map[string]bool{}
+	for _, g := range rules.Guarded {
+		guarded[filepath.Clean(g)] = true
+	}
+	guardInside := func(dir string) bool {
+		for g := range guarded {
+			if under(g, dir) {
+				return true
+			}
+		}
+		return false
+	}
+	var grantWrite func(path string)
+	grantWrite = func(path string) {
+		if hidden[path] || guarded[path] {
+			return
+		}
+		if !onTheWay(path) && !guardInside(path) {
+			allow(path, all)
+			return
+		}
+		entries, err := os.ReadDir(path)
+		if err != nil {
+			return
+		}
+		for _, e := range entries {
+			grantWrite(filepath.Join(path, e.Name()))
+		}
+	}
 	for _, w := range rules.Write {
-		grant(filepath.Clean(w), all)
+		grantWrite(filepath.Clean(w))
 	}
 	if err := unix.Prctl(unix.PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0); err != nil {
 		return fmt.Errorf("no_new_privs: %w", err)
@@ -210,8 +244,19 @@ func (e *Executor) landlockWrap(argv []string) ([]string, error) {
 		return p
 	}
 	rules := landlockRules{NoNet: !e.AllowNetwork}
-	for _, w := range append([]string{e.Workspace.Root, "/tmp", "/var/tmp", "/dev", os.TempDir()}, e.writable()...) {
+	for _, w := range append(append(e.landlockWorkspace(), "/tmp", "/var/tmp", "/dev", os.TempDir()), e.writable()...) {
 		rules.Write = append(rules.Write, real(w))
+	}
+	if e.GuardReadOnly {
+		// Landlock only adds rights going down a tree, so a path that must
+		// stay read-only cannot lie below one that is writable: the child
+		// allows the entries around a guarded path one by one
+		root := real(e.Workspace.Root)
+		for _, p := range e.ReadOnly {
+			if rel, err := filepath.Rel(e.Workspace.Root, p); err == nil && e.Workspace.Contains(p) && rel != "." {
+				rules.Guarded = append(rules.Guarded, filepath.Join(root, rel))
+			}
+		}
 	}
 	dirs, files := e.hidden()
 	for _, h := range append(dirs, files...) {
@@ -220,6 +265,14 @@ func (e *Executor) landlockWrap(argv []string) ([]string, error) {
 		}
 	}
 	return landlockArgv(rules, argv)
+}
+
+// landlockWorkspace is what of the workspace a command may write.
+func (e *Executor) landlockWorkspace() []string {
+	if e.WorkspaceReadOnly {
+		return nil
+	}
+	return []string{e.Workspace.Root}
 }
 
 // landlockDetail describes what Landlock does on this kernel.
