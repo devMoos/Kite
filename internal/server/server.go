@@ -34,11 +34,13 @@ var webFS embed.FS
 
 // Server serves the API.
 type Server struct {
-	deps    agent.Deps
-	mu      sync.Mutex
-	runs    map[string]*run
-	broker  *broker
-	limiter *limiter
+	deps agent.Deps
+	mu   sync.Mutex
+	// apiRoutes are the patterns registered behind the key check, in order
+	apiRoutes []string
+	runs      map[string]*run
+	broker    *broker
+	limiter   *limiter
 	// failed counts requests without a valid key, per client address
 	failed  *limiter
 	streams streamTokens
@@ -108,7 +110,9 @@ func (s *Server) routes() {
 	})
 	m.HandleFunc("GET /oauth/callback", s.oauthCallback)
 	m.HandleFunc("POST /hooks/{name}", s.deliver)
+	m.HandleFunc("GET /openapi.json", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, s.openAPI()) })
 	api := func(pattern string, h http.HandlerFunc) {
+		s.apiRoutes = append(s.apiRoutes, pattern)
 		m.Handle(pattern, s.auth(h))
 	}
 	api("POST /sessions", s.idempotent(s.createSession))
@@ -407,10 +411,21 @@ func (s *Server) cancel(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) listSessions(w http.ResponseWriter, r *http.Request) {
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-	list, err := s.deps.Store.ListSessions(r.Context(), limit, apiKey(r).ID)
+	if limit > 500 {
+		limit = 500
+	}
+	list, next, err := s.deps.Store.ListSessionsPage(r.Context(), limit, apiKey(r).ID, r.URL.Query().Get("before"))
+	if errors.Is(err, store.ErrBadCursor) {
+		writeErr(w, 400, "before must be the Next-Cursor of an earlier page")
+		return
+	}
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
+	}
+	if next != "" {
+		// the body stays a plain list; the way to the next page is a header
+		w.Header().Set("Next-Cursor", next)
 	}
 	if list == nil {
 		list = []*store.Session{}
@@ -585,10 +600,18 @@ func (s *Server) sessionTrajectory(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) globalAudit(w http.ResponseWriter, r *http.Request) {
-	recs, err := s.deps.Store.ListAuditVisible(r.Context(), apiKey(r).ID, 500)
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	if limit <= 0 || limit > 1000 {
+		limit = 500
+	}
+	before, _ := strconv.ParseInt(r.URL.Query().Get("before"), 10, 64)
+	recs, next, err := s.deps.Store.ListAuditVisiblePage(r.Context(), apiKey(r).ID, limit, before)
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
+	}
+	if next > 0 {
+		w.Header().Set("Next-Cursor", strconv.FormatInt(next, 10))
 	}
 	writeJSON(w, 200, nonNil(recs))
 }

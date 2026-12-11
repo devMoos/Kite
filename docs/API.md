@@ -16,6 +16,8 @@ Every endpoint below needs `Authorization: Bearer <key>`. The only exceptions ar
 
 **Failed sign-ins.** Requests without a valid key are counted per client address (30 a minute); past that the address gets `429` before any key is checked.
 
+**OpenAPI.** `GET /openapi.json` (no key needed) is an OpenAPI 3.0 description of every route, built from the routes the server registers, with the least role each one needs (`x-kite-role`). Request and answer shapes are given for sessions, approvals, keys and audit; the other routes are listed with their parameters and described on this page.
+
 A Go client is in [`pkg/client`](../pkg/client).
 
 ## Sessions
@@ -48,7 +50,9 @@ Returns `201` and the session object:
 The object is taken before the task starts; follow `GET /sessions/{id}` or the event stream for its progress.
 
 ### `GET /sessions?limit=50`
-Lists recent sessions, newest first. Subagent sessions carry a `parent_id`.
+Lists recent sessions, newest change first (`limit` up to 500, default 20). Subagent sessions carry a `parent_id`.
+
+**Pages.** The body is a plain list. When there are more sessions, the answer carries a `Next-Cursor` header: pass its value as `before` to get the next page (`GET /sessions?limit=50&before=<cursor>`). No header means that was the last page. A session that changes between two calls can show up again on a later page; none goes missing. `GET /audit` works the same way (`limit` up to 1000, default 500).
 
 ### `GET /sessions/{id}`
 Returns `{"session": {…}, "busy": true|false}`. `{id}` can be a unique prefix.
@@ -252,7 +256,7 @@ Changing apps or creating skills runs commands or writes files on the Kite machi
 | `GET /sessions/{id}/audit` | the session's permission decisions |
 | `GET /sessions/{id}/trajectory` | re-checks the run's invariants from the stored event log: `ok, facts, rules, invariants, violations, program` (same as `kite check`) |
 | `GET /cost?days=30` | usage grouped by `total`, `model`, `provider`, `day` and `session` (calls, tokens, cached tokens, p95 latency, cost), plus `budget`: `daily_usd`, `per_task_usd`, `downgrade_at`, `spent_today`, and `keys`: for each active key the caller may see, `id`, `name`, `spent_today` and `budget_usd_daily` |
-| `GET /audit` | recent permission decisions across sessions |
+| `GET /audit?limit=&before=` | permission decisions across sessions, newest first, in pages (see Sessions) |
 | `GET /metrics` | the Prometheus text format: `kite_info`, `kite_sessions{status}`, `kite_runs_active`, `kite_approvals_waiting`, `kite_spend_usd_today`, `kite_budget_usd_daily`, `kite_model_calls_total{model}`, `kite_model_cost_usd_total{model}`, `kite_model_tokens_total{model,kind}`, `kite_model_latency_p95_ms{model}` (last 24 hours), `kite_provider_healthy{provider}`, `kite_audit_decisions_total{decision}`. Needs a key like every route (in Prometheus: `authorization: {credentials: kite_…}`); a limited key gets `403` |
 | `GET /models` | models with provider, id, context window, prices, tiers, `available` (key present) |
 | `GET /plugins` | installed MCP plugins and the catalog |
