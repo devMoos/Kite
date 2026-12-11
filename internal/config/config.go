@@ -181,11 +181,33 @@ type Config struct {
 	Server  Server              `yaml:"server"`
 	Updates Updates             `yaml:"updates"`
 	Plugins Plugins             `yaml:"plugins"`
+	Audit   Audit               `yaml:"audit,omitempty"`
 	// Bots are chat bots (Telegram, Discord, Slack) that start and follow
 	// tasks while `kite serve` runs.
 	Bots Bots `yaml:"bots,omitempty"`
 
 	path string
+}
+
+// Audit configures copies of the audit log kept somewhere else.
+type Audit struct {
+	// ExportTo is where `kite serve` sends the audit chain with a signed
+	// head: a directory (a new file each time) or an https address (one
+	// POST). Empty: no copies are made.
+	ExportTo string `yaml:"export_to,omitempty"`
+	// ExportEveryHours is how often (default 24).
+	ExportEveryHours int `yaml:"export_every_hours,omitempty"`
+	// ExportHeaders are sent to an https address; "secret:<name>" is read
+	// from the vault.
+	ExportHeaders map[string]string `yaml:"export_headers,omitempty"`
+}
+
+// ExportEvery is the interval between copies.
+func (a Audit) ExportEvery() time.Duration {
+	if a.ExportEveryHours <= 0 {
+		return 24 * time.Hour
+	}
+	return time.Duration(a.ExportEveryHours) * time.Hour
 }
 
 // Plugins configures MCP apps.

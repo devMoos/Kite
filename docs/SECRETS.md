@@ -57,3 +57,4 @@ Placeholders work in `http_request` and `run_shell` only. A secret goes over htt
 - The redactor matches known encodings of the value. A tool that transforms it another way (a hash, a different encoding) is not caught.
 - No OS keychain integration on macOS or Linux yet; the passphrase lock is the alternative.
 - Anyone who can run code as your user can read `master.key` unless a passphrase is set.
+- Copies of the database from before an update (`kite.db.before-schema-N`, next to `kite.db`) hold API key records and sessions as they were then. They hold no vault values. Kite keeps the newest two; `kite db prune-backups --keep 0` removes them.

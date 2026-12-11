@@ -230,6 +230,9 @@ func (s *Store) migrate(path string) error {
 			if _, err := s.db.Exec(`VACUUM INTO ?`, backup); err != nil {
 				return fmt.Errorf("copy the database before changing its schema: %w", err)
 			}
+			// a copy keeps what was deleted from the database later: only
+			// the newest two stay
+			_, _ = PruneSchemaBackups(path, KeepSchemaBackups)
 		}
 	}
 	if _, err := s.db.Exec(`CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at INTEGER NOT NULL)`); err != nil {
