@@ -87,7 +87,10 @@ type Client struct {
 	pending map[int64]chan rpcMessage
 	writeMu sync.Mutex
 	closed  chan struct{}
+	down    sync.Once
+	reason  string // why the client went down; read only after closed is closed
 	stderr  *tailBuffer
+	remote  *remote // set for a server reached over HTTP instead of started
 
 	ServerName string
 }
@@ -126,34 +129,48 @@ func StartCommand(ctx context.Context, name string, cmd *exec.Cmd, started func(
 	}
 	c := &Client{name: name, cmd: cmd, stdin: stdin, pending: map[int64]chan rpcMessage{}, closed: make(chan struct{}), stderr: tb}
 	go c.readLoop(stdout)
+	if err := c.handshake(ctx); err != nil {
+		_ = c.cmd.Process.Kill() // no grace for a server that never completed the handshake
+		c.Close()
+		return nil, fmt.Errorf("initialize plugin %s: %w%s", name, err, c.stderrHint())
+	}
+	return c, nil
+}
 
+// handshake is the initialize exchange every transport starts with.
+func (c *Client) handshake(ctx context.Context) error {
 	initCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	var initRes struct {
-		ServerInfo struct {
+		ProtocolVersion string `json:"protocolVersion"`
+		ServerInfo      struct {
 			Name    string `json:"name"`
 			Version string `json:"version"`
 		} `json:"serverInfo"`
 	}
-	err = c.call(initCtx, "initialize", map[string]any{
+	err := c.call(initCtx, "initialize", map[string]any{
 		"protocolVersion": ProtocolVersion,
 		"capabilities":    map[string]any{},
 		"clientInfo":      map[string]any{"name": "kite", "version": version.Version},
 	}, &initRes)
 	if err != nil {
-		_ = c.cmd.Process.Kill() // no grace for a server that never completed the handshake
-		c.Close()
-		return nil, fmt.Errorf("initialize plugin %s: %w%s", name, err, c.stderrHint())
+		return err
 	}
 	c.ServerName = initRes.ServerInfo.Name
-	if err := c.notify("notifications/initialized", map[string]any{}); err != nil {
-		c.Close()
-		return nil, err
+	if c.remote != nil {
+		// later requests name the revision the server chose, when Kite
+		// speaks it
+		c.remote.mu.Lock()
+		c.remote.proto = Negotiate(initRes.ProtocolVersion)
+		c.remote.mu.Unlock()
 	}
-	return c, nil
+	return c.notify("notifications/initialized", map[string]any{})
 }
 
 func (c *Client) stderrHint() string {
+	if c.stderr == nil {
+		return ""
+	}
 	s := strings.TrimSpace(c.stderr.String())
 	if s == "" {
 		return ""
@@ -173,34 +190,58 @@ func (c *Client) readLoop(r io.Reader) {
 		if err := json.Unmarshal([]byte(line), &msg); err != nil {
 			continue // servers sometimes log to stdout; ignore non-JSON lines
 		}
-		switch {
-		case msg.Method != "" && msg.ID != nil:
-			c.handleServerRequest(msg)
-		case msg.Method != "":
-			// notification from server: ignored
-		case msg.ID != nil:
-			var id int64
-			if err := json.Unmarshal(*msg.ID, &id); err != nil {
-				continue
-			}
-			c.mu.Lock()
-			ch := c.pending[id]
-			delete(c.pending, id)
-			c.mu.Unlock()
-			if ch != nil {
-				ch <- msg
-			}
+		c.dispatch(msg)
+	}
+	c.shutdown("plugin process exited")
+}
+
+// dispatch handles one message from the server.
+func (c *Client) dispatch(msg rpcMessage) {
+	switch {
+	case msg.Method != "" && msg.ID != nil:
+		c.handleServerRequest(msg)
+	case msg.Method != "":
+		// notification from server: ignored
+	case msg.ID != nil:
+		var id int64
+		if err := json.Unmarshal(*msg.ID, &id); err != nil {
+			return
+		}
+		c.mu.Lock()
+		ch := c.pending[id]
+		delete(c.pending, id)
+		c.mu.Unlock()
+		if ch != nil {
+			ch <- msg
 		}
 	}
-	// Mark the client dead before waking the callers: one that sees "process
-	// exited" and then asks Alive() must get false, or it will not restart.
-	close(c.closed)
+}
+
+// fail answers a waiting call with an error, if it still waits.
+func (c *Client) fail(id int64, reason string) {
 	c.mu.Lock()
-	for id, ch := range c.pending {
-		ch <- rpcMessage{Error: &rpcError{Code: -32000, Message: "plugin process exited"}}
-		delete(c.pending, id)
-	}
+	ch := c.pending[id]
+	delete(c.pending, id)
 	c.mu.Unlock()
+	if ch != nil {
+		ch <- rpcMessage{Error: &rpcError{Code: -32000, Message: reason}}
+	}
+}
+
+// shutdown marks the client dead and wakes every waiting call. The mark comes
+// first: a caller that sees the error and then asks Alive() must get false,
+// or the plugin will not be started again.
+func (c *Client) shutdown(reason string) {
+	c.down.Do(func() {
+		c.reason = reason // written before the close that lets it be read
+		close(c.closed)
+		c.mu.Lock()
+		for id, ch := range c.pending {
+			ch <- rpcMessage{Error: &rpcError{Code: -32000, Message: reason}}
+			delete(c.pending, id)
+		}
+		c.mu.Unlock()
+	})
 }
 
 func (c *Client) handleServerRequest(msg rpcMessage) {
@@ -220,6 +261,9 @@ func (c *Client) write(v any) error {
 	data, err := json.Marshal(v)
 	if err != nil {
 		return err
+	}
+	if c.remote != nil {
+		return c.remote.send(c, data)
 	}
 	c.writeMu.Lock()
 	defer c.writeMu.Unlock()
@@ -259,6 +303,9 @@ func (c *Client) call(ctx context.Context, method string, params, out any) error
 		_ = c.notify("notifications/cancelled", map[string]any{"requestId": id, "reason": "cancelled by kite"})
 		return ctx.Err()
 	case <-c.closed:
+		if c.remote != nil {
+			return errors.New(c.reason)
+		}
 		return errors.New("plugin process exited" + c.stderrHint())
 	}
 }
@@ -336,6 +383,10 @@ func (c *Client) CallTool(ctx context.Context, name string, args json.RawMessage
 
 // Close stops the server.
 func (c *Client) Close() error {
+	if c.remote != nil {
+		c.remote.close(c)
+		return nil
+	}
 	_ = c.stdin.Close()
 	done := make(chan struct{})
 	go func() {

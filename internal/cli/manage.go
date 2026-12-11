@@ -769,7 +769,7 @@ func cmdPlugin(ctx context.Context, app *App, args []string) error {
 		tw := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
 		fmt.Fprintln(tw, "NAME\tENABLED\tPERMISSIONS\tCOMMAND")
 		for _, m := range ms {
-			fmt.Fprintf(tw, "%s\t%v\t%s\t%s\n", m.Name, m.Enabled, strings.Join(m.Permissions, ","), truncate(m.Command+" "+strings.Join(m.Args, " "), 60))
+			fmt.Fprintf(tw, "%s\t%v\t%s\t%s\n", m.Name, m.Enabled, strings.Join(m.Permissions, ","), truncate(pluginTarget(m), 60))
 		}
 		return tw.Flush()
 	case "catalog":
@@ -785,6 +785,8 @@ func cmdPlugin(ctx context.Context, app *App, args []string) error {
 		perms := fs.String("permissions", "", "comma-separated permissions, e.g. network,secrets:my_token")
 		env := fs.String("env", "", "comma-separated KEY=value (use secret:<name> for vault secrets)")
 		readonly := fs.String("readonly", "", "comma-separated tools that may run without approval")
+		remoteURL := fs.String("url", "", "address of an MCP server reached over HTTP (instead of --command)")
+		headers := fs.String("header", "", "comma-separated Name=value sent to --url (use secret:<name> for vault secrets)")
 		pos, err := parseFlags(fs, args[1:])
 		if err != nil {
 			return err
@@ -794,7 +796,25 @@ func cmdPlugin(ctx context.Context, app *App, args []string) error {
 		}
 		name := pos[0]
 		var m mcp.Manifest
-		if *command != "" {
+		if *remoteURL != "" {
+			m = mcp.Manifest{Name: name, Version: "1.0.0", URL: *remoteURL, Permissions: splitList(*perms), ReadOnlyTools: splitList(*readonly)}
+			if !m.NeedsNetwork() {
+				m.Permissions = append([]string{"network"}, m.Permissions...)
+			}
+			for _, kv := range splitList(*headers) {
+				k, v, ok := strings.Cut(kv, "=")
+				if !ok {
+					return fmt.Errorf("--header entries must be Name=value")
+				}
+				if m.Headers == nil {
+					m.Headers = map[string]string{}
+				}
+				m.Headers[k] = v
+			}
+			if *command != "" {
+				return fmt.Errorf("give --command or --url, not both")
+			}
+		} else if *command != "" {
 			m = mcp.Manifest{Name: name, Version: "1.0.0", Command: *command, Args: splitList(*argList), Permissions: splitList(*perms), ReadOnlyTools: splitList(*readonly)}
 			if *env != "" {
 				m.Env = map[string]string{}
@@ -809,7 +829,7 @@ func cmdPlugin(ctx context.Context, app *App, args []string) error {
 		} else {
 			cat, ok := mcp.Catalog[name]
 			if !ok {
-				return fmt.Errorf("%q is not in the catalog (%s); for a custom server use --command", name, strings.Join(mcp.CatalogNames(), ", "))
+				return fmt.Errorf("%q is not in the catalog (%s); for a custom server use --command or --url", name, strings.Join(mcp.CatalogNames(), ", "))
 			}
 			m = cat
 		}
@@ -892,8 +912,21 @@ func findPlugin(app *App, name string) (*mcp.Manifest, error) {
 	return nil, fmt.Errorf("plugin %q is not installed", name)
 }
 
+// pluginTarget is what a plugin is: the command that starts it or the address
+// it is reached at.
+func pluginTarget(m *mcp.Manifest) string {
+	if m.URL != "" {
+		return m.URL
+	}
+	return m.Command + " " + strings.Join(m.Args, " ")
+}
+
 func printPermissions(m *mcp.Manifest) {
-	fmt.Printf("  command:      %s %s\n", m.Command, strings.Join(m.Args, " "))
+	if m.URL != "" {
+		fmt.Printf("  url:          %s\n", m.URL)
+	} else {
+		fmt.Printf("  command:      %s %s\n", m.Command, strings.Join(m.Args, " "))
+	}
 	perms := strings.Join(m.Permissions, ", ")
 	if perms == "" {
 		perms = "none"

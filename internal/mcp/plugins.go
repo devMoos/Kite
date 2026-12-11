@@ -36,10 +36,15 @@ import (
 //	tools: [create_issue, create_pull_request, list_repos]     # empty = all
 //	readonly_tools: [list_repos, get_issue]                    # run without approval
 type Manifest struct {
-	Name          string            `yaml:"name" json:"name"`
-	Version       string            `yaml:"version" json:"version"`
-	Description   string            `yaml:"description,omitempty" json:"description,omitempty"`
-	Command       string            `yaml:"command" json:"command"`
+	Name        string `yaml:"name" json:"name"`
+	Version     string `yaml:"version" json:"version"`
+	Description string `yaml:"description,omitempty" json:"description,omitempty"`
+	Command     string `yaml:"command,omitempty" json:"command"`
+	// URL reaches a server over Streamable HTTP instead of starting one:
+	// set it or Command, not both. Headers are sent with every request; a
+	// value "secret:<name>" is read from the vault.
+	URL           string            `yaml:"url,omitempty" json:"url,omitempty"`
+	Headers       map[string]string `yaml:"headers,omitempty" json:"headers,omitempty"`
 	Args          []string          `yaml:"args,omitempty" json:"args,omitempty"`
 	Env           map[string]string `yaml:"env,omitempty" json:"env,omitempty"`
 	Permissions   []string          `yaml:"permissions,omitempty" json:"permissions,omitempty"`
@@ -104,12 +109,33 @@ func (m *Manifest) Validate() error {
 	if m.Isolation != "" && m.Isolation != "none" {
 		return errors.New("plugin isolation must be empty or none")
 	}
-	if m.Command == "" {
-		return errors.New("plugin command is required")
+	switch {
+	case m.Command == "" && m.URL == "":
+		return errors.New("plugin command or url is required")
+	case m.Command != "" && m.URL != "":
+		return errors.New("a plugin has a command or a url, not both")
+	case m.Command != "" && len(m.Headers) > 0:
+		return errors.New("headers belong to a plugin with a url")
 	}
 	declared := map[string]bool{}
 	for _, s := range m.Secrets() {
 		declared[s] = true
+	}
+	if m.URL != "" {
+		if err := checkRemoteURL(m.URL); err != nil {
+			return err
+		}
+		if len(m.Args) > 0 || len(m.Env) > 0 {
+			return errors.New("args and env belong to a plugin with a command")
+		}
+		if !m.NeedsNetwork() {
+			return errors.New("a plugin with a url uses the network: add \"network\" to its permissions")
+		}
+		for k, v := range m.Headers {
+			if s, ok := strings.CutPrefix(v, "secret:"); ok && !declared[s] {
+				return fmt.Errorf("header %s uses secret %q which is not declared in permissions (add \"secrets:%s\")", k, s, s)
+			}
+		}
 	}
 	for k, v := range m.Env {
 		if s, ok := strings.CutPrefix(v, "secret:"); ok && !declared[s] {
@@ -409,7 +435,13 @@ func (m *Manager) start(ctx context.Context, man *Manifest, ws *sandbox.Workspac
 		}
 		args[i] = a
 	}
-	c, err := m.launch(ctx, man, args, env, ws)
+	var c *Client
+	var err error
+	if man.URL != "" {
+		c, err = m.connect(ctx, man, secrets)
+	} else {
+		c, err = m.launch(ctx, man, args, env, ws)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -606,4 +638,22 @@ func (m *Manager) prepare(ws *sandbox.Workspace) {
 		ex := &sandbox.Executor{Workspace: ws, Isolation: m.iso.Mode, Hidden: m.iso.Hidden, Writable: m.iso.Writable}
 		_, _ = ex.Plan() // an error comes back from launch, with the plugin's name
 	})
+}
+
+// connect reaches a plugin that is a server somewhere else. There is no
+// process of Kite's to isolate: what the server can do is its own affair, and
+// what it is sent is the tool arguments and the headers of its manifest.
+func (m *Manager) connect(ctx context.Context, man *Manifest, secrets SecretLookup) (*Client, error) {
+	headers := map[string]string{}
+	for k, v := range man.Headers {
+		if name, ok := strings.CutPrefix(v, "secret:"); ok {
+			val, found := secrets(name)
+			if !found {
+				return nil, fmt.Errorf("plugin %s needs secret %q: run `kite secrets set %s`", man.Name, name, name)
+			}
+			v = val
+		}
+		headers[k] = v
+	}
+	return Connect(ctx, man.Name, man.URL, headers)
 }
