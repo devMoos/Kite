@@ -6,13 +6,10 @@ package server
 
 import (
 	"context"
-	"crypto/sha256"
 	"embed"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"net"
 	"net/http"
@@ -114,7 +111,7 @@ func (s *Server) routes() {
 	api := func(pattern string, h http.HandlerFunc) {
 		m.Handle(pattern, s.auth(h))
 	}
-	api("POST /sessions", s.createSession)
+	api("POST /sessions", s.idempotent(s.createSession))
 	api("GET /sessions", s.listSessions)
 	api("GET /sessions/{id}", s.getSession)
 	api("POST /sessions/{id}/messages", s.postMessage)
@@ -223,53 +220,12 @@ type createReq struct {
 }
 
 func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
-	// the body is hashed while it is decoded, for Idempotency-Key below
-	sum := sha256.New()
-	in := io.TeeReader(http.MaxBytesReader(w, r.Body, 1<<20), sum)
 	var req createReq
-	if err := json.NewDecoder(in).Decode(&req); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
 		writeErr(w, 400, "invalid JSON: "+err.Error())
 		return
 	}
-	_, _ = io.Copy(io.Discard, in) // whatever follows the JSON value belongs to the hash too
-	body := hex.EncodeToString(sum.Sum(nil))
-	// Idempotency-Key: a retry of the same request gets the session the
-	// first one made, not a second run
-	idem := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
-	if len(idem) > 200 {
-		writeErr(w, 400, "Idempotency-Key is longer than 200 characters")
-		return
-	}
-	var entry *idemEntry
-	if idem != "" {
-		idem = apiKey(r).ID + "\x00" + idem
-		for entry == nil {
-			e, first := s.idem.begin(idem, body)
-			if first {
-				entry = e
-				break
-			}
-			select {
-			case <-e.done:
-			case <-r.Context().Done():
-				return
-			}
-			if !e.ok {
-				continue // the first request failed and was forgotten: this one is the first now
-			}
-			if e.body != body {
-				writeErr(w, 422, "this Idempotency-Key was already used with a different request")
-				return
-			}
-			w.Header().Set("Idempotent-Replay", "true")
-			writeJSON(w, 201, e.sess)
-			return
-		}
-	}
 	_, sess, code, err := s.launch(r.Context(), req, apiKey(r).ID)
-	if entry != nil {
-		s.idem.finish(idem, entry, sess, err == nil)
-	}
 	if err != nil {
 		writeErr(w, code, err.Error())
 		return

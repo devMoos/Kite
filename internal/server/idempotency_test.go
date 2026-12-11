@@ -55,9 +55,6 @@ func TestIdempotencyKeyAndV1(t *testing.T) {
 	if code != 201 || again != first || replay != "true" {
 		t.Fatalf("the retry made another session: %d %q (first %q) replay %q", code, again, first, replay)
 	}
-	if code, _, _ := post(token, "/sessions", "retry-1", map[string]any{"workspace": ws, "mode": "cheap"}); code != 422 {
-		t.Fatalf("the same key with another body: %d", code)
-	}
 	if _, id, _ := post(other, "/sessions", "retry-1", body); id == "" || id == first {
 		t.Fatalf("another API key shares the idempotency key: %q", id)
 	}

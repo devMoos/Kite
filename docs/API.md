@@ -6,7 +6,7 @@ Every endpoint below needs `Authorization: Bearer <key>`. The only exceptions ar
 
 **Versioned paths.** Every route is also served under `/v1` (`/v1/sessions` is `/sessions`). New clients should use `/v1`; the paths without it stay as aliases.
 
-**Retries.** `POST /sessions` takes an `Idempotency-Key` header (up to 200 characters). A second request with the same key and the same body, from the same API key, answers with the session the first one made and the header `Idempotent-Replay: true`, and starts nothing. The same key with another body gets `422`. A request that failed is forgotten, so it can be retried. Keys are remembered for 24 hours, in memory: a restart of the server forgets them.
+**Retries.** `POST /sessions` takes an `Idempotency-Key` header (up to 200 characters). A second request with the same key, from the same API key, gets the answer of the first one again with the header `Idempotent-Replay: true`, and starts nothing. The key alone identifies the request, so use a new one for every new task. A request that failed is forgotten, so it can be retried. Keys are remembered for 24 hours, in memory: a restart of the server forgets them.
 
 **Who sees what.** A session belongs to the API key that created it. Every `/sessions/{id}…` route answers `404` to any other key, the same as for an id that does not exist. `GET /sessions`, `/notifications`, `/audit`, `/stats` and `/cost` cover the caller's own sessions plus those nobody owns (runs started with `kite run` on the same machine).
 
