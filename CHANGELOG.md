@@ -4,6 +4,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.3.8] - 2026-12-11
+
+### Changed
+
+- **A new trailer.** Sharper lines ("Most agents say done. Kite does the work, then proves it."), crisp type on white with no grain, the app in its current look, and the logos of Gemini, OpenCode Go and LM Studio among the models. 54 seconds, 5.5 MB, in the app and the README.
+
 ## [0.3.7] - 2026-12-11
 
 ### Fixed
@@ -118,7 +124,8 @@ The first published release.
 - **SDKs.** Go client in `pkg/client`; TypeScript SDK `@devmoos/kite-sdk`.
 - **Distribution.** Binaries for Linux, macOS and Windows (amd64, arm64); `kite.exe` with icon, version information and manifest; install scripts for shell and PowerShell; container image `ghcr.io/devmoos/kite`.
 
-[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.7...HEAD
+[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.8...HEAD
+[0.3.8]: https://github.com/devmoos/kite/compare/v0.3.7...v0.3.8
 [0.3.7]: https://github.com/devmoos/kite/compare/v0.3.6...v0.3.7
 [0.3.6]: https://github.com/devmoos/kite/compare/v0.3.5...v0.3.6
 [0.3.5]: https://github.com/devmoos/kite/compare/v0.3.4...v0.3.5
