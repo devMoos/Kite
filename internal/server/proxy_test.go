@@ -5,11 +5,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/devmoos/kite/internal/agent"
 	"github.com/devmoos/kite/internal/config"
 	"github.com/devmoos/kite/internal/store"
+	"github.com/devmoos/kite/internal/vault"
 )
 
 // Behind a trusted proxy, failed sign-ins are counted for the client the
@@ -28,7 +30,8 @@ func TestTrustedProxyCountsTheRealClient(t *testing.T) {
 		if _, _, err := st.CreateAPIKey(context.Background(), "k"); err != nil {
 			t.Fatal(err)
 		}
-		return New(agent.Deps{Config: cfg, Store: st, KiteDir: t.TempDir()})
+		dir := t.TempDir()
+		return New(agent.Deps{Config: cfg, Store: st, KiteDir: dir, Vault: vault.Open(dir)})
 	}
 	get := func(s *Server, peer, xff string) int {
 		req := httptest.NewRequest("GET", "/sessions", nil)
@@ -95,8 +98,28 @@ func TestTrustedProxyCountsTheRealClient(t *testing.T) {
 	req := httptest.NewRequest("GET", "/", nil)
 	req.RemoteAddr = "127.0.0.1:5000"
 	req.Header.Set("X-Forwarded-For", "127.0.0.1")
-	if localRequest(req) {
+	if l.localRequest(req) {
 		t.Fatal("a forwarded request counted as local")
+	}
+	// nor does one the proxy sent without the header: a trusted proxy is
+	// never this machine
+	bare := httptest.NewRequest("PUT", "/secrets/x", strings.NewReader(`{"value":"v"}`))
+	bare.RemoteAddr = "127.0.0.1:5000"
+	if l.localRequest(bare) {
+		t.Fatal("a request from a trusted proxy on loopback counted as local")
+	}
+	_, token, _ := l.deps.Store.CreateAPIKey(context.Background(), "p")
+	bare.Header.Set("Authorization", "Bearer "+token)
+	rec := httptest.NewRecorder()
+	l.Handler().ServeHTTP(rec, bare)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("PUT /secrets/x through a trusted proxy on loopback: %d %s", rec.Code, rec.Body)
+	}
+	// without trusted proxies a bare loopback request is still local
+	plain := httptest.NewRequest("GET", "/", nil)
+	plain.RemoteAddr = "127.0.0.1:5000"
+	if !n.localRequest(plain) {
+		t.Fatal("a loopback request stopped being local")
 	}
 	if got := l.clientIP(req); got != "127.0.0.1" {
 		t.Fatalf("clientIP = %s", got)

@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -251,8 +252,37 @@ func findCycle(skip func(from, to State) bool) string {
 // to moves the run's state machine and reports a refused move as a warning
 // event: a transition the machine does not allow is a bug worth seeing in the
 // run's log, not something to drop.
-func (a *Agent) to(next State, reason string) {
+func (a *Agent) to(next State, reason string) bool {
 	if err := a.fsm.To(next, reason); err != nil {
 		a.emit("warning", map[string]any{"message": "state machine: " + err.Error()})
+		return false
+	}
+	return true
+}
+
+// finish ends the run in done or unverified. When the machine refuses that
+// move the run has not finished the way it claims: it is failed, with the
+// reason, and the caller gets an error instead of a success.
+func (a *Agent) finish(next State, reason string) error {
+	from := a.fsm.State
+	if a.to(next, reason) {
+		return nil
+	}
+	why := fmt.Sprintf("the run could not end as %s from %s", next, from)
+	a.fsm.Fail(why)
+	return errors.New("stopped: " + why)
+}
+
+// Fail ends a run that is not over yet in failed, whatever the transition
+// relation says: it is the way out when a move was refused.
+func (f *FSM) Fail(reason string) {
+	if f.State.Terminal() {
+		return
+	}
+	t := Transition{From: f.State, To: StateFailed, Reason: reason, Step: f.Steps}
+	f.State = StateFailed
+	f.History = append(f.History, t)
+	if f.OnTransition != nil {
+		f.OnTransition(t)
 	}
 }

@@ -245,12 +245,13 @@ Changing apps or creating skills runs commands or writes files on the Kite machi
 | `GET /sessions/{id}/diff` | `files[{path, added, removed, created, diff}]` |
 | `GET /sessions/{id}/audit` | the session's permission decisions |
 | `GET /sessions/{id}/trajectory` | re-checks the run's invariants from the stored event log: `ok, facts, rules, invariants, violations, program` (same as `kite check`) |
-| `GET /cost?days=30` | usage grouped by `total`, `model`, `provider`, `day` and `session` (calls, tokens, cached tokens, p95 latency, cost), plus `budget`: `daily_usd`, `per_task_usd`, `downgrade_at`, `spent_today` |
+| `GET /cost?days=30` | usage grouped by `total`, `model`, `provider`, `day` and `session` (calls, tokens, cached tokens, p95 latency, cost), plus `budget`: `daily_usd`, `per_task_usd`, `downgrade_at`, `spent_today`, and `keys`: for each active key the caller may see, `id`, `name`, `spent_today` and `budget_usd_daily` |
 | `GET /audit` | recent permission decisions across sessions |
 | `GET /models` | models with provider, id, context window, prices, tiers, `available` (key present) |
 | `GET /plugins` | installed MCP plugins and the catalog |
 | `GET /keys` | API keys (name, prefix, created, last used, revoked, `limited`, `created_by`); never the key itself. A limited key sees only itself |
 | `POST /keys` | body `{"name": "ci"}`: creates a key, returns `{"key": {…}, "token": "kite_…"}`. The token is shown only once. A key made this way is **limited**: it works for sessions and everything else, but `POST /keys`, revoking and `DELETE /guards` answer `403` for it. Keys made with `kite keys create` are not limited |
+| `POST /keys/{id}/budget` | body `{"budget_usd_daily": 5}`: the most the runs of that key may spend in one day; `0` removes the limit. Not for limited keys. A key over its limit gets `402` from `POST /sessions`, and its running sessions stop before their next model call |
 | `POST /keys/{id}/revoke` | revokes a key by id or prefix (`409` for the key making the request). Stream tokens the key asked for stop working with it |
 | `GET /memory?workspace=/path` | persistent memory entries for a project |
 | `GET /files?workspace=/path&q=text` | up to 20 file paths in the project that match `q`, for `@` mentions in the dashboard. Names only, never contents; hidden files and dependency folders are skipped |

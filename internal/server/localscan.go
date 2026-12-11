@@ -147,7 +147,7 @@ func localReady(c *config.Config) bool {
 // getLocal answers GET /setup/local: the model servers found running on
 // this computer, and the configured keyless ones.
 func (s *Server) getLocal(w http.ResponseWriter, r *http.Request) {
-	if !setupLocal(w, r) {
+	if !s.setupLocal(w, r) {
 		return
 	}
 	cfgMu.Lock()
@@ -179,7 +179,7 @@ func (s *Server) getLocal(w http.ResponseWriter, r *http.Request) {
 // the agent's ordinary tiers; left out, they do when no cloud model is
 // ready, so that Kite works at once.
 func (s *Server) useLocal(w http.ResponseWriter, r *http.Request) {
-	if !setupLocal(w, r) {
+	if !s.setupLocal(w, r) {
 		return
 	}
 	var req struct {

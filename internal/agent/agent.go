@@ -798,6 +798,10 @@ func (a *Agent) run(ctx context.Context, input string) (*Result, error) {
 			a.to(StateFailed, why)
 			return res, fmt.Errorf("stopped: %s", why)
 		}
+		if over, why := a.keyOverBudget(ctx); over {
+			a.to(StateFailed, why)
+			return res, fmt.Errorf("stopped: %s", why)
+		}
 		if !a.fsm.Step() {
 			a.to(StateFailed, "step limit reached")
 			return res, fmt.Errorf("stopped after %d steps (agent.max_steps)", a.fsm.Bounds.MaxSteps)
@@ -845,13 +849,19 @@ func (a *Agent) run(ctx context.Context, input string) (*Result, error) {
 				res.VerifyReport = rep.Text
 				res.Verified = rep.OK && rep.Checked > 0
 				if res.Verified {
-					a.to(StateDone, rep.Summary)
+					if err := a.finish(StateDone, rep.Summary); err != nil {
+						res.Verified = false
+						return res, err
+					}
 					return res, nil
 				}
 				if rep.OK {
 					// Nothing failed because nothing was checked. That is not a verification.
 					a.emit("verify_vacuous", map[string]any{"reason": rep.Summary})
-					a.to(StateUnverified, rep.Summary)
+					if err := a.finish(StateUnverified, rep.Summary); err != nil {
+						res.Verified = false
+						return res, err
+					}
 					return res, nil
 				}
 				a.failures++
@@ -871,7 +881,10 @@ func (a *Agent) run(ctx context.Context, input string) (*Result, error) {
 				a.to(StateVerify, "model reports completion")
 				res.VerifyReport = a.lastVerify
 				res.Verified = true
-				a.to(StateDone, "verified earlier in this run; no changes since")
+				if err := a.finish(StateDone, "verified earlier in this run; no changes since"); err != nil {
+					res.Verified = false
+					return res, err
+				}
 				return res, nil
 			}
 			reason := "nothing to verify"
@@ -882,7 +895,10 @@ func (a *Agent) run(ctx context.Context, input string) (*Result, error) {
 				reason = "no verification planned for this kind of task"
 			}
 			a.emit("verify_vacuous", map[string]any{"reason": reason})
-			a.to(StateUnverified, reason)
+			if err := a.finish(StateUnverified, reason); err != nil {
+				res.Verified = false
+				return res, err
+			}
 			return res, nil
 		}
 

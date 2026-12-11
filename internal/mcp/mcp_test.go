@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -308,6 +309,27 @@ func TestNegotiate(t *testing.T) {
 	for client, want := range map[string]string{ProtocolVersion: ProtocolVersion, "2024-11-05": "2024-11-05", "": ProtocolVersion, "1999-01-01": ProtocolVersion, "2099-01-01": ProtocolVersion} {
 		if got := Negotiate(client); got != want {
 			t.Errorf("Negotiate(%q) = %q, want %q", client, got, want)
+		}
+	}
+}
+
+// Every catalog plugin that is fetched by npx or uvx names an exact version:
+// what runs is what was reviewed, not whatever the registry serves that day.
+func TestCatalogPluginsArePinned(t *testing.T) {
+	exact := regexp.MustCompile(`^(@[a-z0-9-]+/)?[a-z0-9-]+@[0-9]+\.[0-9]+\.[0-9]+$`)
+	for name, man := range Catalog {
+		if man.Command != "npx" && man.Command != "uvx" {
+			continue
+		}
+		pkg := ""
+		for _, a := range man.Args {
+			if a != "-y" {
+				pkg = a
+				break
+			}
+		}
+		if !exact.MatchString(pkg) {
+			t.Errorf("catalog plugin %s runs %q, which is not pinned to an exact version", name, pkg)
 		}
 	}
 }

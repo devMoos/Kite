@@ -4,22 +4,33 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.3.11] - 2026-12-11
+
 ### Added
 
+- **A daily budget per API key.** `kite keys budget <id> <usd>` (or `POST /keys/{id}/budget`) sets the most the runs of one key may spend in a day. A key over its limit gets `402` when it starts a session, and its running sessions stop before their next model call: the spend is read from the usage table each time, so runs that share a key stop each other and together pass the limit by at most the one call each has in flight. `GET /cost` lists spend and limit per key, and `kite keys list` shows the limit.
+- **Signed build provenance and an SBOM for releases.** Every release file gets an attestation (`gh attestation verify <file> --repo devmoos/kite`), and the release carries `kite.cdx.json` with every Go module in the build.
+- **`govulncheck` in CI**, the standard library included.
+
 - **HTTPS and reverse proxies for `kite serve`.** `server.tls_cert` and `server.tls_key` (or `--tls-cert`, `--tls-key`) serve HTTPS. `server.trusted_proxies` names the proxies whose `X-Forwarded-For` is read, so failed sign-ins are counted per real client instead of locking everyone behind the proxy out together; from any other peer the header is ignored, and local-only routes never follow it. Requests, idle connections and answers now have time limits; event streams stay open.
-- **A time limit for plugin tool calls.** A call an MCP server never answers is given up after 120 seconds, or after `call_timeout` seconds from the plugin\x27s manifest. The server is told the call was cancelled and the model gets an error it can act on.
+- **A time limit for plugin tool calls.** A call an MCP server never answers is given up after 120 seconds, or after `call_timeout` seconds from the plugin's manifest. The server is told the call was cancelled and the model gets an error it can act on.
 
 ### Changed
 
-- **MCP versions.** Kite tells MCP servers its real version instead of 0.1.0. Its own MCP server answers in the client\x27s protocol revision only when it supports it (2025-06-18, 2025-03-26, 2024-11-05) and in its own otherwise.
+- **A trusted proxy is never "this machine".** A request from an address in `server.trusted_proxies` no longer counts as local, even from loopback without `X-Forwarded-For`. A proxy on the same host could otherwise open the local-only routes (secrets, connections, settings) to remote clients.
+- **A renewed TLS certificate is picked up without a restart**, and `kite serve` accepts TLS 1.2 or newer only.
+- **A run cannot end as done when its state machine refuses the move.** It fails with the reason instead of reporting success.
+- **Catalog plugins are pinned.** Every plugin `kite plugin add` installs now runs an exact version of its package or image instead of the latest one.
+- **Releases use the newest Go patch release.** They were built with Go 1.26.0, which lacks later security fixes to the standard library; CI and the release now take the latest 1.26.x.
+- **MCP versions.** Kite tells MCP servers its real version instead of 0.1.0. Its own MCP server answers in the client's protocol revision only when it supports it (2025-06-18, 2025-03-26, 2024-11-05) and in its own otherwise.
 - **Security policy.** The supported version is the latest release, with what happens after 1.0 and how a coordinated disclosure is timed.
-- A move the run\x27s state machine refuses is now a warning event in the run instead of being dropped.
+- A move the run's state machine refuses is now a warning event in the run instead of being dropped.
 
 ## [0.3.10] - 2026-12-11
 
 ### Added
 
-- **Composio.** One more service under Integrations: paste a Composio project key and the agent can search its toolkits (GitHub, Gmail, Notion, Salesforce and hundreds more), read a tool\x27s argument schema and run it with `api__composio__execute_tool`, as the accounts you connected in Composio. Looking things up is free to do; running a tool asks you first, like every operation that changes data.
+- **Composio.** One more service under Integrations: paste a Composio project key and the agent can search its toolkits (GitHub, Gmail, Notion, Salesforce and hundreds more), read a tool's argument schema and run it with `api__composio__execute_tool`, as the accounts you connected in Composio. Looking things up is free to do; running a tool asks you first, like every operation that changes data.
 
 ## [0.3.9] - 2026-12-11
 
@@ -148,7 +159,8 @@ The first published release.
 - **SDKs.** Go client in `pkg/client`; TypeScript SDK `@devmoos/kite-sdk`.
 - **Distribution.** Binaries for Linux, macOS and Windows (amd64, arm64); `kite.exe` with icon, version information and manifest; install scripts for shell and PowerShell; container image `ghcr.io/devmoos/kite`.
 
-[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.10...HEAD
+[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.11...HEAD
+[0.3.11]: https://github.com/devmoos/kite/compare/v0.3.10...v0.3.11
 [0.3.10]: https://github.com/devmoos/kite/compare/v0.3.9...v0.3.10
 [0.3.9]: https://github.com/devmoos/kite/compare/v0.3.8...v0.3.9
 [0.3.8]: https://github.com/devmoos/kite/compare/v0.3.7...v0.3.8

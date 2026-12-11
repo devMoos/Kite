@@ -122,6 +122,7 @@ func (s *Server) routes() {
 	api("GET /keys", s.keys)
 	api("POST /keys", s.createKey)
 	api("POST /keys/{id}/revoke", s.revokeKey)
+	api("POST /keys/{id}/budget", s.keyBudget)
 	api("GET /memory", s.memoryList)
 	api("GET /files", s.listFiles)
 	api("POST /auth/stream-token", s.streamToken)
@@ -237,6 +238,9 @@ func (s *Server) launch(ctx context.Context, req createReq, keyID string) (*run,
 	}
 	if err := s.checkWorkspace(req.Workspace); err != nil {
 		return fail(400, "%s", err.Error())
+	}
+	if why := s.keyOverBudget(ctx, keyID); why != "" {
+		return fail(402, "%s; raise it with: kite keys budget <id> <usd>", why)
 	}
 	cfg := s.deps.Config
 	if req.Permission == "" {
@@ -598,6 +602,7 @@ func (s *Server) globalCost(w http.ResponseWriter, r *http.Request) {
 	today, _ := s.deps.Store.SpentSince(r.Context(), time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()))
 	b := s.deps.Config.Budget
 	out["budget"] = map[string]any{"daily_usd": b.DailyUSD, "per_task_usd": b.PerTaskUSD, "downgrade_at": b.DowngradeAt, "spent_today": today}
+	out["keys"] = s.keySpend(r, startOfToday(now))
 	writeJSON(w, 200, out)
 }
 
@@ -647,7 +652,7 @@ func (s *Server) plugins(w http.ResponseWriter, r *http.Request) {
 		c := mcp.Catalog[n]
 		info = append(info, entry{Name: n, Description: c.Description, Setup: c.Setup, Permissions: nonNil(c.Permissions), Secrets: nonNil(c.Secrets())})
 	}
-	writeJSON(w, 200, map[string]any{"installed": nonNil(ms), "catalog": mcp.CatalogNames(), "catalog_info": info, "local": localRequest(r)})
+	writeJSON(w, 200, map[string]any{"installed": nonNil(ms), "catalog": mcp.CatalogNames(), "catalog_info": info, "local": s.localRequest(r)})
 }
 
 // A key made over the API is limited: it sees only itself and cannot make or
@@ -700,6 +705,68 @@ func (s *Server) createKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 201, map[string]any{"key": k, "token": token})
+}
+
+// keyOverBudget is the reason a key may start no more runs today, or "".
+func (s *Server) keyOverBudget(ctx context.Context, keyID string) string {
+	if keyID == "" {
+		return ""
+	}
+	limit, spent, err := s.deps.Store.KeyBudget(ctx, keyID, startOfToday(time.Now()))
+	if err != nil || limit <= 0 || spent < limit {
+		return ""
+	}
+	return fmt.Sprintf("the daily budget of this API key, %s, is reached (spent %s today)", cost.Format(limit), cost.Format(spent))
+}
+
+func startOfToday(now time.Time) time.Time {
+	return time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+}
+
+// keySpend is what each key the caller may see has spent today, with its
+// limit. A limited key sees only itself.
+func (s *Server) keySpend(r *http.Request, since time.Time) []map[string]any {
+	out := []map[string]any{}
+	ks, err := s.deps.Store.ListAPIKeys(r.Context())
+	if err != nil {
+		return out
+	}
+	cur := apiKey(r)
+	for _, k := range ks {
+		if k.Revoked || (cur != nil && cur.Limited && cur.ID != k.ID) {
+			continue
+		}
+		_, spent, err := s.deps.Store.KeyBudget(r.Context(), k.ID, since)
+		if err != nil {
+			continue
+		}
+		out = append(out, map[string]any{"id": k.ID, "name": k.Name, "spent_today": spent, "budget_usd_daily": k.BudgetUSDDaily})
+	}
+	return out
+}
+
+// keyBudget sets the daily limit of a key (0 removes it).
+func (s *Server) keyBudget(w http.ResponseWriter, r *http.Request) {
+	if limitedKey(w, r) {
+		return
+	}
+	var req struct {
+		BudgetUSDDaily *float64 `json:"budget_usd_daily"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&req); err != nil || req.BudgetUSDDaily == nil || *req.BudgetUSDDaily < 0 {
+		writeErr(w, 400, `body must be {"budget_usd_daily": <a number, 0 for no limit>}`)
+		return
+	}
+	ok, err := s.deps.Store.SetAPIKeyBudget(r.Context(), r.PathValue("id"), *req.BudgetUSDDaily)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	if !ok {
+		writeErr(w, 404, "no such key")
+		return
+	}
+	writeJSON(w, 200, map[string]any{"budget_usd_daily": *req.BudgetUSDDaily})
 }
 
 func (s *Server) revokeKey(w http.ResponseWriter, r *http.Request) {

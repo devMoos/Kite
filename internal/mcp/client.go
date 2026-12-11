@@ -21,12 +21,12 @@ import (
 // ProtocolVersion is the MCP revision Kite speaks.
 const ProtocolVersion = "2025-06-18"
 
-// SupportedVersions are the revisions Kite\x27s own MCP server can answer in:
+// SupportedVersions are the revisions Kite's own MCP server can answer in:
 // the tools it offers use nothing that differs between them.
 var SupportedVersions = []string{ProtocolVersion, "2025-03-26", "2024-11-05"}
 
 // Negotiate picks the revision to answer an initialize request with: the
-// client\x27s when Kite supports it, otherwise Kite\x27s own, as the protocol asks.
+// client's when Kite supports it, otherwise Kite's own, as the protocol asks.
 func Negotiate(client string) string {
 	for _, v := range SupportedVersions {
 		if v == client {

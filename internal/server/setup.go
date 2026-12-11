@@ -96,7 +96,7 @@ func (s *Server) getSetup(w http.ResponseWriter, r *http.Request) {
 		return rows[i].Name < rows[j].Name
 	})
 	writeJSON(w, 200, map[string]any{
-		"local":       localRequest(r),
+		"local":       s.localRequest(r),
 		"locked":      s.deps.Vault != nil && !s.deps.Vault.Unlocked(),
 		"needs_setup": !cloudReady,
 		// a keyless server leads the tiers: Kite works without a cloud key
@@ -110,8 +110,8 @@ func (s *Server) getSetup(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func setupLocal(w http.ResponseWriter, r *http.Request) bool {
-	if !localRequest(r) {
+func (s *Server) setupLocal(w http.ResponseWriter, r *http.Request) bool {
+	if !s.localRequest(r) {
 		writeErr(w, 403, "settings can only be changed from the machine Kite runs on")
 		return false
 	}
@@ -131,7 +131,7 @@ func (s *Server) setupVault(w http.ResponseWriter) bool {
 }
 
 func (s *Server) setProviderKey(w http.ResponseWriter, r *http.Request) {
-	if !setupLocal(w, r) || !s.setupVault(w) {
+	if !s.setupLocal(w, r) || !s.setupVault(w) {
 		return
 	}
 	name := r.PathValue("name")
@@ -157,7 +157,7 @@ func (s *Server) setProviderKey(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) removeProviderKey(w http.ResponseWriter, r *http.Request) {
-	if !setupLocal(w, r) || !s.setupVault(w) {
+	if !s.setupLocal(w, r) || !s.setupVault(w) {
 		return
 	}
 	ok, err := s.deps.Vault.Delete(vault.ProviderSecret(r.PathValue("name")))
@@ -174,7 +174,7 @@ func (s *Server) removeProviderKey(w http.ResponseWriter, r *http.Request) {
 
 // testProvider asks the provider for its model list with the stored key.
 func (s *Server) testProvider(w http.ResponseWriter, r *http.Request) {
-	if !setupLocal(w, r) {
+	if !s.setupLocal(w, r) {
 		return
 	}
 	name := r.PathValue("name")
@@ -262,7 +262,7 @@ func normalizeBaseURL(raw string) (string, error) {
 // discoverModels asks a model server which models it serves, so a server on
 // another computer can be added by its address alone.
 func (s *Server) discoverModels(w http.ResponseWriter, r *http.Request) {
-	if !setupLocal(w, r) {
+	if !s.setupLocal(w, r) {
 		return
 	}
 	var req struct {
@@ -335,7 +335,7 @@ func listModels(ctx context.Context, base, key string) ([]string, string) {
 // addProvider adds an OpenAI-compatible provider with one model, and puts
 // the model first in every cloud tier when asked to.
 func (s *Server) addProvider(w http.ResponseWriter, r *http.Request) {
-	if !setupLocal(w, r) || !s.setupVault(w) {
+	if !s.setupLocal(w, r) || !s.setupVault(w) {
 		return
 	}
 	var req struct {
@@ -435,7 +435,7 @@ func (s *Server) addProvider(w http.ResponseWriter, r *http.Request) {
 // removeProvider takes a provider out of the configuration with its models,
 // their places in the tiers, its stored key and its last scan.
 func (s *Server) removeProvider(w http.ResponseWriter, r *http.Request) {
-	if !setupLocal(w, r) || !s.setupVault(w) {
+	if !s.setupLocal(w, r) || !s.setupVault(w) {
 		return
 	}
 	name := r.PathValue("name")
@@ -494,7 +494,7 @@ func (s *Server) removeProvider(w http.ResponseWriter, r *http.Request) {
 
 // updateSettings changes the agent defaults and saves the configuration.
 func (s *Server) updateSettings(w http.ResponseWriter, r *http.Request) {
-	if !setupLocal(w, r) {
+	if !s.setupLocal(w, r) {
 		return
 	}
 	var req struct {

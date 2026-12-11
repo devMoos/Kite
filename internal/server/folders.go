@@ -195,7 +195,7 @@ public static class KitePick {
 // canPickFolder: the dialog opens on this computer's screen, so only a
 // request from this computer may open it.
 func (s *Server) canPickFolder(r *http.Request) bool {
-	if !localRequest(r) {
+	if !s.localRequest(r) {
 		return false
 	}
 	cmd, _ := folderDialog(context.Background(), "")
@@ -205,7 +205,7 @@ func (s *Server) canPickFolder(r *http.Request) bool {
 // pickFolder answers POST /folders/pick with the folder the person chose in
 // the system dialog: {path}, or {cancelled: true}.
 func (s *Server) pickFolder(w http.ResponseWriter, r *http.Request) {
-	if !localRequest(r) {
+	if !s.localRequest(r) {
 		writeErr(w, 403, "the folder dialog opens only for the computer Kite runs on")
 		return
 	}

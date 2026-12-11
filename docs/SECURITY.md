@@ -88,13 +88,20 @@ A shell command can also come across a protected file without naming it (`grep -
 ## HTTP API
 
 - The server binds to `127.0.0.1` by default. Binding elsewhere prints a warning.
-- **TLS.** `server.tls_cert` and `server.tls_key` (PEM files, or `kite serve --tls-cert --tls-key`) make the server speak HTTPS itself. Otherwise put a TLS proxy in front of it.
-- **Reverse proxies.** Name the proxy in `server.trusted_proxies` (addresses or CIDR ranges). Only a request that arrives from one of them has its `X-Forwarded-For` read, from the right, past further trusted proxies, so the limit on failed sign-ins counts each real client. From any other peer the header is ignored. Routes that work on this machine only look at the connection itself and never at the header, so a forwarded request is never local.
+- **TLS.** `server.tls_cert` and `server.tls_key` (PEM files, or `kite serve --tls-cert --tls-key`) make the server speak HTTPS itself, TLS 1.2 or newer. The files are read again when they change, so a renewed certificate needs no restart. Otherwise put a TLS proxy in front of it.
+- **Reverse proxies.** Name the proxy in `server.trusted_proxies` (addresses or CIDR ranges). Only a request that arrives from one of them has its `X-Forwarded-For` read, from the right, past further trusted proxies, so the limit on failed sign-ins counts each real client. From any other peer the header is ignored. Routes that work on this machine only look at the connection itself and never at the header, so a forwarded request is never local. A peer named in `server.trusted_proxies` is never local either, even on loopback and without the header: with a proxy on the same host, change secrets, connections and settings on the machine itself, not through the proxy.
 - **Timeouts.** A request must arrive within a minute, an idle connection is closed after two, and an answer other than an event stream must be sent within five.
 - Every endpoint except `/api/health` and the static dashboard needs `Authorization: Bearer <key>`.
 - Rate limits are applied per key.
 - `server.max_permission` (default `workspace-write`) caps what API clients may request. `full` is refused unless you raise it.
 - Approvals for API sessions are answered through `POST /sessions/{id}/approvals/{aid}`. An unanswered approval is denied after 15 minutes.
+
+## Releases and what they are built from
+
+- **Build provenance.** Every file of a release has a signed statement that it was built by this repository's release workflow from the tagged commit. Check a download with `gh attestation verify <file> --repo devmoos/kite`. `kite update --install` and the install scripts check the SHA-256 from the release's `checksums.txt`.
+- **SBOM.** Each release carries `kite.cdx.json`: every Go module in the build and its version, in CycloneDX format.
+- **Go.** Releases are built with the newest patch release of the Go line in use, and CI runs `govulncheck` on every change, the standard library included.
+- **Plugins from the catalog** run an exact version of their package (`npx pkg@1.2.3`, `uvx pkg@1.2.3`, a tagged image), not whatever the registry serves that day. To move one, edit `args` in its manifest.
 
 ## Untrusted inputs
 
