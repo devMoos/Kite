@@ -826,7 +826,7 @@ func (s *Server) applyCatalog(p knownProvider, cat *Catalog, setTiers bool) (map
 // autoSetup takes any API key, finds its provider, scans its models and
 // sets the best of them up for the agent.
 func (s *Server) autoSetup(w http.ResponseWriter, r *http.Request) {
-	if !setupLocal(w, r) || !s.setupVault(w) {
+	if !s.setupLocal(w, r) || !s.setupVault(w) {
 		return
 	}
 	var req struct {
@@ -952,7 +952,7 @@ func customProviderName(label, base string) string {
 
 // scanProvider lists a set-up provider's models again with its stored key.
 func (s *Server) scanProvider(w http.ResponseWriter, r *http.Request) {
-	if !setupLocal(w, r) {
+	if !s.setupLocal(w, r) {
 		return
 	}
 	name := r.PathValue("name")
@@ -1012,7 +1012,7 @@ func (s *Server) providerModels(w http.ResponseWriter, r *http.Request) {
 // toggleProviderModel sets a scanned model up for the agent, or removes it
 // from the config and every tier.
 func (s *Server) toggleProviderModel(w http.ResponseWriter, r *http.Request) {
-	if !setupLocal(w, r) {
+	if !s.setupLocal(w, r) {
 		return
 	}
 	name := r.PathValue("name")

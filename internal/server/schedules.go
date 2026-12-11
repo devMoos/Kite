@@ -264,11 +264,11 @@ func (s *Server) listSchedules(w http.ResponseWriter, r *http.Request) {
 	for _, sc := range list {
 		rows = append(rows, s.scheduleRow(sc))
 	}
-	writeJSON(w, 200, map[string]any{"schedules": rows, "local": localRequest(r)})
+	writeJSON(w, 200, map[string]any{"schedules": rows, "local": s.localRequest(r)})
 }
 
-func scheduleLocal(w http.ResponseWriter, r *http.Request) bool {
-	if !localRequest(r) {
+func (s *Server) scheduleLocal(w http.ResponseWriter, r *http.Request) bool {
+	if !s.localRequest(r) {
 		writeErr(w, 403, "schedules can only be changed from the machine Kite runs on")
 		return false
 	}
@@ -276,7 +276,7 @@ func scheduleLocal(w http.ResponseWriter, r *http.Request) bool {
 }
 
 func (s *Server) addScheduleHTTP(w http.ResponseWriter, r *http.Request) {
-	if !scheduleLocal(w, r) {
+	if !s.scheduleLocal(w, r) {
 		return
 	}
 	var in ScheduleInput
@@ -297,7 +297,7 @@ func (s *Server) addScheduleHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) removeScheduleHTTP(w http.ResponseWriter, r *http.Request) {
-	if !scheduleLocal(w, r) {
+	if !s.scheduleLocal(w, r) {
 		return
 	}
 	ok, err := s.deps.Store.DeleteSchedule(r.Context(), r.PathValue("name"))
@@ -313,7 +313,7 @@ func (s *Server) removeScheduleHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) toggleScheduleHTTP(w http.ResponseWriter, r *http.Request) {
-	if !scheduleLocal(w, r) {
+	if !s.scheduleLocal(w, r) {
 		return
 	}
 	var req struct {
@@ -341,7 +341,7 @@ func (s *Server) toggleScheduleHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) runScheduleHTTP(w http.ResponseWriter, r *http.Request) {
-	if !scheduleLocal(w, r) {
+	if !s.scheduleLocal(w, r) {
 		return
 	}
 	if _, err := s.deps.Store.GetSchedule(r.Context(), r.PathValue("name")); err != nil {

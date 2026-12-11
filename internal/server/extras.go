@@ -507,7 +507,15 @@ type wantedSecret struct {
 	By   []string `json:"by"`
 }
 
-func localRequest(r *http.Request) bool {
+// localRequest reports whether a request comes from this machine itself: a
+// loopback peer with no forwarding header. A peer named in
+// server.trusted_proxies is never local, whatever its headers say: a proxy on
+// this host that strips or omits X-Forwarded-For would otherwise make every
+// remote request look local.
+func (s *Server) localRequest(r *http.Request) bool {
+	if s.trustedProxy(peerIP(r)) {
+		return false
+	}
 	if r.Header.Get("X-Forwarded-For") != "" || r.Header.Get("Forwarded") != "" || r.Header.Get("X-Real-Ip") != "" {
 		return false
 	}
@@ -524,7 +532,7 @@ func (s *Server) localOnly(w http.ResponseWriter, r *http.Request) bool {
 		writeErr(w, 503, "this server has no secret vault")
 		return false
 	}
-	if !localRequest(r) {
+	if !s.localRequest(r) {
 		writeErr(w, 403, "secrets can only be changed from the machine Kite runs on")
 		return false
 	}
@@ -537,7 +545,7 @@ func (s *Server) listSecrets(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 503, "this server has no secret vault")
 		return
 	}
-	out := map[string]any{"protected": v.Locked(), "locked": !v.Unlocked(), "local": localRequest(r),
+	out := map[string]any{"protected": v.Locked(), "locked": !v.Unlocked(), "local": s.localRequest(r),
 		"secrets": []secretRow{}, "wanted": []wantedSecret{}}
 	users := map[string][]string{}
 	if ms, err := mcp.LoadManifests(s.deps.KiteDir); err == nil {
@@ -656,7 +664,7 @@ func (s *Server) vaultErr(w http.ResponseWriter, err error) {
 // routes are accepted only from the machine itself, like the secret routes.
 
 func (s *Server) pluginLocal(w http.ResponseWriter, r *http.Request) bool {
-	if !localRequest(r) {
+	if !s.localRequest(r) {
 		writeErr(w, 403, "apps can only be changed from the machine Kite runs on")
 		return false
 	}
@@ -825,7 +833,7 @@ func (s *Server) listSkills(w http.ResponseWriter, r *http.Request) {
 	if all == nil {
 		all = []skills.Skill{}
 	}
-	out := map[string]any{"skills": all, "user_dir": skills.UserDir(s.deps.KiteDir), "local": localRequest(r)}
+	out := map[string]any{"skills": all, "user_dir": skills.UserDir(s.deps.KiteDir), "local": s.localRequest(r)}
 	if ws != "" {
 		out["project_dir"] = skills.ProjectDir(ws)
 	}
@@ -850,7 +858,7 @@ func (s *Server) showSkill(w http.ResponseWriter, r *http.Request) {
 // createSkill writes a starter SKILL.md. Local only: it creates files on
 // this machine.
 func (s *Server) createSkill(w http.ResponseWriter, r *http.Request) {
-	if !localRequest(r) {
+	if !s.localRequest(r) {
 		writeErr(w, 403, "skills can only be created from the machine Kite runs on")
 		return
 	}

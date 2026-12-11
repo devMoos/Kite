@@ -652,7 +652,7 @@ func (s *Server) plugins(w http.ResponseWriter, r *http.Request) {
 		c := mcp.Catalog[n]
 		info = append(info, entry{Name: n, Description: c.Description, Setup: c.Setup, Permissions: nonNil(c.Permissions), Secrets: nonNil(c.Secrets())})
 	}
-	writeJSON(w, 200, map[string]any{"installed": nonNil(ms), "catalog": mcp.CatalogNames(), "catalog_info": info, "local": localRequest(r)})
+	writeJSON(w, 200, map[string]any{"installed": nonNil(ms), "catalog": mcp.CatalogNames(), "catalog_info": info, "local": s.localRequest(r)})
 }
 
 // A key made over the API is limited: it sees only itself and cannot make or

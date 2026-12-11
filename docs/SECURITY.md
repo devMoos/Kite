@@ -88,8 +88,8 @@ A shell command can also come across a protected file without naming it (`grep -
 ## HTTP API
 
 - The server binds to `127.0.0.1` by default. Binding elsewhere prints a warning.
-- **TLS.** `server.tls_cert` and `server.tls_key` (PEM files, or `kite serve --tls-cert --tls-key`) make the server speak HTTPS itself. Otherwise put a TLS proxy in front of it.
-- **Reverse proxies.** Name the proxy in `server.trusted_proxies` (addresses or CIDR ranges). Only a request that arrives from one of them has its `X-Forwarded-For` read, from the right, past further trusted proxies, so the limit on failed sign-ins counts each real client. From any other peer the header is ignored. Routes that work on this machine only look at the connection itself and never at the header, so a forwarded request is never local.
+- **TLS.** `server.tls_cert` and `server.tls_key` (PEM files, or `kite serve --tls-cert --tls-key`) make the server speak HTTPS itself, TLS 1.2 or newer. The files are read again when they change, so a renewed certificate needs no restart. Otherwise put a TLS proxy in front of it.
+- **Reverse proxies.** Name the proxy in `server.trusted_proxies` (addresses or CIDR ranges). Only a request that arrives from one of them has its `X-Forwarded-For` read, from the right, past further trusted proxies, so the limit on failed sign-ins counts each real client. From any other peer the header is ignored. Routes that work on this machine only look at the connection itself and never at the header, so a forwarded request is never local. A peer named in `server.trusted_proxies` is never local either, even on loopback and without the header: with a proxy on the same host, change secrets, connections and settings on the machine itself, not through the proxy.
 - **Timeouts.** A request must arrive within a minute, an idle connection is closed after two, and an answer other than an event stream must be sent within five.
 - Every endpoint except `/api/health` and the static dashboard needs `Authorization: Bearer <key>`.
 - Rate limits are applied per key.

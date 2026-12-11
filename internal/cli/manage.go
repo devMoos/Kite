@@ -956,7 +956,14 @@ func cmdServe(ctx context.Context, app *App, args []string) error {
 		_ = hs.Shutdown(sctx)
 	}()
 	if useTLS {
-		err = hs.ServeTLS(ln, *tlsCert, *tlsKey)
+		// the files are read again when they change, so a renewed
+		// certificate needs no restart
+		certs, cerr := server.NewCertReloader(*tlsCert, *tlsKey)
+		if cerr != nil {
+			return fmt.Errorf("TLS certificate: %w", cerr)
+		}
+		hs.TLSConfig = certs.TLSConfig()
+		err = hs.ServeTLS(ln, "", "")
 	} else {
 		err = hs.Serve(ln)
 	}

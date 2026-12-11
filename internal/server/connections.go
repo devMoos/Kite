@@ -134,7 +134,7 @@ func (s *Server) listConnections(w http.ResponseWriter, r *http.Request) {
 		p, _ := catalog.Get(n)
 		providers = append(providers, providerInfo(p))
 	}
-	out := map[string]any{"local": localRequest(r), "locked": false, "connections": []connectionRow{},
+	out := map[string]any{"local": s.localRequest(r), "locked": false, "connections": []connectionRow{},
 		"providers": providers, "problems": nonNil(catalog.Problems), "directory": connect.Dir(s.deps.KiteDir)}
 	v := s.deps.Vault
 	if v == nil {
@@ -236,7 +236,7 @@ func (s *Server) connectionStore(w http.ResponseWriter, r *http.Request) *connec
 		writeErr(w, 503, "this server has no secret vault")
 		return nil
 	}
-	if !localRequest(r) {
+	if !s.localRequest(r) {
 		writeErr(w, 403, "connections can only be changed from the machine Kite runs on")
 		return nil
 	}
@@ -346,7 +346,7 @@ func (s *Server) oauthCallback(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(w, `<!doctype html><meta charset="utf-8"><title>Kite</title><body style="font:16px system-ui;max-width:32rem;margin:15vh auto;padding:0 1rem"><h1 style="font-size:1.25rem">%s</h1><p>%s</p><p><a href="/#/connections">Back to Kite</a></p>`,
 			html.EscapeString(title), html.EscapeString(text))
 	}
-	if !localRequest(r) || s.deps.Vault == nil {
+	if !s.localRequest(r) || s.deps.Vault == nil {
 		page(403, "Not from here", "A sign-in can only be finished on the machine Kite runs on.")
 		return
 	}

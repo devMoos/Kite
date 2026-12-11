@@ -97,7 +97,7 @@ type hookRow struct {
 }
 
 func (s *Server) listHooks(w http.ResponseWriter, r *http.Request) {
-	out := map[string]any{"local": localRequest(r), "locked": false, "hooks": []hookRow{}, "kinds": hooks.Kinds}
+	out := map[string]any{"local": s.localRequest(r), "locked": false, "hooks": []hookRow{}, "kinds": hooks.Kinds}
 	if s.deps.Vault == nil {
 		writeJSON(w, 200, out)
 		return
@@ -133,7 +133,7 @@ type addHookReq struct {
 }
 
 func (s *Server) addHook(w http.ResponseWriter, r *http.Request) {
-	if !localRequest(r) {
+	if !s.localRequest(r) {
 		writeErr(w, 403, "webhooks can only be changed from the machine Kite runs on")
 		return
 	}
@@ -200,7 +200,7 @@ func (s *Server) putHook(st *hooks.Store, req addHookReq) (h *hooks.Hook, genera
 // hookSecret shows a hook's signing secret again, on the machine Kite runs
 // on only: a hook the agent proposed is stored without anyone having seen it.
 func (s *Server) hookSecret(w http.ResponseWriter, r *http.Request) {
-	if !localRequest(r) {
+	if !s.localRequest(r) {
 		writeErr(w, 403, "a webhook's secret is only shown on the machine Kite runs on")
 		return
 	}
@@ -221,7 +221,7 @@ func (s *Server) hookSecret(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) removeHook(w http.ResponseWriter, r *http.Request) {
-	if !localRequest(r) {
+	if !s.localRequest(r) {
 		writeErr(w, 403, "webhooks can only be changed from the machine Kite runs on")
 		return
 	}

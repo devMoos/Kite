@@ -27,6 +27,10 @@ jobs:
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq bubblewrap
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      # an apostrophe written as an escape sequence ends up in the release notes
+      - name: no escaped apostrophes in Markdown
+        if: runner.os == 'Linux'
+        run: "! grep -rn '\\\\x27' --include='*.md' ."
       - name: gofmt
         if: runner.os == 'Linux'
         run: test -z "$(gofmt -l internal pkg cmd)" || { gofmt -l internal pkg cmd; exit 1; }
