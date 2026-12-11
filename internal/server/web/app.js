@@ -1052,7 +1052,7 @@ async function renderHome() {
   if (sessions.length) api("/stats?days=30").then(r => stats.replaceChildren(...[homeStats(r.stats)].filter(Boolean))).catch(() => {});
   view().replaceChildren(
     h("div", { class: "hero clean stagger" },
-      h("div", { class: "agent-av" }, mark(44)),
+      h("div", { class: "agent-av" }, ...(sessions.length > 1 ? sessions.slice(0, 4).map((s, i) => h("a", { href: "#/session/" + s.id, title: s.title || "Untitled task", style: `--i:${i}` }, agentIcon(s.id, i === 1 ? 34 : i === 2 ? 30 : 22))) : [mark(40)])),
       h("h1", {}, sessions.length ? "What should Kite do?" : "Your first task"),
       apps,
       note,
@@ -2508,6 +2508,12 @@ async function renderPlugins() {
 
 // ---------- connections ----------
 const renderAutomations = () => renderConnections("automations");
+let schedulePreset = null;
+const SCHEDULE_STARTS = [
+  { name: "nightly-tests", title: "Run the tests every night", when: "Weekdays at 02:00", cron: "0 2 * * 1-5", task: "Run the tests. If any fail, find the cause, fix it and run them again. Summarize what changed." },
+  { name: "weekly-deps", title: "Update the dependencies", when: "Mondays at 07:00", cron: "0 7 * * 1", task: "Update the dependencies to their latest compatible versions, run the tests and summarize what changed." },
+  { name: "daily-todos", title: "Report what is left to do", when: "Every day at 09:00", cron: "0 9 * * *", task: "List the TODO and FIXME notes added in the last week and say which of them look urgent. Change nothing." },
+];
 async function renderConnections(mode) {
   const auto = mode === "automations";
   const tested = new Map();
@@ -2660,6 +2666,10 @@ async function renderConnections(mode) {
     if (scheduleForm && sc.local) body.push(newScheduleForm());
     body.push(rows.length ? h("div", { class: "agents" }, ...rows)
       : h("p", { class: "muted conn-help" }, "A schedule starts a task on a cron expression while Kite's server runs, with at most workspace-write and $1 a run unless you set a budget. Runs missed while the server is stopped are not made up."));
+    // nothing scheduled yet: three starting points that fill the form in
+    if (!rows.length && !scheduleForm && sc.local) body.push(h("div", { class: "starts" }, ...SCHEDULE_STARTS.map(p =>
+      h("button", { type: "button", class: "start", onclick: () => { schedulePreset = p; scheduleForm = true; paint(); } },
+        h("span", { class: "start-ico" }, icon("clock")), h("span", { class: "start-t" }, h("b", {}, p.title), h("small", {}, p.when)), h("code", {}, p.cron)))));
     return h("div", { class: "card rise", style: "--i:2" },
       h("div", { class: "card-head" }, h("h3", {}, "Schedules"), h("span", { class: "faint" }, String(sc.schedules.length)), h("span", { class: "spacer" }),
         sc.local ? h("button", { type: "button", class: "btn small", onclick: () => { scheduleForm = !scheduleForm; paint(); } }, scheduleForm ? "Close" : "Add schedule") : null),
@@ -2673,6 +2683,7 @@ async function renderConnections(mode) {
     const task = h("textarea", { rows: "3", placeholder: "Update the dependencies, run the tests and summarize what changed." });
     const perm = h("select", { class: "sel" }, h("option", { value: "read-only" }, "read-only"), h("option", { value: "workspace-write" }, "workspace-write"));
     const budget = h("input", { type: "number", min: "0", step: "0.1", value: "1" });
+    if (schedulePreset) { name.value = schedulePreset.name; cron.value = schedulePreset.cron; task.value = schedulePreset.task; ws.value = loadOpts().workspace || ""; schedulePreset = null; }
     const submit = (e) => {
       e.preventDefault();
       const body = { name: name.value.trim(), cron: cron.value.trim(), workspace: ws.value.trim(), task: task.value, permission: perm.value, budget_usd: Number(budget.value) || 0 };

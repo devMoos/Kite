@@ -4,6 +4,17 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.3.6] - 2026-12-11
+
+### Changed
+
+- **A cooler, flatter dashboard.** Neutral greys, medium display weights and squarer buttons. Each card opens with a grey band that names it, tables get a grey head, and the figures on Stats sit in one tray. The current page in the sidebar is a white tile. Light and dark.
+- **Home, set left.** The agents of your latest tasks stand above the title and open their task, the prompt sits in a tray with its estimate, and the numbers under it are plain figures.
+
+### Added
+
+- **Starting points for schedules.** With nothing scheduled, Automations offers three: tests every night, dependencies every Monday, a daily report of what is left to do. One click fills the form in; nothing is added until you confirm.
+
 ## [0.3.5] - 2026-12-11
 
 ### Added
@@ -97,7 +108,8 @@ The first published release.
 - **SDKs.** Go client in `pkg/client`; TypeScript SDK `@devmoos/kite-sdk`.
 - **Distribution.** Binaries for Linux, macOS and Windows (amd64, arm64); `kite.exe` with icon, version information and manifest; install scripts for shell and PowerShell; container image `ghcr.io/devmoos/kite`.
 
-[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.5...HEAD
+[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.6...HEAD
+[0.3.6]: https://github.com/devmoos/kite/compare/v0.3.5...v0.3.6
 [0.3.5]: https://github.com/devmoos/kite/compare/v0.3.4...v0.3.5
 [0.3.4]: https://github.com/devmoos/kite/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/devmoos/kite/compare/v0.3.2...v0.3.3
