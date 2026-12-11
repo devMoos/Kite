@@ -3,7 +3,9 @@
 // Secrets are kept in <kite dir>/secrets.enc, encrypted with AES-256-GCM.
 // The 32-byte master key lives in <kite dir>/master.key with 0600 permissions.
 // On Windows the master key is additionally protected with DPAPI, so it can only
-// be decrypted by the same Windows user account. Secrets never leave the machine.
+// be decrypted by the same Windows user account. On macOS and Linux it can be
+// kept under a key in the OS keychain (keychain.go). Secrets never leave the
+// machine.
 package vault
 
 import (

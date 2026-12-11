@@ -46,7 +46,7 @@ func init() {
 	register(command{name: "audit", summary: "permission log (every policy decision)", usage: "audit [--session id] [--limit N] | audit verify [--head file] | audit export [--out file] [--after N] | audit export --to <dir|https address>", run: cmdAudit})
 	register(command{name: "db", summary: "copies of the database made before an update", usage: "db backups | db prune-backups [--keep N]", run: cmdDB})
 	register(command{name: "auth", summary: "manage model provider API keys (stored encrypted, locally)", usage: "auth set <provider> | auth list | auth remove <provider>", run: cmdAuth})
-	register(command{name: "secrets", summary: "manage plugin secrets in the local vault", usage: "secrets set <name> | list | remove <name> | lock | unlock | passwd | rotate | export --out <file> | import <file> [--overwrite]", run: cmdSecrets})
+	register(command{name: "secrets", summary: "manage plugin secrets in the local vault", usage: "secrets set <name> | list | remove <name> | lock | unlock | passwd | rotate | keychain [on|off] | export --out <file> | import <file> [--overwrite]", run: cmdSecrets})
 	register(command{name: "skills", summary: "list or create skills (instructions the agent loads on demand)", usage: "skills list | new <name> [--user] [--description <text>] | show <name>", run: cmdSkills})
 	register(command{name: "models", summary: "list models, prices, tiers and availability", usage: "models [--check]", run: cmdModels})
 	register(command{name: "config", summary: "show or change configuration", usage: "config [path | show | set <key> <value>]", run: cmdConfig})
@@ -433,6 +433,39 @@ func cmdSecrets(ctx context.Context, app *App, args []string) error {
 		}
 		fmt.Println("passphrase set")
 		return nil
+	case "keychain":
+		name := vault.KeychainName()
+		sub := "status"
+		if len(args) > 1 {
+			sub = args[1]
+		}
+		switch sub {
+		case "status":
+			switch {
+			case runtime.GOOS == "windows":
+				fmt.Println("On Windows the master key is already bound to your account (DPAPI); there is nothing to turn on.")
+			case app.Vault.Locked():
+				fmt.Println("The vault has a passphrase; whether the key is also under the OS keychain shows once it is unlocked.")
+			case app.Vault.InKeychain():
+				fmt.Printf("The master key is kept under the %s.\n", name)
+			case name == "":
+				fmt.Println("No OS keychain Kite can use was found (macOS: /usr/bin/security; Linux: secret-tool with a running Secret Service). The master key is in master.key, readable by your user only.")
+			default:
+				fmt.Printf("The master key is in master.key, readable by your user only. `kite secrets keychain on` moves it under the %s.\n", name)
+			}
+			return nil
+		case "on", "off":
+			if err := app.Vault.UseKeychain(sub == "on"); err != nil {
+				return err
+			}
+			if sub == "on" {
+				fmt.Printf("The master key is now kept under the %s. A copy of the Kite directory alone no longer opens the vault; neither does this directory on another machine or account. Keep an export (kite secrets export) if you need to move.\n", name)
+			} else {
+				fmt.Println("The master key is back in master.key, and the keychain item is removed.")
+			}
+			return nil
+		}
+		return errors.New("usage: kite secrets keychain [status|on|off]")
 	case "rotate":
 		pass := ""
 		if app.Vault.Locked() {
