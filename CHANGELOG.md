@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.3.5] - 2026-12-11
+
 ### Added
 
 - **Local models, found for you.** Before asking for a key, Kite checks this computer for a running model server: Ollama, LM Studio, llama.cpp, vLLM, Jan, GPT4All or KoboldCpp, and any keyless server you added. One click sets its models up, with no key and nothing leaving the machine; with no cloud key they run every task. The home offers a server it finds later, and Settings shows whether each local server answers right now. API: `GET` and `POST /setup/local`, and `local_ready` in `GET /setup`.
@@ -95,7 +97,8 @@ The first published release.
 - **SDKs.** Go client in `pkg/client`; TypeScript SDK `@devmoos/kite-sdk`.
 - **Distribution.** Binaries for Linux, macOS and Windows (amd64, arm64); `kite.exe` with icon, version information and manifest; install scripts for shell and PowerShell; container image `ghcr.io/devmoos/kite`.
 
-[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.4...HEAD
+[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.5...HEAD
+[0.3.5]: https://github.com/devmoos/kite/compare/v0.3.4...v0.3.5
 [0.3.4]: https://github.com/devmoos/kite/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/devmoos/kite/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/devmoos/kite/compare/v0.3.1...v0.3.2
