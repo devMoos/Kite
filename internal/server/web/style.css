@@ -1357,3 +1357,51 @@ h1 { font-weight: 400; letter-spacing: -.03em; }
 .app-dot svg { width: 14px; height: 14px; }
 .app-dot + .app-dot { margin-left: -2px; }
 .agent-apps-t { margin-left: 4px; }
+
+/* ---------- first run: steps by name, local models first, then a key ---------- */
+.onb { max-width: 520px; }
+.onb-top { display: flex; align-items: center; gap: 16px; margin-bottom: 28px; }
+.onb-steps { display: flex; gap: 4px; margin: 0 0 0 auto; padding: 0; list-style: none; font-size: 12px; color: var(--faint); }
+.onb-steps li { display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px 0 4px; border-radius: 12px; }
+.onb-steps li i { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--surface-2); color: var(--muted); font-style: normal; font-size: 11px; font-weight: 600; }
+.onb-steps li i svg { width: 11px; height: 11px; }
+.onb-steps li.on { background: var(--surface-2); color: var(--text); font-weight: 500; }
+.onb-steps li.on i { background: var(--accent); color: var(--accent-text); }
+.onb-steps li.done i { background: var(--green-soft); color: var(--green); }
+.onb h1 { font-size: 30px; font-weight: 400; letter-spacing: -.03em; }
+.onb-local { padding: 12px; border-radius: 12px; background: var(--surface-2); }
+.onb-local .onb-list-t { margin-bottom: 8px; }
+.onb-scan { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 13px; line-height: 1.45; }
+.onb-scan > svg { width: 16px; height: 16px; flex: none; }
+.onb-scan > span:not(.spinner) { flex: 1; }
+.onb-srv { display: flex; align-items: center; gap: 10px; padding: 8px 10px 8px 8px; border-radius: 10px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
+.onb-srv + .onb-srv { margin-top: 6px; }
+.onb-srv .ell { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.onb-srv b { font-weight: 500; }
+.onb-srv small { color: var(--faint); font-size: 12px; font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.onb-srv.found { margin-top: 8px; background: var(--blue-soft); box-shadow: none; }
+.onb-or { display: flex; align-items: center; gap: 12px; margin: 20px 0 0; color: var(--faint); font-size: 12px; }
+.onb-or::before, .onb-or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.onb-key-in { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; border-radius: 10px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line-strong); cursor: text; }
+.onb-key-in:focus-within { box-shadow: inset 0 0 0 1px var(--accent); }
+.onb-key .onb-key-in input, .onb-key .onb-key-in input:focus { height: auto; padding: 0; border-radius: 0; background: none; box-shadow: none; }
+.onb-key-logo { display: grid; place-items: center; width: 18px; height: 18px; flex: none; color: var(--faint); }
+.onb-key-logo > svg { width: 16px; height: 16px; }
+.onb-hint { margin: 8px 0 0; color: var(--blue); font-size: 12px; }
+.onb-hint[hidden] { display: none; }
+.onb-provs { margin-top: 24px; }
+.onb-prov-grid { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.onb-prov { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px 0 8px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--line); color: var(--muted); font-size: 12px; transition: background .15s, color .15s; }
+.onb-prov:hover { background: var(--surface-2); color: var(--text); }
+/* home: what is connected, what runs here, what Kite did */
+.slot:empty { display: none; }
+.local-note { display: flex; align-items: center; gap: 10px; max-width: 760px; margin: 12px auto 0; padding: 10px 10px 10px 12px; border-radius: 12px; background: var(--blue-soft); font-size: 13px; text-align: left; }
+.local-note > span:not(.logo) { flex: 1; }
+.local-note .icon-btn { width: 28px; height: 28px; }
+.home-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 1px; max-width: 760px; margin: 0 auto; border-radius: 12px; overflow: hidden; background: var(--line); box-shadow: 0 0 0 1px var(--line); text-align: left; }
+.hs { display: grid; gap: 2px; padding: 14px 16px; background: var(--surface); transition: background .15s; }
+.home-stats:hover .hs { background: var(--side); }
+.hs b { font-family: var(--display); font-size: 24px; font-weight: 300; line-height: 1.15; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
+.hs span { color: var(--muted); font-size: 12px; }
+.logo-row { display: inline-flex; margin-right: 10px; vertical-align: middle; }
+.logo-row .app-dot { width: 24px; height: 24px; }

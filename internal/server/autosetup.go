@@ -46,6 +46,9 @@ type knownProvider struct {
 	// OpenRouter's is: only a valid key gets a 2xx there. A path is taken
 	// from BaseURL; a full address is asked as it is.
 	VerifyPath string
+	// Local marks a server on the person's own computer that needs no key:
+	// the models picked from it also lead the local tier.
+	Local bool
 }
 
 var knownProviders = []knownProvider{
@@ -758,7 +761,7 @@ func (s *Server) applyCatalog(p knownProvider, cat *Catalog, setTiers bool) (map
 		providers[k] = v
 	}
 	if _, ok := providers[p.Name]; !ok {
-		providers[p.Name] = config.Provider{BaseURL: p.BaseURL}
+		providers[p.Name] = config.Provider{BaseURL: p.BaseURL, Local: p.Local}
 	}
 	models := make(map[string]config.Model, len(c.Models)+4)
 	for k, v := range c.Models {
@@ -769,7 +772,7 @@ func (s *Server) applyCatalog(p knownProvider, cat *Catalog, setTiers bool) (map
 		tiers[k] = append([]string(nil), v...)
 	}
 	picked := map[string]string{}
-	if setTiers {
+	if setTiers || p.Local {
 		next := config.Config{Models: models}
 		markAliases(cat, &next)
 		for tier, m := range pickModels(cat) {
@@ -780,6 +783,9 @@ func (s *Server) applyCatalog(p knownProvider, cat *Catalog, setTiers bool) (map
 				m.Alias = alias
 			}
 			picked[tier] = alias
+			if !setTiers {
+				continue
+			}
 			rest := []string{alias}
 			for _, n := range tiers[tier] {
 				if n != alias {
@@ -787,6 +793,21 @@ func (s *Server) applyCatalog(p knownProvider, cat *Catalog, setTiers bool) (map
 				}
 			}
 			tiers[tier] = rest
+		}
+		if p.Local {
+			// the local tier: the strongest pick first, each model once
+			rest := []string{}
+			for _, tier := range []string{"strong", "standard", "fast", "long"} {
+				if a := picked[tier]; a != "" && !contains(rest, a) {
+					rest = append(rest, a)
+				}
+			}
+			for _, n := range tiers["local"] {
+				if !contains(rest, n) {
+					rest = append(rest, n)
+				}
+			}
+			tiers["local"] = rest
 		}
 	}
 	next := *c

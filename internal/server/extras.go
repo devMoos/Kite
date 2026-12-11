@@ -73,6 +73,8 @@ func (s *Server) extraRoutes(api func(string, http.HandlerFunc)) {
 	api("DELETE /setup/providers/{name}", s.removeProvider)
 	api("POST /setup/discover", s.discoverModels)
 	api("POST /setup/auto", s.autoSetup)
+	api("GET /setup/local", s.getLocal)
+	api("POST /setup/local", s.useLocal)
 	api("POST /setup/providers/{name}/scan", s.scanProvider)
 	api("GET /setup/providers/{name}/models", s.providerModels)
 	api("POST /setup/providers/{name}/models", s.toggleProviderModel)
