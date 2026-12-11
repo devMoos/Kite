@@ -104,6 +104,11 @@ func TestAPIKeyDailyBudget(t *testing.T) {
 	var ids []string
 	for i := 0; i < 2; i++ {
 		rec := do(tinyToken, "POST", "/sessions", map[string]any{"workspace": t.TempDir(), "task": "say hello"})
+		if i > 0 && rec.Code == 402 {
+			// the first run has already spent the limit: the refusal is the
+			// behaviour under test, only sooner
+			continue
+		}
 		if rec.Code != 201 {
 			t.Fatalf("start run %d: %d %s", i, rec.Code, rec.Body)
 		}

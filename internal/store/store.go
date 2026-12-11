@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -42,7 +43,7 @@ func Open(path string) (*Store, error) {
 		db.SetMaxOpenConns(1)
 	}
 	s := &Store{db: db}
-	if err := s.migrate(); err != nil {
+	if err := s.migrate(path); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("migrate %s: %w", path, err)
 	}
@@ -149,20 +150,98 @@ CREATE TABLE IF NOT EXISTS api_keys (
 );
 `
 
-func (s *Store) migrate() error {
-	if _, err := s.db.Exec(schema); err != nil {
+// A migration is one numbered step of the schema. Steps are only ever added
+// at the end, and each one is safe to run on a database that already has it
+// (databases from before schema_migrations have some of them).
+type migration struct {
+	name string
+	run  func(s *Store) error
+}
+
+var migrations = []migration{
+	{"base tables", func(s *Store) error {
+		for _, q := range []string{schema, schemaExtras, schemaSchedules} {
+			if _, err := s.db.Exec(q); err != nil {
+				return err
+			}
+		}
+		return nil
+	}},
+	{"api_keys.created_by", func(s *Store) error {
+		return s.addColumn("api_keys", "created_by", "TEXT NOT NULL DEFAULT ''")
+	}},
+	{"api_keys.budget_usd_daily", func(s *Store) error {
+		return s.addColumn("api_keys", "budget_usd_daily", "REAL NOT NULL DEFAULT 0")
+	}},
+	{"audit chain", func(s *Store) error {
+		if _, err := s.db.Exec(schemaAuditChain); err != nil {
+			return err
+		}
+		return s.anchorAudit()
+	}},
+}
+
+// SchemaVersion is the schema this binary reads and writes.
+var SchemaVersion = len(migrations)
+
+// ErrNewerSchema is returned by Open for a database a newer Kite has written.
+var ErrNewerSchema = errors.New("the database was written by a newer Kite")
+
+// schemaVersion is the last migration applied to the database, and whether
+// the database holds anything yet.
+func (s *Store) schemaVersion() (version int, hasData bool, err error) {
+	var n int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='sessions'`).Scan(&n); err != nil {
+		return 0, false, err
+	}
+	hasData = n > 0
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='schema_migrations'`).Scan(&n); err != nil {
+		return 0, false, err
+	}
+	if n == 0 {
+		return 0, hasData, nil
+	}
+	err = s.db.QueryRow(`SELECT COALESCE(MAX(version),0) FROM schema_migrations`).Scan(&version)
+	return version, hasData, err
+}
+
+// migrate brings the database to SchemaVersion. A database with data is
+// copied first (kite.db.before-schema-N beside it), so a bad step can be
+// undone by putting the copy back. A database from a newer Kite is refused
+// untouched: an older binary would not know what the newer one stored.
+func (s *Store) migrate(path string) error {
+	have, hasData, err := s.schemaVersion()
+	if err != nil {
 		return err
 	}
-	if _, err := s.db.Exec(schemaExtras); err != nil {
+	if have > SchemaVersion {
+		return fmt.Errorf("%w (its schema is %d, this Kite knows %d): update Kite, or put back a copy from before the update (kite.db.before-schema-%d)", ErrNewerSchema, have, SchemaVersion, have)
+	}
+	if have == SchemaVersion {
+		return nil
+	}
+	if hasData && path != ":memory:" {
+		backup := fmt.Sprintf("%s.before-schema-%d", path, SchemaVersion)
+		if _, statErr := os.Stat(backup); errors.Is(statErr, os.ErrNotExist) {
+			// VACUUM INTO writes a consistent copy, the write-ahead log included
+			if _, err := s.db.Exec(`VACUUM INTO ?`, backup); err != nil {
+				return fmt.Errorf("copy the database before changing its schema: %w", err)
+			}
+		}
+	}
+	if _, err := s.db.Exec(`CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at INTEGER NOT NULL)`); err != nil {
 		return err
 	}
-	if _, err := s.db.Exec(schemaSchedules); err != nil {
-		return err
+	for i := have; i < len(migrations); i++ {
+		m := migrations[i]
+		if err := m.run(s); err != nil {
+			return fmt.Errorf("schema step %d (%s): %w", i+1, m.name, err)
+		}
+		if _, err := s.db.Exec(`INSERT OR IGNORE INTO schema_migrations(version,name,applied_at) VALUES(?,?,?)`, i+1, m.name, time.Now().UnixMilli()); err != nil {
+			return err
+		}
 	}
-	if err := s.addColumn("api_keys", "created_by", "TEXT NOT NULL DEFAULT ''"); err != nil {
-		return err
-	}
-	return s.addColumn("api_keys", "budget_usd_daily", "REAL NOT NULL DEFAULT 0")
+	return nil
 }
 
 // addColumn adds a column to a table that an older Kite created without it.
@@ -635,23 +714,52 @@ type AuditRecord struct {
 	Outcome   string    `json:"outcome"`
 }
 
-// Audit appends an audit record and returns its id.
+// Audit appends an audit record and its chain entry, and returns its id.
 func (s *Store) Audit(ctx context.Context, r AuditRecord) (int64, error) {
 	if r.Time.IsZero() {
 		r.Time = time.Now()
 	}
-	res, err := s.db.ExecContext(ctx, `INSERT INTO audit(session_id,ts,tool,kind,summary,decision,reason,decided_by,outcome) VALUES(?,?,?,?,?,?,?,?,?)`,
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	res, err := tx.ExecContext(ctx, `INSERT INTO audit(session_id,ts,tool,kind,summary,decision,reason,decided_by,outcome) VALUES(?,?,?,?,?,?,?,?,?)`,
 		r.SessionID, r.Time.UnixMilli(), r.Tool, r.Kind, r.Summary, r.Decision, r.Reason, r.DecidedBy, r.Outcome)
 	if err != nil {
 		return 0, err
 	}
-	return res.LastInsertId()
+	id, err := res.LastInsertId()
+	if err != nil {
+		return 0, err
+	}
+	p := auditPayload{ID: id, SessionID: r.SessionID, TS: r.Time.UnixMilli(), Tool: r.Tool, Kind: r.Kind, Summary: r.Summary,
+		Decision: r.Decision, Reason: r.Reason, DecidedBy: r.DecidedBy, Outcome: r.Outcome}
+	if err := chainAppend(ctx, tx, id, ChainDecision, p); err != nil {
+		return 0, err
+	}
+	return id, tx.Commit()
 }
 
-// SetAuditOutcome records what happened after an allowed action ran.
+// SetAuditOutcome records what happened after an allowed action ran. The row
+// shows the latest outcome; the chain keeps each one as its own entry.
 func (s *Store) SetAuditOutcome(ctx context.Context, id int64, outcome string) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE audit SET outcome=? WHERE id=?`, outcome, id)
-	return err
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	res, err := tx.ExecContext(ctx, `UPDATE audit SET outcome=? WHERE id=?`, outcome, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return nil
+	}
+	if err := chainAppend(ctx, tx, id, ChainOutcome, outcomePayload{AuditID: id, Outcome: outcome}); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // ListAudit returns audit records, newest first.

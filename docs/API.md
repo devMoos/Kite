@@ -4,6 +4,10 @@ Start the server with `kite serve [--addr 127.0.0.1:7878]`. On first start it cr
 
 Every endpoint below needs `Authorization: Bearer <key>`. The only exceptions are `GET /api/health` and the dashboard at `/`. Requests are rate-limited per key (`server.rate_per_minute`, default 120); over the limit you get `429` with `Retry-After`. Errors look like `{"error": "message"}`.
 
+**Versioned paths.** Every route is also served under `/v1` (`/v1/sessions` is `/sessions`). New clients should use `/v1`; the paths without it stay as aliases.
+
+**Retries.** `POST /sessions` takes an `Idempotency-Key` header (up to 200 characters). A second request with the same key, from the same API key, gets the answer of the first one again with the header `Idempotent-Replay: true`, and starts nothing. The key alone identifies the request, so use a new one for every new task. A request that failed is forgotten, so it can be retried. Keys are remembered for 24 hours, in memory: a restart of the server forgets them.
+
 **Who sees what.** A session belongs to the API key that created it. Every `/sessions/{id}…` route answers `404` to any other key, the same as for an id that does not exist. `GET /sessions`, `/notifications`, `/audit`, `/stats` and `/cost` cover the caller's own sessions plus those nobody owns (runs started with `kite run` on the same machine).
 
 **Workspaces.** A workspace passed to the API (`POST /sessions`, `/files`, `/memory`, `/guards`, `/skills`) must be inside one of `server.workspace_roots`. When that list is empty, it is the home directory of the user running the server. Anything else is `400`. Symbolic links are resolved first.
@@ -247,6 +251,7 @@ Changing apps or creating skills runs commands or writes files on the Kite machi
 | `GET /sessions/{id}/trajectory` | re-checks the run's invariants from the stored event log: `ok, facts, rules, invariants, violations, program` (same as `kite check`) |
 | `GET /cost?days=30` | usage grouped by `total`, `model`, `provider`, `day` and `session` (calls, tokens, cached tokens, p95 latency, cost), plus `budget`: `daily_usd`, `per_task_usd`, `downgrade_at`, `spent_today`, and `keys`: for each active key the caller may see, `id`, `name`, `spent_today` and `budget_usd_daily` |
 | `GET /audit` | recent permission decisions across sessions |
+| `GET /metrics` | the Prometheus text format: `kite_info`, `kite_sessions{status}`, `kite_runs_active`, `kite_approvals_waiting`, `kite_spend_usd_today`, `kite_budget_usd_daily`, `kite_model_calls_total{model}`, `kite_model_cost_usd_total{model}`, `kite_model_tokens_total{model,kind}`, `kite_model_latency_p95_ms{model}` (last 24 hours), `kite_provider_healthy{provider}`, `kite_audit_decisions_total{decision}`. Needs a key like every route (in Prometheus: `authorization: {credentials: kite_…}`); a limited key gets `403` |
 | `GET /models` | models with provider, id, context window, prices, tiers, `available` (key present) |
 | `GET /plugins` | installed MCP plugins and the catalog |
 | `GET /keys` | API keys (name, prefix, created, last used, revoked, `limited`, `created_by`); never the key itself. A limited key sees only itself |

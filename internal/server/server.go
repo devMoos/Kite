@@ -42,6 +42,7 @@ type Server struct {
 	// failed counts requests without a valid key, per client address
 	failed  *limiter
 	streams streamTokens
+	idem    idempotency
 	logins  logins
 	hooks   hookState
 	mux     *http.ServeMux
@@ -87,6 +88,13 @@ func (s *Server) Handler() http.Handler {
 		if !strings.HasSuffix(r.URL.Path, "/events") && !strings.Contains(r.Header.Get("Accept"), "text/event-stream") {
 			_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(writeLimit))
 		}
+		// /v1 is the versioned name of the same API: /v1/sessions is /sessions
+		if rest, ok := strings.CutPrefix(r.URL.Path, "/v1/"); ok {
+			r2 := r.Clone(r.Context())
+			r2.URL.Path = "/" + rest
+			r2.URL.RawPath = ""
+			r = r2
+		}
 		s.mux.ServeHTTP(w, r)
 	})
 }
@@ -103,7 +111,7 @@ func (s *Server) routes() {
 	api := func(pattern string, h http.HandlerFunc) {
 		m.Handle(pattern, s.auth(h))
 	}
-	api("POST /sessions", s.createSession)
+	api("POST /sessions", s.idempotent(s.createSession))
 	api("GET /sessions", s.listSessions)
 	api("GET /sessions/{id}", s.getSession)
 	api("POST /sessions/{id}/messages", s.postMessage)
@@ -116,6 +124,7 @@ func (s *Server) routes() {
 	api("POST /sessions/{id}/approvals/{aid}", s.answerApproval)
 	api("POST /sessions/{id}/cancel", s.cancel)
 	api("GET /cost", s.globalCost)
+	api("GET /metrics", s.metrics)
 	api("GET /audit", s.globalAudit)
 	api("GET /models", s.models)
 	api("GET /plugins", s.plugins)
