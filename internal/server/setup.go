@@ -99,6 +99,8 @@ func (s *Server) getSetup(w http.ResponseWriter, r *http.Request) {
 		"local":       localRequest(r),
 		"locked":      s.deps.Vault != nil && !s.deps.Vault.Unlocked(),
 		"needs_setup": !cloudReady,
+		// a keyless server leads the tiers: Kite works without a cloud key
+		"local_ready": localReady(c),
 		"providers":   rows,
 		"settings": agentSettings{DefaultMode: c.DefaultMode, Permission: c.Policy.Permission, Network: c.Policy.Network,
 			PerTaskUSD: c.Budget.PerTaskUSD, DailyUSD: c.Budget.DailyUSD, AutoVerify: c.Agent.AutoVerify, MaxSteps: c.Agent.MaxSteps,

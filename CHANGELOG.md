@@ -4,6 +4,16 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- **Local models, found for you.** Before asking for a key, Kite checks this computer for a running model server: Ollama, LM Studio, llama.cpp, vLLM, Jan, GPT4All or KoboldCpp, and any keyless server you added. One click sets its models up, with no key and nothing leaving the machine; with no cloud key they run every task. The home offers a server it finds later, and Settings shows whether each local server answers right now. API: `GET` and `POST /setup/local`, and `local_ready` in `GET /setup`.
+
+### Changed
+
+- **First run, again.** Steps by name (Model, Project, First task), the local check first, a key field that shows whose key it looks like as you paste it, and the providers' key pages with their logos. *Connect a model* in the palette opens it any time.
+- **Real numbers on the home.** The row of connected models lists only what works now: providers with a key and local servers that answer. Under the prompt: tasks, verified rate, spend, median time and files changed over 30 days.
+- **More logos.** Gemini, Mistral, NVIDIA, LM Studio, OpenCode and Meta join the set; a model served by a router or a local server shows whose model it is.
+
 ## [0.3.4] - 2026-12-11
 
 ### Changed

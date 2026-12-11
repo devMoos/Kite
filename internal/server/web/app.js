@@ -42,7 +42,13 @@ Object.assign(ICONS, {
   file: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/>',
 });
 // Real brand logos (see kit.js); falls back to a lettered tile when none is bundled.
-const PROVIDER_LOGO = { deepseek: "deepseek", qwen: "qwen", glm: "glm", kimi: "kimi", openrouter: "openrouter", ollama: "ollama", vllm: "vllm" };
+const PROVIDER_LOGO = { deepseek: "deepseek", qwen: "qwen", glm: "glm", kimi: "kimi", openrouter: "openrouter", ollama: "ollama", vllm: "vllm", openai: "openai", anthropic: "anthropic", gemini: "gemini", mistral: "mistral", nvidia: "nvidia", lmstudio: "lmstudio", opencode: "opencode", "opencode-go": "opencode" };
+// a model served by a router or a local server still shows whose model it is
+const FAMILY_LOGO = [[/claude/i, "anthropic"], [/gpt|openai/i, "openai"], [/gemini|gemma/i, "gemini"], [/llama/i, "meta"], [/mistral|codestral|devstral|ministral|magistral/i, "mistral"], [/deepseek/i, "deepseek"], [/qwen/i, "qwen"], [/glm/i, "glm"], [/kimi|moonshot/i, "kimi"], [/nvidia|nemotron/i, "nvidia"]];
+const familyLogo = (id) => { const f = FAMILY_LOGO.find(([re]) => re.test(id || "")); return f ? f[1] : ""; };
+// what a pasted key looks like, before Kite asks the provider
+const KEY_SHAPES = [["sk-or-", "openrouter", "OpenRouter"], ["sk-ant-", "anthropic", "Anthropic"], ["sk-proj-", "openai", "OpenAI"], ["AIza", "gemini", "Google Gemini"], ["nvapi-", "nvidia", "NVIDIA"], ["gsk_", "groq", "Groq"], ["xai-", "xai", "xAI"], ["csk-", "cerebras", "Cerebras"], ["fw_", "fireworks", "Fireworks"]];
+const keyShape = (v) => KEY_SHAPES.find(([p]) => v.startsWith(p));
 // the MCP project's own reference servers carry its logo
 const PLUGIN_ICON = { webhook: "activity" };
 for (const n of ["filesystem", "fetch", "memory", "thinking", "time"]) LOGOS[n] = LOGOS[n] || LOGOS.mcp;
@@ -59,7 +65,21 @@ const providerOf = (alias) => {
   const m = state.models && state.models.models.find(x => x.name === alias);
   return m ? m.provider : (alias || "").split("-")[0];
 };
-const modelLogo = (alias, size) => logo(PROVIDER_LOGO[providerOf(alias)] || providerOf(alias), size);
+const modelLogo = (alias, size) => {
+  const m = state.models && state.models.models.find(x => x.name === alias);
+  const p = providerOf(alias);
+  return logo(PROVIDER_LOGO[p] || familyLogo(m ? m.id : alias) || p, size);
+};
+const logoRow = (names) => h("span", { class: "logo-row" }, ...names.map(n => h("span", { class: "app-dot" }, logo(n, 14))));
+// The model servers running on this computer, asked again at most every 20 s.
+let localScan = { at: 0, p: null };
+function scanLocal(force) {
+  if (force || !localScan.p || Date.now() - localScan.at > 20000) {
+    localScan = { at: Date.now(), p: api("/setup/local").catch(() => ({ servers: [], running: 0 })) };
+  }
+  return localScan.p;
+}
+const serverLogo = (name, size) => logo(PROVIDER_LOGO[name] || name, size);
 
 function tickSvg() {
   const s = document.createElementNS(SVGNS, "svg");
@@ -362,7 +382,7 @@ async function route() {
   document.querySelectorAll("#nav a").forEach(a => a.classList.toggle("active", a.dataset.view === navName));
   moveIndicator();
   paintRecent(name === "session" ? parts[1] : "");
-  const views = { home: renderHome, automations: renderAutomations,sessions: renderHome, new: renderHome, session: renderSession, cost: renderCost, stats: renderCost, audit: renderAudit, models: renderModels, plugins: renderPlugins, connections: renderConnections, keys: renderKeys, secrets: renderSecrets, skills: renderSkills, settings: renderSettings };
+  const views = { home: renderHome, welcome: () => renderWelcome(true), automations: renderAutomations,sessions: renderHome, new: renderHome, session: renderSession, cost: renderCost, stats: renderCost, audit: renderAudit, models: renderModels, plugins: renderPlugins, connections: renderConnections, keys: renderKeys, secrets: renderSecrets, skills: renderSkills, settings: renderSettings };
   try {
     await (views[name] || renderHome)(parts[1]);
     scrollTo({ top: 0 });
@@ -997,7 +1017,7 @@ async function renderHome() {
   const recent = recentWorkspaces(sessions);
   if (!localStorage.getItem("kite_trailer")) openTrailer();
   // First run: one step at a time until a model and a project are set.
-  const needKey = !!(setup.needs_setup && setup.local && !setup.locked);
+  const needKey = !!(setup.needs_setup && !setup.local_ready && setup.local && !setup.locked);
   if (needKey || (!loadOpts().workspace && !recent.length)) return renderWelcome(needKey);
   // start in the project used last
   if (!loadOpts().workspace) saveOpts({ ...loadOpts(), workspace: recent[0] });
@@ -1024,29 +1044,80 @@ async function renderHome() {
     moreBtn.classList.toggle("on", open);
   } }, icon("list"), h("span", {}, "All tasks"), h("span", { class: "dock-n" }, String(sessions.length)));
   const note = !sessions.length ? h("p", { class: "home-sub" }, h("span", { class: "onb-count" }, "Step 3 of 3"), "Describe what Kite should do in ", h("b", {}, base(loadOpts().workspace || recent[0] || "")), ". It plans, edits, runs the checks and shows you the result.")
-    : setup.needs_setup ? h("div", { class: "setup-note" }, icon("key"), h("span", {}, h("b", {}, "Add a model key to start. "), "Kite has no cloud model it can use yet."), h("a", { class: "btn small primary", href: "#/settings" }, "Open settings"))
+    : setup.needs_setup && !setup.local_ready ? h("div", { class: "setup-note" }, icon("key"), h("span", {}, h("b", {}, "Add a model key to start. "), "Kite has no cloud model it can use yet."), h("a", { class: "btn small primary", href: "#/settings" }, "Open settings"))
     : null;
+  // before anything starts: is a model server running on this computer?
+  const apps = h("div", { class: "slot" }, agentApps(setup, null)), offer = h("div", { class: "slot" }), stats = h("div", { class: "slot" });
+  scanLocal().then(l => { apps.replaceChildren(...[agentApps(setup, l)].filter(Boolean)); offer.replaceChildren(...[localOffer(l)].filter(Boolean)); });
+  if (sessions.length) api("/stats?days=30").then(r => stats.replaceChildren(...[homeStats(r.stats)].filter(Boolean))).catch(() => {});
   view().replaceChildren(
     h("div", { class: "hero clean stagger" },
       h("div", { class: "agent-av" }, mark(44)),
       h("h1", {}, sessions.length ? "What should Kite do?" : "Your first task"),
-      agentApps(setup),
+      apps,
       note,
       pb.el,
-      sessions.length ? h("div", { class: "home-bar" }, moreBtn) : null),
+      offer,
+      sessions.length ? h("div", { class: "home-bar" }, moreBtn) : null,
+      stats),
     sessions.length ? more : null);
   pb.focus();
 }
 
-// The models Kite can use right now, as a row of logos under the home title.
-function agentApps(setup) {
-  const ready = (setup.providers || []).filter(p => p.ready);
+// The models Kite can use right now, as a row of logos under the home title:
+// cloud providers with a key, and local servers that answer at this moment.
+function agentApps(setup, local) {
+  const ready = (setup.providers || []).filter(p => p.ready && !p.local).map(p => ({ name: p.name, title: p.name }));
+  for (const s of (local && local.servers) || []) if (s.running && s.set_up) ready.push({ name: s.provider || s.name, title: s.label + " on this computer" });
   if (!ready.length) return null;
   const shown = ready.slice(0, 6);
-  return h("a", { class: "agent-apps", href: "#/models", title: "Models Kite can use: " + ready.map(p => p.name).join(", ") },
-    ...shown.map(p => h("span", { class: "app-dot" }, PROVIDER_LOGO[p.name] ? logo(PROVIDER_LOGO[p.name], 14) : icon("cpu"))),
+  return h("a", { class: "agent-apps", href: "#/models", title: "Models Kite can use: " + ready.map(p => p.title).join(", ") },
+    ...shown.map(p => h("span", { class: "app-dot" }, serverLogo(p.name, 14))),
     ready.length > shown.length ? h("span", { class: "app-dot more" }, "+" + (ready.length - shown.length)) : null,
-    h("span", { class: "agent-apps-t" }, ready.length === 1 ? ready[0].name : `${ready.length} providers`));
+    h("span", { class: "agent-apps-t" }, ready.length === 1 ? ready[0].title : `${ready.length} providers`));
+}
+
+// Sets up a model server found on this computer.
+async function useLocalServer(s, btn) {
+  if (btn) btn.disabled = true;
+  try {
+    const r = await api("/setup/local", { method: "POST", body: JSON.stringify({ name: s.name }) });
+    state.models = null;
+    scanLocal(true);
+    toast(`${r.label} connected: ${r.chat_models} ${r.chat_models === 1 ? "model" : "models"}, nothing leaves this computer`);
+    return true;
+  } catch (ex) {
+    toast(ex.message, true);
+    if (btn) btn.disabled = false;
+    return false;
+  }
+}
+const modelsLine = (s) => `${s.models.length} ${s.models.length === 1 ? "model" : "models"}` + (s.models.length ? ": " + s.models.slice(0, 2).join(", ") + (s.models.length > 2 ? "…" : "") : "");
+
+// A model server that runs here and is not set up yet: offered on the home.
+function localOffer(local) {
+  const skip = JSON.parse(localStorage.getItem("kite_local_skip") || "[]");
+  const s = ((local && local.servers) || []).find(x => x.running && !x.set_up && x.models.length && !skip.includes(x.name));
+  if (!s) return null;
+  const use = h("button", { type: "button", class: "btn small primary", onclick: async () => { if (await useLocalServer(s, use)) renderHome(); } }, "Use it");
+  const note = h("div", { class: "local-note rise" }, serverLogo(s.name, 18),
+    h("span", {}, h("b", {}, `${s.label} is running on this computer. `), modelsLine(s) + ". Free, and nothing leaves the machine."),
+    use,
+    h("button", { type: "button", class: "icon-btn", "aria-label": "Not now", onclick: () => { localStorage.setItem("kite_local_skip", JSON.stringify([...skip, s.name])); note.remove(); } }, icon("x")));
+  return note;
+}
+
+// The home's own numbers: what Kite did here in the last 30 days.
+function homeStats(st) {
+  if (!st || !st.runs) return null;
+  const cell = (v, k) => h("div", { class: "hs" }, h("b", {}, v), h("span", {}, k));
+  const secs = st.median_seconds || 0;
+  return h("a", { class: "home-stats rise", href: "#/stats", title: "The last 30 days. Open Stats." },
+    cell(num(st.runs), st.runs === 1 ? "task" : "tasks"),
+    cell(Math.round((st.verified_rate || 0) * 100) + "%", "verified"),
+    cell(usd(st.cost_usd), "spent"),
+    cell(secs >= 90 ? Math.round(secs / 60) + "m" : Math.round(secs) + "s", "median time"),
+    cell(num(st.files_changed || 0), "files changed"));
 }
 
 // A provider Kite does not recognize: its name and OpenAI-compatible
@@ -1108,9 +1179,11 @@ function openTrailer() {
 async function renderWelcome(needKey) {
   const total = 3;
   const n = needKey ? 1 : 2;
+  const STEPS = ["Model", "Project", "First task"];
   const head = (title, sub) => [
-    h("div", { class: "onb-dots", "aria-label": `Step ${n} of ${total}` }, ...[1, 2, 3].map(i => h("i", { class: i < n ? "done" : i === n ? "on" : "" }))),
-    h("span", { class: "onb-count" }, `Step ${n} of ${total}`),
+    h("div", { class: "onb-top" }, mark(40),
+      h("ol", { class: "onb-steps", "aria-label": `Step ${n} of ${total}` }, ...STEPS.map((s, i) =>
+        h("li", { class: i + 1 < n ? "done" : i + 1 === n ? "on" : "" }, h("i", {}, i + 1 < n ? icon("check") : String(i + 1)), s)))),
     h("h1", {}, title),
     h("p", { class: "onb-sub" }, sub)];
   const card = h("div", { class: "onb rise" });
@@ -1142,11 +1215,48 @@ async function renderWelcome(needKey) {
         custom.replaceChildren(customProviderForm(v, connected));
       }
     };
-    card.replaceChildren(...head("Connect a model", "Paste a key from OpenAI, Anthropic, Gemini, DeepSeek, OpenRouter, OpenCode or another provider. Kite recognizes it and picks the models."),
-      h("form", { class: "onb-key", onsubmit: submit }, key, btn),
+    // what the key looks like, while it is typed
+    const keyLogo = h("span", { class: "onb-key-logo" }, icon("key"));
+    const hint = h("p", { class: "onb-hint", hidden: true });
+    key.addEventListener("input", () => {
+      const s = keyShape(key.value.trim());
+      keyLogo.replaceChildren(s ? serverLogo(s[1], 18) : icon("key"));
+      hint.hidden = !s;
+      if (s) hint.textContent = `Looks like ${/^[AEIOU]/.test(s[2]) ? "an" : "a"} ${s[2]} key.`;
+    });
+    // first: is a model already running on this computer?
+    const scanning = () => h("div", { class: "onb-scan" }, h("span", { class: "spinner" }), h("span", {}, "Checking this computer for local models…"));
+    const localBox = h("div", { class: "onb-local" }, scanning());
+    const paintLocal = (l) => {
+      const run = (l.servers || []).filter(s => s.running && s.models.length);
+      if (!run.length) {
+        localBox.replaceChildren(h("div", { class: "onb-scan" }, icon("cpu"),
+          h("span", {}, "No local model is running on this computer. Ollama, LM Studio, llama.cpp, vLLM and Jan are found here as soon as they run."),
+          h("button", { type: "button", class: "btn small", onclick: () => { localBox.replaceChildren(scanning()); scanLocal(true).then(paintLocal); } }, "Check again")));
+        return;
+      }
+      localBox.replaceChildren(h("div", { class: "onb-list-t" }, "Running on this computer"),
+        ...run.map(s => {
+          const b = h("button", { type: "button", class: "btn small primary", onclick: async () => { if (await useLocalServer(s, b)) renderHome(); } }, "Use");
+          return h("div", { class: "onb-srv" }, h("span", { class: "app-tile" }, serverLogo(s.name, 18)),
+            h("span", { class: "ell" }, h("b", {}, s.label), h("small", {}, modelsLine(s))), tag("running", "ok", true), b);
+        }));
+    };
+    scanLocal(true).then(paintLocal);
+    const KEY_PAGES = [["openai", "OpenAI", "https://platform.openai.com/api-keys"], ["anthropic", "Anthropic", "https://console.anthropic.com/settings/keys"], ["gemini", "Gemini", "https://aistudio.google.com/apikey"],
+      ["deepseek", "DeepSeek", "https://platform.deepseek.com/api_keys"], ["openrouter", "OpenRouter", "https://openrouter.ai/keys"], ["mistral", "Mistral", "https://console.mistral.ai/api-keys"],
+      ["qwen", "Qwen", "https://modelstudio.console.alibabacloud.com/"], ["kimi", "Kimi", "https://platform.moonshot.ai/console/api-keys"], ["glm", "GLM", "https://z.ai/manage-apikey/apikey-list"],
+      ["nvidia", "NVIDIA", "https://build.nvidia.com"], ["opencode", "OpenCode", "https://opencode.ai/auth"]];
+    card.replaceChildren(...head("Connect a model", "Kite works with a model on this computer or with any cloud provider. It recognizes a pasted key and picks the models."),
+      localBox,
+      h("div", { class: "onb-or" }, "or paste a cloud key"),
+      h("form", { class: "onb-key", onsubmit: submit }, h("label", { class: "onb-key-in" }, keyLogo, key), btn),
+      hint,
       err,
       custom,
-      h("p", { class: "onb-note" }, icon("shield"), h("span", {}, "Encrypted on this computer and sent only to that provider. Running models yourself? ", h("a", { href: "#/models" }, "Add Ollama or another server"), ".")));
+      h("div", { class: "onb-provs" }, h("div", { class: "onb-list-t" }, "No key yet? Get one from"),
+        h("div", { class: "onb-prov-grid" }, ...KEY_PAGES.map(([k, label, url]) => h("a", { class: "onb-prov", href: url, target: "_blank", rel: "noopener" }, serverLogo(k, 16), label)))),
+      h("p", { class: "onb-note" }, icon("shield"), h("span", {}, "Keys are encrypted on this computer and sent only to their provider. A server on another computer? ", h("a", { href: "#/models" }, "Add it by its address"), ".")));
     setTimeout(() => key.focus(), 60);
     return;
   }
@@ -2495,7 +2605,7 @@ async function renderConnections(mode) {
       h("code", {}, hookSecret.secret), h("button", { type: "button", class: "btn small", onclick: () => navigator.clipboard.writeText(hookSecret.secret).then(() => toast("Copied")) }, icon("copy"), "Copy")));
     if (hookForm && hk.local) body.push(newHookForm(hk));
     body.push(rows.length ? h("div", { class: "agents" }, ...rows)
-      : h("p", { class: "muted conn-help" }, "A webhook lets GitHub, Slack, Stripe or any service start a task here. Each delivery must carry the hook's signature; the payload reaches the model as data, never as orders."));
+      : h("p", { class: "muted conn-help" }, logoRow(["github", "slack", "stripe", "linear", "sentry"]), "A webhook lets GitHub, Slack, Stripe or any service start a task here. Each delivery must carry the hook's signature; the payload reaches the model as data, never as orders."));
     return h("div", { class: "card rise", style: "--i:2" },
       h("div", { class: "card-head" }, h("h3", {}, "Webhooks"), h("span", { class: "faint" }, String(hk.hooks.length)), h("span", { class: "spacer" }),
         hk.local && !hk.locked ? h("button", { type: "button", class: "btn small", onclick: () => { hookForm = !hookForm; hookSecret = null; paint(); } }, hookForm ? "Close" : "Add webhook") : null),
@@ -2912,6 +3022,8 @@ async function renderSettings() {
     const rows = d.providers.map((p, i) => {
       p.source = p.source || "";
       const status = h("span", { class: "conn-last" }, p.local ? tag(p.ready ? "local" : "off", p.ready ? "ok" : "") : p.ready ? tag("ready", "ok", true) : tag("no key", "warn"));
+      // a local server: whether it answers right now
+      if (p.local && d.local) scanLocal().then(l => { const s = (l.servers || []).find(x => x.provider === p.name); if (s) status.replaceChildren(s.running ? tag("running", "ok", true) : tag("not running", "")); });
       const result = h("div", { class: "app-test", hidden: true });
       const show = (ok, msg) => { result.hidden = false; result.className = "app-test " + (ok ? "ok" : "bad"); result.replaceChildren(ok ? h("b", {}, "Works") : null, msg ? h("span", {}, msg) : null); };
       const test = () => api(`/setup/providers/${encodeURIComponent(p.name)}/test`, { method: "POST" }).then(r => show(r.ok, r.error)).catch(ex => show(false, ex.message));
@@ -2947,11 +3059,19 @@ async function renderSettings() {
     });
     const ready = d.providers.filter(p => p.ready), other = d.providers.filter(p => !p.ready);
     const readyRows = rows.filter((_, i) => d.providers[i].ready), otherRows = rows.filter((_, i) => !d.providers[i].ready);
+    // model servers found running on this computer and not set up yet
+    const localSlot = h("div", { class: "slot" });
+    if (d.local) scanLocal().then(l => localSlot.replaceChildren(...(l.servers || []).filter(s => s.running && !s.set_up && s.models.length).map(s => {
+      const b = h("button", { type: "button", class: "btn small primary", onclick: async () => { if (await useLocalServer(s, b)) renderSettings(); } }, "Use");
+      return h("div", { class: "onb-srv found" }, h("span", { class: "app-tile" }, serverLogo(s.name, 18)),
+        h("span", { class: "ell" }, h("b", {}, s.label + " is running on this computer"), h("small", {}, modelsLine(s))), tag("found", "blue"), b);
+    })));
     cards.push(h("div", { class: "card rise", style: "--i:1" },
       h("div", { class: "card-head" }, h("h3", {}, "Your models"), h("span", { class: "faint" }, ready.length + " providers"), h("span", { class: "spacer" }),
         d.local ? h("button", { type: "button", class: "btn small", onclick: () => { adding = !adding; paint(); } }, adding ? "Close" : "Model on another server") : null),
       adding && d.local ? newProviderForm() : null,
       h("div", { class: "agents" }, ...readyRows),
+      localSlot,
       other.length ? h("details", { class: "mcat-other" }, h("summary", { class: "muted" }, other.length + " more providers without a key"), h("div", { class: "agents" }, ...otherRows)) : null,
       d.local ? null : h("p", { class: "muted conn-help" }, "Read-only here. Keys and settings can only be changed on the computer Kite runs on.")));
 
@@ -3128,6 +3248,7 @@ async function openPalette() {
     { label: "New task", hint: "N", ico: "plus", go: () => { location.hash = "#/"; setTimeout(() => document.querySelector(".prompt textarea")?.focus(), 80); } },
     ...PAGES.map(([href, label, ico]) => ({ label, ico, go: () => { location.hash = href; } })),
     { label: "Switch theme", ico: "sun", go: () => $("#theme").click() },
+    { label: "Connect a model", ico: "cpu", go: () => { location.hash = "#/welcome"; } },
     { label: "Watch the trailer", ico: "window", go: openTrailer },
   ];
   let sel = 0, shown = items;
