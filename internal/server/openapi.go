@@ -147,11 +147,12 @@ var apiSchemas = map[string]any{
 		"id": prop("string", ""), "name": prop("string", ""), "prefix": prop("string", "The first characters of the token."),
 		"created_at": map[string]any{"type": "string", "format": "date-time"}, "last_used": map[string]any{"type": "string", "format": "date-time"},
 		"revoked": prop("boolean", ""), "limited": prop("boolean", "Made over the API: cannot manage keys."), "created_by": prop("string", ""),
-		"budget_usd_daily": prop("number", ""),
-		"role":             map[string]any{"type": "string", "enum": []string{store.RoleAdmin, store.RoleOperator, store.RoleViewer}},
+		"budget_usd_daily": prop("number", ""), "tenant": prop("string", "Empty for the installation itself."),
+		"role": map[string]any{"type": "string", "enum": []string{store.RoleAdmin, store.RoleOperator, store.RoleViewer}},
 	}),
 	"CreateKey": object([]string{"name"}, map[string]any{
 		"name": prop("string", ""), "role": map[string]any{"type": "string", "enum": []string{store.RoleAdmin, store.RoleOperator, store.RoleViewer}},
+		"tenant": prop("string", "A tenant of config.yaml; cannot be changed later."),
 	}),
 	"CreatedKey": object([]string{"key", "token"}, map[string]any{
 		"key": map[string]any{"$ref": "#/components/schemas/ApiKey"}, "token": prop("string", "Shown once."),

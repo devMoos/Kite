@@ -20,7 +20,7 @@ func (s *Store) ListSessionsPage(ctx context.Context, limit int, apiKeyID, befor
 	args := []any{}
 	if apiKeyID != "" {
 		// a key sees its own sessions and those nobody owns (started from the CLI)
-		q += ` AND s.api_key_id IN (?, '')`
+		q += ` AND s.api_key_id IN (SELECT id FROM key_scope WHERE viewer = ?)`
 		args = append(args, apiKeyID)
 	}
 	if before != "" {

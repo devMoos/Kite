@@ -16,6 +16,18 @@ Every endpoint below needs `Authorization: Bearer <key>`. The only exceptions ar
 
 **Failed sign-ins.** Requests without a valid key are counted per client address (30 a minute); past that the address gets `429` before any key is checked.
 
+**Tenants.** A key can belong to a tenant, named in `config.yaml` and given directories of its own:
+
+```yaml
+tenants:
+  acme:
+    workspace_roots: [/srv/acme]
+```
+
+`kite keys create ci --tenant acme` (or `POST /keys` with `"tenant"`) makes such a key; the tenant of a key cannot be changed. Keys of one tenant share its sessions. For everything else the answer is 404, as if it did not exist: sessions of other tenants and of the installation (those started from the CLI, webhooks and schedules), on every `/sessions/{id}/…` route. The installation's keys do not see into a tenant either. A tenant can start sessions only inside its `workspace_roots`; its runs get none of the installation's apps, connections, vault secrets, schedules or webhooks (model credentials still work). Of the other routes a tenant has `GET /audit`, `/cost`, `/stats`, `/notifications` and `/models`, each limited to its own data; keys, secrets, apps, connections, hooks, schedules, settings, files, folders, skills, memory and guards answer 404. Roles apply inside a tenant as elsewhere.
+
+What tenants do not separate: the model providers and their keys, the global daily budget (a tenant's spend counts toward it), the rate limit per key, and the machine itself: sessions of all tenants run as the same OS user, so the separation between their directories is the workspace check and the sandbox, not the operating system. Remembered facts and guards are stored per workspace path, which is why tenant directories must not overlap.
+
 **OpenAPI.** `GET /openapi.json` (no key needed) is an OpenAPI 3.0 description of every route, built from the routes the server registers, with the least role each one needs (`x-kite-role`). Request and answer shapes are given for sessions, approvals, keys and audit; the other routes are listed with their parameters and described on this page.
 
 A Go client is in [`pkg/client`](../pkg/client).

@@ -182,11 +182,23 @@ type Config struct {
 	Updates Updates             `yaml:"updates"`
 	Plugins Plugins             `yaml:"plugins"`
 	Audit   Audit               `yaml:"audit,omitempty"`
+	// Tenants are groups of API keys kept apart from the installation and
+	// from each other. A key gets its tenant when it is made
+	// (kite keys create <name> --tenant <tenant>).
+	Tenants map[string]Tenant `yaml:"tenants,omitempty"`
 	// Bots are chat bots (Telegram, Discord, Slack) that start and follow
 	// tasks while `kite serve` runs.
 	Bots Bots `yaml:"bots,omitempty"`
 
 	path string
+}
+
+// Tenant is what one tenant may use.
+type Tenant struct {
+	// WorkspaceRoots are the directories the tenant's sessions may work in.
+	// A tenant without any cannot start sessions. They should not overlap
+	// with server.workspace_roots or another tenant's.
+	WorkspaceRoots []string `yaml:"workspace_roots"`
 }
 
 // Audit configures copies of the audit log kept somewhere else.

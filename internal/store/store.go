@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"regexp"
 	"strings"
 	"time"
 
@@ -181,6 +182,13 @@ var migrations = []migration{
 	}},
 	{"api_keys.role", func(s *Store) error {
 		return s.addColumn("api_keys", "role", "TEXT NOT NULL DEFAULT ''")
+	}},
+	{"tenants", func(s *Store) error {
+		if err := s.addColumn("api_keys", "tenant", "TEXT NOT NULL DEFAULT ''"); err != nil {
+			return err
+		}
+		_, err := s.db.Exec(schemaKeyScope)
+		return err
 	}},
 }
 
@@ -388,7 +396,7 @@ func (s *Store) ListSessions(ctx context.Context, limit int, apiKeyID string) ([
 	args := []any{}
 	if apiKeyID != "" {
 		// a key sees its own sessions and those nobody owns (started from the CLI)
-		q += ` AND s.api_key_id IN (?, '')`
+		q += ` AND s.api_key_id IN (SELECT id FROM key_scope WHERE viewer = ?)`
 		args = append(args, apiKeyID)
 	}
 	q += ` ORDER BY s.updated_at DESC LIMIT ?`
@@ -686,7 +694,7 @@ func (f CostFilter) where() (string, []any) {
 		args = append(args, f.APIKeyID)
 	}
 	if f.VisibleTo != "" {
-		conds = append(conds, "u.api_key_id IN (?, '')")
+		conds = append(conds, "u.api_key_id IN (SELECT id FROM key_scope WHERE viewer = ?)")
 		args = append(args, f.VisibleTo)
 	}
 	if len(conds) == 0 {
@@ -780,7 +788,7 @@ func (s *Store) ListAuditVisible(ctx context.Context, apiKeyID string, limit int
 
 // visibleSessions selects the ids of the sessions an API key may see. Child
 // sessions (subagents) follow their parent.
-const visibleSessions = `SELECT v.id FROM sessions v LEFT JOIN sessions vp ON vp.id = v.parent_id WHERE COALESCE(NULLIF(vp.api_key_id,''), v.api_key_id) IN (?, '')`
+const visibleSessions = `SELECT v.id FROM sessions v LEFT JOIN sessions vp ON vp.id = v.parent_id WHERE COALESCE(NULLIF(vp.api_key_id,''), v.api_key_id) IN (SELECT id FROM key_scope WHERE viewer = ?)`
 
 func (s *Store) ListAudit(ctx context.Context, sessionID string, limit int) ([]AuditRecord, error) {
 	if sessionID != "" {
@@ -856,6 +864,42 @@ type APIKey struct {
 	// RoleOperator also runs and answers sessions, RoleAdmin (or empty, as
 	// every key was before roles) does everything.
 	Role string `json:"role,omitempty"`
+	// Tenant groups keys whose sessions are kept apart from everyone
+	// else's. Empty is the installation itself: its keys see their own
+	// sessions and those started from the CLI, webhooks and schedules.
+	Tenant string `json:"tenant,omitempty"`
+}
+
+// schemaKeyScope is the one place that says whose sessions and usage a key
+// may see. key_scope(viewer, id) lists, for each key, the owner ids it may
+// see: itself; for a key of the installation, also the rows nobody owns;
+// for a key of a tenant, also every other key of that tenant.
+const schemaKeyScope = `
+CREATE VIEW IF NOT EXISTS key_scope(viewer, id) AS
+  SELECT k.id, k.id FROM api_keys k
+  UNION SELECT k.id, '' FROM api_keys k WHERE k.tenant = ''
+  UNION SELECT a.id, b.id FROM api_keys a JOIN api_keys b ON b.tenant = a.tenant WHERE a.tenant <> '';
+`
+
+var tenantRE = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
+
+// ValidTenant reports whether a tenant name can be used ("" is the
+// installation itself).
+func ValidTenant(name string) bool { return name == "" || tenantRE.MatchString(name) }
+
+// KeyMaySee reports whether a key may see what the owner key id owns.
+func (s *Store) KeyMaySee(ctx context.Context, keyID, ownerKeyID string) bool {
+	var one int
+	err := s.db.QueryRowContext(ctx, `SELECT 1 FROM key_scope WHERE viewer = ? AND id = ?`, keyID, ownerKeyID).Scan(&one)
+	return err == nil
+}
+
+// KeyTenant is the tenant of a key ("" for the installation, and for an id
+// that is not a key, such as the empty owner of a CLI session).
+func (s *Store) KeyTenant(ctx context.Context, keyID string) string {
+	var t string
+	_ = s.db.QueryRowContext(ctx, `SELECT tenant FROM api_keys WHERE id = ?`, keyID).Scan(&t)
+	return t
 }
 
 // The roles of an API key.
@@ -924,6 +968,16 @@ func (s *Store) CreateAPIKeyBy(ctx context.Context, name, createdBy string) (*AP
 
 // CreateAPIKeyWith is CreateAPIKeyBy for a key with a role.
 func (s *Store) CreateAPIKeyWith(ctx context.Context, name, createdBy, role string) (*APIKey, string, error) {
+	return s.CreateAPIKeyIn(ctx, "", name, createdBy, role)
+}
+
+// CreateAPIKeyIn creates a key of a tenant ("" for the installation). A
+// key's tenant is set here and cannot be changed afterwards: that would
+// move its sessions between tenants.
+func (s *Store) CreateAPIKeyIn(ctx context.Context, tenant, name, createdBy, role string) (*APIKey, string, error) {
+	if !ValidTenant(tenant) {
+		return nil, "", fmt.Errorf("tenant %q: lower-case letters, digits, - and _, at most 32", tenant)
+	}
 	if !ValidRole(role) {
 		return nil, "", fmt.Errorf("unknown role %q: admin, operator or viewer", role)
 	}
@@ -932,9 +986,9 @@ func (s *Store) CreateAPIKeyWith(ctx context.Context, name, createdBy, role stri
 		return nil, "", err
 	}
 	token := "kite_" + hex.EncodeToString(raw)
-	k := &APIKey{ID: NewID("key"), Name: name, Prefix: token[:13], CreatedAt: time.Now(), CreatedBy: createdBy, Limited: createdBy != "", Role: role}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO api_keys(id,name,prefix,hash,created_at,created_by,role) VALUES(?,?,?,?,?,?,?)`,
-		k.ID, k.Name, k.Prefix, hashToken(token), k.CreatedAt.UnixMilli(), createdBy, role)
+	k := &APIKey{ID: NewID("key"), Name: name, Prefix: token[:13], CreatedAt: time.Now(), CreatedBy: createdBy, Limited: createdBy != "", Role: role, Tenant: tenant}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO api_keys(id,name,prefix,hash,created_at,created_by,role,tenant) VALUES(?,?,?,?,?,?,?,?)`,
+		k.ID, k.Name, k.Prefix, hashToken(token), k.CreatedAt.UnixMilli(), createdBy, role, tenant)
 	if err != nil {
 		return nil, "", err
 	}
@@ -946,8 +1000,8 @@ func (s *Store) VerifyAPIKey(ctx context.Context, token string) (*APIKey, error)
 	var k APIKey
 	var c, l int64
 	var rev int
-	err := s.db.QueryRowContext(ctx, `SELECT id,name,prefix,created_at,last_used,revoked,created_by,budget_usd_daily,role FROM api_keys WHERE hash=?`, hashToken(token)).
-		Scan(&k.ID, &k.Name, &k.Prefix, &c, &l, &rev, &k.CreatedBy, &k.BudgetUSDDaily, &k.Role)
+	err := s.db.QueryRowContext(ctx, `SELECT id,name,prefix,created_at,last_used,revoked,created_by,budget_usd_daily,role,tenant FROM api_keys WHERE hash=?`, hashToken(token)).
+		Scan(&k.ID, &k.Name, &k.Prefix, &c, &l, &rev, &k.CreatedBy, &k.BudgetUSDDaily, &k.Role, &k.Tenant)
 	if errors.Is(err, sql.ErrNoRows) || rev != 0 {
 		return nil, ErrNotFound
 	}
@@ -962,7 +1016,7 @@ func (s *Store) VerifyAPIKey(ctx context.Context, token string) (*APIKey, error)
 
 // ListAPIKeys returns keys without secrets.
 func (s *Store) ListAPIKeys(ctx context.Context) ([]APIKey, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id,name,prefix,created_at,last_used,revoked,created_by,budget_usd_daily,role FROM api_keys ORDER BY created_at`)
+	rows, err := s.db.QueryContext(ctx, `SELECT id,name,prefix,created_at,last_used,revoked,created_by,budget_usd_daily,role,tenant FROM api_keys ORDER BY created_at`)
 	if err != nil {
 		return nil, err
 	}
@@ -972,7 +1026,7 @@ func (s *Store) ListAPIKeys(ctx context.Context) ([]APIKey, error) {
 		var k APIKey
 		var c, l int64
 		var rev int
-		if err := rows.Scan(&k.ID, &k.Name, &k.Prefix, &c, &l, &rev, &k.CreatedBy, &k.BudgetUSDDaily, &k.Role); err != nil {
+		if err := rows.Scan(&k.ID, &k.Name, &k.Prefix, &c, &l, &rev, &k.CreatedBy, &k.BudgetUSDDaily, &k.Role, &k.Tenant); err != nil {
 			return nil, err
 		}
 		k.CreatedAt = time.UnixMilli(c)

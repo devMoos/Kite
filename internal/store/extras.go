@@ -102,7 +102,8 @@ func notifScope(apiKeyID string) (string, []any) {
 	if apiKeyID == "" {
 		return "1=1", nil
 	}
-	return `(session_id='' OR session_id IN (` + visibleSessions + `))`, []any{apiKeyID}
+	// a notice that belongs to no session is the installation's own
+	return `((session_id='' AND '' IN (SELECT id FROM key_scope WHERE viewer = ?)) OR session_id IN (` + visibleSessions + `))`, []any{apiKeyID, apiKeyID}
 }
 
 // MarkNotificationsRead marks the given notifications read (all when ids is empty).
@@ -208,9 +209,9 @@ func (s *Store) StatsVisible(ctx context.Context, days int, apiKeyID string) (*S
 	sessScope, auditScope, usageScope := "", "", ""
 	var scopeArgs []any
 	if apiKeyID != "" {
-		sessScope = ` AND api_key_id IN (?, '')`
+		sessScope = ` AND api_key_id IN (SELECT id FROM key_scope WHERE viewer = ?)`
 		auditScope = ` AND session_id IN (` + visibleSessions + `)`
-		usageScope = ` AND api_key_id IN (?, '')`
+		usageScope = ` AND api_key_id IN (SELECT id FROM key_scope WHERE viewer = ?)`
 		scopeArgs = []any{apiKeyID}
 	}
 	with := func(first any) []any { return append([]any{first}, scopeArgs...) }

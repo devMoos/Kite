@@ -82,6 +82,10 @@ type Options struct {
 	NoVerify  bool
 	NoCompile bool
 	NoPlugins bool
+	// NoSecrets keeps the vault's secrets away from the run and its
+	// subagents: nothing can be passed to a command or a request. Model
+	// credentials still work.
+	NoSecrets bool
 	MaxSteps  int
 	Foresight string // off, risky, all (default from config: risky)
 	Subagent  bool
@@ -318,6 +322,11 @@ func (a *Agent) recover(ctx context.Context) {
 func build(ctx context.Context, deps Deps, sess *store.Session, ws *sandbox.Workspace, opts Options, parent *Agent) (*Agent, error) {
 	if err := ValidateGraph(); err != nil {
 		return nil, err
+	}
+	if parent != nil {
+		// what a run may not have, its subagents may not have either
+		opts.NoPlugins = opts.NoPlugins || parent.opts.NoPlugins
+		opts.NoSecrets = opts.NoSecrets || parent.opts.NoSecrets
 	}
 	cfg := deps.Config
 	engine, err := policy.New(sess.Permission, cfg.Policy, ws)

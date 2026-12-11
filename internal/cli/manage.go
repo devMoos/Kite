@@ -1082,6 +1082,7 @@ func cmdKeys(ctx context.Context, app *App, args []string) error {
 	case "create", "new":
 		fs := flag.NewFlagSet("keys create", flag.ContinueOnError)
 		role := fs.String("role", "", "admin (default), operator (works with sessions) or viewer (reads)")
+		tenant := fs.String("tenant", "", "put the key into a tenant of config.yaml (cannot be changed later)")
 		pos, err := parseFlags(fs, args[1:])
 		if err != nil {
 			return err
@@ -1090,9 +1091,15 @@ func cmdKeys(ctx context.Context, app *App, args []string) error {
 		if len(pos) > 0 {
 			name = pos[0]
 		}
-		k, token, err := app.Store.CreateAPIKeyWith(ctx, name, "", *role)
+		if _, ok := app.Cfg.Tenants[*tenant]; *tenant != "" && !ok {
+			return fmt.Errorf("no tenant %q in config.yaml; add it first:\n\ntenants:\n  %s:\n    workspace_roots: [<directory>]", *tenant, *tenant)
+		}
+		k, token, err := app.Store.CreateAPIKeyIn(ctx, *tenant, name, "", *role)
 		if err != nil {
 			return err
+		}
+		if k.Tenant != "" {
+			defer fmt.Printf("\ntenant: %s (sees only this tenant's sessions; no apps, secrets or settings)\n", k.Tenant)
 		}
 		fmt.Printf("API key %q (%s) — shown once:\n\n  %s\n", k.Name, k.ID, token)
 		if k.Role != "" {
@@ -1118,7 +1125,7 @@ func cmdKeys(ctx context.Context, app *App, args []string) error {
 			return err
 		}
 		tw := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
-		fmt.Fprintln(tw, "ID\tNAME\tPREFIX\tCREATED\tLAST USED\tSTATUS\tDAILY BUDGET\tROLE")
+		fmt.Fprintln(tw, "ID\tNAME\tPREFIX\tCREATED\tLAST USED\tSTATUS\tDAILY BUDGET\tROLE\tTENANT")
 		for _, k := range ks {
 			last := "never"
 			if !k.LastUsed.IsZero() {
@@ -1136,7 +1143,7 @@ func cmdKeys(ctx context.Context, app *App, args []string) error {
 			if role == "" {
 				role = store.RoleAdmin
 			}
-			fmt.Fprintf(tw, "%s\t%s\t%s…\t%s\t%s\t%s\t%s\t%s\n", k.ID, k.Name, k.Prefix, k.CreatedAt.Format("2006-01-02"), last, status, limit, role)
+			fmt.Fprintf(tw, "%s\t%s\t%s…\t%s\t%s\t%s\t%s\t%s\t%s\n", k.ID, k.Name, k.Prefix, k.CreatedAt.Format("2006-01-02"), last, status, limit, role, k.Tenant)
 		}
 		return tw.Flush()
 	case "budget":

@@ -89,6 +89,11 @@ func isLoopbackHost(h string) bool {
 // vaultSecrets reads the vault's plugin secrets (provider keys are not offered
 // to the model).
 func (a *Agent) vaultSecrets() (map[string]string, error) {
+	for r := a; r != nil; r = r.parent {
+		if r.opts.NoSecrets {
+			return nil, errors.New("this run has no secret vault")
+		}
+	}
 	if a.deps.Vault == nil {
 		return nil, errors.New("this run has no secret vault")
 	}
