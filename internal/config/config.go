@@ -12,6 +12,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"sort"
@@ -135,6 +136,35 @@ type Server struct {
 	// (the directory itself or anything below it). Empty: the home directory
 	// of the user running the server.
 	WorkspaceRoots []string `yaml:"workspace_roots"`
+	// TLSCert and TLSKey are PEM files. With both set, kite serve speaks HTTPS.
+	TLSCert string `yaml:"tls_cert,omitempty"`
+	TLSKey  string `yaml:"tls_key,omitempty"`
+	// TrustedProxies are the addresses or CIDR ranges of reverse proxies in
+	// front of the server. Only a request that arrives from one of them has
+	// its X-Forwarded-For read, so limits count the real client.
+	TrustedProxies []string `yaml:"trusted_proxies,omitempty"`
+}
+
+// ProxyNets parses TrustedProxies. An address without a prefix is that one
+// address.
+func (s Server) ProxyNets() ([]*net.IPNet, error) {
+	var out []*net.IPNet
+	for _, p := range s.TrustedProxies {
+		p = strings.TrimSpace(p)
+		if ip := net.ParseIP(p); ip != nil {
+			bits := 128
+			if ip.To4() != nil {
+				bits = 32
+			}
+			p = fmt.Sprintf("%s/%d", p, bits)
+		}
+		_, n, err := net.ParseCIDR(p)
+		if err != nil {
+			return nil, fmt.Errorf("server.trusted_proxies: %q is not an address or a CIDR range", p)
+		}
+		out = append(out, n)
+	}
+	return out, nil
 }
 
 // Config is the whole user configuration.
@@ -347,6 +377,12 @@ func PermissionRank(p string) int {
 // Validate checks internal consistency.
 func (c *Config) Validate() error {
 	var problems []string
+	if _, err := c.Server.ProxyNets(); err != nil {
+		problems = append(problems, err.Error())
+	}
+	if (c.Server.TLSCert == "") != (c.Server.TLSKey == "") {
+		problems = append(problems, "server.tls_cert and server.tls_key must be set together")
+	}
 	if !contains(Modes, c.DefaultMode) {
 		problems = append(problems, fmt.Sprintf("default_mode %q is not one of %v", c.DefaultMode, Modes))
 	}

@@ -94,13 +94,52 @@ func (s *Server) checkWorkspace(ws string) error {
 
 // ---------- failed sign-ins ----------
 
-// clientIP is the address the connection came from. Forwarding headers are
-// not trusted: anyone can write them.
-func clientIP(r *http.Request) string {
+// peerIP is the address the connection came from.
+func peerIP(r *http.Request) string {
 	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
 		return host
 	}
 	return r.RemoteAddr
+}
+
+func (s *Server) trustedProxy(addr string) bool {
+	ip := net.ParseIP(addr)
+	if ip == nil {
+		return false
+	}
+	for _, n := range s.proxies {
+		if n.Contains(ip) {
+			return true
+		}
+	}
+	return false
+}
+
+// clientIP is the address limits are counted for. It is the peer of the
+// connection, unless that peer is one of server.trusted_proxies: then it is
+// the last address in X-Forwarded-For that is not itself a trusted proxy.
+// From any other peer the header is ignored: anyone can write it.
+//
+// Checks for "this machine only" never use this: they look at the peer.
+func (s *Server) clientIP(r *http.Request) string {
+	peer := peerIP(r)
+	if !s.trustedProxy(peer) {
+		return peer
+	}
+	var hops []string
+	for _, h := range r.Header.Values("X-Forwarded-For") {
+		hops = append(hops, strings.Split(h, ",")...)
+	}
+	for i := len(hops) - 1; i >= 0; i-- {
+		hop := strings.TrimSpace(hops[i])
+		if net.ParseIP(hop) == nil {
+			break // not an address: trust nothing to its left either
+		}
+		if !s.trustedProxy(hop) {
+			return hop
+		}
+	}
+	return peer
 }
 
 // ---------- stream tokens ----------

@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- **HTTPS and reverse proxies for `kite serve`.** `server.tls_cert` and `server.tls_key` (or `--tls-cert`, `--tls-key`) serve HTTPS. `server.trusted_proxies` names the proxies whose `X-Forwarded-For` is read, so failed sign-ins are counted per real client instead of locking everyone behind the proxy out together; from any other peer the header is ignored, and local-only routes never follow it. Requests, idle connections and answers now have time limits; event streams stay open.
 - **A time limit for plugin tool calls.** A call an MCP server never answers is given up after 120 seconds, or after `call_timeout` seconds from the plugin\x27s manifest. The server is told the call was cancelled and the model gets an error it can act on.
 
 ### Changed

@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net"
 	"net/http"
 	"os"
 	"strconv"
@@ -44,6 +45,8 @@ type Server struct {
 	logins  logins
 	hooks   hookState
 	mux     *http.ServeMux
+	// proxies are server.trusted_proxies, parsed
+	proxies []*net.IPNet
 }
 
 type run struct {
@@ -68,12 +71,25 @@ func New(deps agent.Deps) *Server {
 		deps.Health = router.HealthFor(deps.Config)
 	}
 	s := &Server{deps: deps, runs: map[string]*run{}, broker: newBroker(), limiter: newLimiter(deps.Config.Server.RatePerMinute), failed: newLimiter(30)}
+	s.proxies, _ = deps.Config.Server.ProxyNets() // a bad entry is reported by config validation
 	s.routes()
 	return s
 }
 
-// Handler returns the HTTP handler.
-func (s *Server) Handler() http.Handler { return s.mux }
+// writeLimit bounds how long an answer may take to send. Event streams are
+// open-ended and exempt.
+const writeLimit = 5 * time.Minute
+
+// Handler returns the HTTP handler. Every answer but an event stream gets a
+// write deadline, so a client that stops reading cannot hold a connection.
+func (s *Server) Handler() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasSuffix(r.URL.Path, "/events") && !strings.Contains(r.Header.Get("Accept"), "text/event-stream") {
+			_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(writeLimit))
+		}
+		s.mux.ServeHTTP(w, r)
+	})
+}
 
 func (s *Server) routes() {
 	m := http.NewServeMux()
@@ -125,7 +141,7 @@ func (s *Server) auth(next http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Requests without a valid key are counted per address before any
 		// key is checked, so guessing keys is slow and costs no lookups.
-		ip := "ip:" + clientIP(r)
+		ip := "ip:" + s.clientIP(r)
 		if !s.failed.has(ip) {
 			w.Header().Set("Retry-After", "30")
 			writeErr(w, 429, "too many requests without a valid API key; wait and try again")

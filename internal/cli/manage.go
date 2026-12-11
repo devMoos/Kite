@@ -899,6 +899,8 @@ func splitList(s string) []string {
 func cmdServe(ctx context.Context, app *App, args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	addr := fs.String("addr", app.Cfg.Server.Addr, "listen address")
+	tlsCert := fs.String("tls-cert", app.Cfg.Server.TLSCert, "PEM certificate file; with --tls-key the server speaks HTTPS")
+	tlsKey := fs.String("tls-key", app.Cfg.Server.TLSKey, "PEM private key file")
 	if _, err := parseFlags(fs, args); err != nil {
 		return err
 	}
@@ -906,8 +908,12 @@ func cmdServe(ctx context.Context, app *App, args []string) error {
 	if err != nil {
 		return err
 	}
+	if (*tlsCert == "") != (*tlsKey == "") {
+		return errors.New("--tls-cert and --tls-key go together")
+	}
+	useTLS := *tlsCert != ""
 	if ip := net.ParseIP(host); host != "localhost" && (ip == nil || !ip.IsLoopback()) {
-		fmt.Fprintf(os.Stderr, "warning: listening on %s exposes Kite beyond this machine. Use TLS (a reverse proxy) and strong API keys.\n", *addr)
+		fmt.Fprintf(os.Stderr, "warning: listening on %s exposes Kite beyond this machine. Use strong API keys, and TLS: server.tls_cert with server.tls_key, or a TLS proxy named in server.trusted_proxies.\n", *addr)
 	}
 	n, err := app.Store.CountActiveAPIKeys(ctx)
 	if err != nil {
@@ -922,12 +928,15 @@ func cmdServe(ctx context.Context, app *App, args []string) error {
 	}
 	srv := server.New(agent.Deps{Config: app.Cfg, Store: app.Store, Vault: app.Vault, KiteDir: app.Dir})
 	srv.StartBackground(ctx)
-	hs := &http.Server{Addr: *addr, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second}
+	hs := &http.Server{Addr: *addr, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second,
+		// a request is read within a minute; answers get their deadline in
+		// the handler, which leaves event streams open
+		ReadTimeout: time.Minute, IdleTimeout: 2 * time.Minute}
 	ln, err := net.Listen("tcp", *addr)
 	if err != nil {
 		return err
 	}
-	fmt.Printf("Kite %s API and dashboard on http://%s\n", version.Version, ln.Addr())
+	fmt.Printf("Kite %s API and dashboard on %s://%s\n", version.Version, map[bool]string{false: "http", true: "https"}[useTLS], ln.Addr())
 	botCtx, stopBots := context.WithCancel(ctx)
 	defer stopBots()
 	for _, line := range bots.Start(botCtx, app.Cfg.Bots, srv, app.Store, app.Vault) {
@@ -946,7 +955,12 @@ func cmdServe(ctx context.Context, app *App, args []string) error {
 		defer cancel()
 		_ = hs.Shutdown(sctx)
 	}()
-	if err := hs.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	if useTLS {
+		err = hs.ServeTLS(ln, *tlsCert, *tlsKey)
+	} else {
+		err = hs.Serve(ln)
+	}
+	if err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
 	return nil

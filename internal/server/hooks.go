@@ -244,7 +244,7 @@ func (s *Server) removeHook(w http.ResponseWriter, r *http.Request) {
 // deliver is the unauthenticated route a service calls.
 func (s *Server) deliver(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
-	ip := "ip:" + clientIP(r)
+	ip := "ip:" + s.clientIP(r)
 	if !s.failed.has(ip) {
 		w.Header().Set("Retry-After", "30")
 		writeErr(w, 429, "too many refused deliveries; wait and try again")
