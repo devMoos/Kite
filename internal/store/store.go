@@ -352,6 +352,9 @@ func scanSession(row interface{ Scan(...any) error }) (*Session, error) {
 // ErrNotFound is returned for missing rows.
 var ErrNotFound = errors.New("not found")
 
+// ErrBadCursor is returned for a page cursor this store did not issue.
+var ErrBadCursor = errors.New("not a page cursor")
+
 // GetSession loads a session by ID or unique ID prefix.
 func (s *Store) GetSession(ctx context.Context, id string) (*Session, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+sessionCols+` FROM sessions s WHERE s.id = ? OR s.id LIKE ? ORDER BY s.id = ? DESC LIMIT 2`, id, id+"%", id)

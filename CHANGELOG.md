@@ -9,6 +9,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Added
 
 - **OS keychain for the vault key on macOS and Linux.** `kite secrets keychain on` keeps the master key under a second key in the macOS Keychain or the Secret Service keyring, so a copy of the Kite directory alone does not open the vault. `kite secrets keychain off` undoes it; `kite secrets keychain` shows the state. Opt-in, because a machine without an unlocked keyring could not start otherwise. Windows already binds the key to the account with DPAPI.
+- **OpenAPI.** `GET /openapi.json` describes every route of the HTTP API (OpenAPI 3.0), built from the routes the server registers; a test fails when a route is added without a description. Shapes are given for sessions, approvals, keys and audit.
+- **Pages.** `GET /sessions` and `GET /audit` take `before=<cursor>` and answer with a `Next-Cursor` header while there is more. The body is still a plain list. The SDKs do not expose the header yet.
 
 ## [0.3.17] - 2026-12-11
 
