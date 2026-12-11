@@ -159,6 +159,7 @@ c.Stream(ctx, s.ID, 0, func(e client.Event) bool { fmt.Println(e.Type); return e
 |---|---|
 | Go client | [`github.com/devmoos/kite/pkg/client`](https://pkg.go.dev/github.com/devmoos/kite/pkg/client) |
 | TypeScript SDK | [`@devmoos/kite-sdk`](sdk/typescript) on GitHub Packages (no dependencies, Node 18+ and browsers) |
+| Python client | [`kite_client`](sdk/python), installed from this repository (standard library only, Python 3.9+) |
 | Container image | [`ghcr.io/devmoos/kite`](https://github.com/devmoos/kite/pkgs/container/kite) |
 
 ## Where your data lives

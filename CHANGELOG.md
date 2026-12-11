@@ -4,6 +4,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.3.14] - 2026-12-11
+
+### Added
+
+- **Python client** in `sdk/python` (`kite_client`): sessions, the event stream, approvals, cost, audit, receipts, metrics and keys, with `Idempotency-Key` on `create_session`. Standard library only. Installed from the repository; it is not on PyPI.
+
 ## [0.3.13] - 2026-12-11
 
 ### Changed
@@ -179,7 +185,8 @@ The first published release.
 - **SDKs.** Go client in `pkg/client`; TypeScript SDK `@devmoos/kite-sdk`.
 - **Distribution.** Binaries for Linux, macOS and Windows (amd64, arm64); `kite.exe` with icon, version information and manifest; install scripts for shell and PowerShell; container image `ghcr.io/devmoos/kite`.
 
-[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.13...HEAD
+[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.14...HEAD
+[0.3.14]: https://github.com/devmoos/kite/compare/v0.3.13...v0.3.14
 [0.3.13]: https://github.com/devmoos/kite/compare/v0.3.12...v0.3.13
 [0.3.12]: https://github.com/devmoos/kite/compare/v0.3.11...v0.3.12
 [0.3.11]: https://github.com/devmoos/kite/compare/v0.3.10...v0.3.11
