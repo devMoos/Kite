@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -46,6 +47,9 @@ type Manifest struct {
 	ReadOnlyTools []string          `yaml:"readonly_tools,omitempty" json:"readonly_tools,omitempty"`
 	Resources     []string          `yaml:"resources,omitempty" json:"resources,omitempty"`
 	Enabled       bool              `yaml:"enabled" json:"enabled"`
+	// Isolation "none" runs this plugin outside the OS isolation the others
+	// get, for a server that cannot work inside it. Empty: isolated.
+	Isolation string `yaml:"isolation,omitempty" json:"isolation,omitempty"`
 	// CallTimeout is how many seconds one tool call may take before it is
 	// given up (0: DefaultCallTimeout).
 	CallTimeout int `yaml:"call_timeout,omitempty" json:"call_timeout,omitempty"`
@@ -96,6 +100,9 @@ func (m *Manifest) Validate() error {
 	}
 	if m.CallTimeout < 0 || m.CallTimeout > 3600 {
 		return errors.New("plugin call_timeout must be between 0 and 3600 seconds")
+	}
+	if m.Isolation != "" && m.Isolation != "none" {
+		return errors.New("plugin isolation must be empty or none")
 	}
 	if m.Command == "" {
 		return errors.New("plugin command is required")
@@ -203,6 +210,8 @@ type Manager struct {
 	secrets   SecretLookup
 	timeout   time.Duration
 	restarts  map[string]int
+	iso       *Isolation
+	prepared  sync.Once
 }
 
 // maxRestarts bounds how often one crashed plugin is started again in a session.
@@ -255,13 +264,28 @@ const DefaultStartTimeout = 20 * time.Second
 // onChange is called (from other goroutines) when a plugin starts, becomes
 // ready (with its tools) or fails. A slow or broken plugin never holds up
 // the session: its tools simply arrive later, or not at all.
+// Plugins run without OS isolation. Kite itself uses StartBackgroundIn.
 func StartBackground(manifests []*Manifest, ws *sandbox.Workspace, secrets SecretLookup, timeout time.Duration, onChange func(Status, []tools.Tool)) *Manager {
+	return StartBackgroundIn(nil, manifests, ws, secrets, timeout, onChange)
+}
+
+// Isolation says how plugin processes are confined: the same mechanism
+// commands run under (sandbox.isolation), with the same hidden places.
+type Isolation struct {
+	Mode     string   // one of sandbox.Isolations
+	Hidden   []string // extra places a plugin must not read (Kite's own directory)
+	Writable []string // extra directories a plugin may write
+}
+
+// StartBackgroundIn is StartBackground with plugins confined by iso (nil:
+// not confined). A plugin has the network only if its manifest asks for it.
+func StartBackgroundIn(iso *Isolation, manifests []*Manifest, ws *sandbox.Workspace, secrets SecretLookup, timeout time.Duration, onChange func(Status, []tools.Tool)) *Manager {
 	if timeout <= 0 {
 		timeout = DefaultStartTimeout
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	m := &Manager{clients: map[string]*Client{}, status: map[string]*Status{}, settled: make(chan struct{}), cancel: cancel,
-		manifests: map[string]*Manifest{}, ws: ws, secrets: secrets, timeout: timeout, restarts: map[string]int{}}
+		manifests: map[string]*Manifest{}, ws: ws, secrets: secrets, timeout: timeout, restarts: map[string]int{}, iso: iso}
 	var enabled []*Manifest
 	for _, man := range manifests {
 		if man.Enabled {
@@ -282,6 +306,10 @@ func StartBackground(manifests []*Manifest, ws *sandbox.Workspace, secrets Secre
 		go func(man *Manifest) {
 			defer wg.Done()
 			notify(Status{Name: man.Name, State: "starting"}, nil)
+			// getting the machine ready for isolation happens once per
+			// process and can take a while the first time; it is not the
+			// plugin being slow, so it does not count against its timeout
+			m.prepare(ws)
 			began := time.Now()
 			sctx, done := context.WithTimeout(ctx, timeout)
 			ts, err := m.start(sctx, man, ws, secrets)
@@ -316,7 +344,12 @@ func StartBackground(manifests []*Manifest, ws *sandbox.Workspace, secrets Secre
 
 // StartAll launches enabled plugins and waits until each is ready or failed.
 func StartAll(ctx context.Context, manifests []*Manifest, ws *sandbox.Workspace, secrets SecretLookup) *Manager {
-	m := StartBackground(manifests, ws, secrets, 60*time.Second, nil)
+	return StartAllIn(ctx, nil, manifests, ws, secrets)
+}
+
+// StartAllIn is StartAll with plugins confined by iso.
+func StartAllIn(ctx context.Context, iso *Isolation, manifests []*Manifest, ws *sandbox.Workspace, secrets SecretLookup) *Manager {
+	m := StartBackgroundIn(iso, manifests, ws, secrets, 60*time.Second, nil)
 	select {
 	case <-m.settled:
 	case <-ctx.Done():
@@ -376,7 +409,7 @@ func (m *Manager) start(ctx context.Context, man *Manifest, ws *sandbox.Workspac
 		}
 		args[i] = a
 	}
-	c, err := Start(ctx, man.Name, man.Command, args, env, ws.Root)
+	c, err := m.launch(ctx, man, args, env, ws)
 	if err != nil {
 		return nil, err
 	}
@@ -534,4 +567,43 @@ func toolName(plugin, tool string) string {
 	}
 	sum := sha256.Sum256([]byte(plugin + "\x00" + tool))
 	return n[:55] + "_" + hex.EncodeToString(sum[:4])
+}
+
+// launch starts a plugin's process: under the manager's isolation, unless
+// there is none or the manifest opts out.
+func (m *Manager) launch(ctx context.Context, man *Manifest, args, env []string, ws *sandbox.Workspace) (*Client, error) {
+	if m.iso == nil || man.Isolation == "none" {
+		return Start(ctx, man.Name, man.Command, args, env, ws.Root)
+	}
+	ex := &sandbox.Executor{Workspace: ws, Isolation: m.iso.Mode, Hidden: m.iso.Hidden, Writable: m.iso.Writable, AllowNetwork: man.NeedsNetwork()}
+	plan, err := ex.Plan()
+	if err != nil {
+		return nil, fmt.Errorf("plugin %s: %w", man.Name, err)
+	}
+	// the wrappers (bwrap, sandbox-exec) need a path; outside them the
+	// command is looked up as it always was
+	command := man.Command
+	if p, err := exec.LookPath(command); err == nil {
+		command = p
+	}
+	cmd, started, err := ex.Command(append([]string{command}, args...), env)
+	if err != nil {
+		return nil, fmt.Errorf("plugin %s: %w", man.Name, err)
+	}
+	c, err := StartCommand(ctx, man.Name, cmd, started)
+	if err != nil && plan.Mode != sandbox.IsolationNone {
+		return nil, fmt.Errorf("%w (it ran under %s isolation; if this server cannot work inside it, set `isolation: none` in its manifest)", err, plan.Mode)
+	}
+	return c, err
+}
+
+// prepare resolves the isolation once, before any plugin is started under it.
+func (m *Manager) prepare(ws *sandbox.Workspace) {
+	if m.iso == nil {
+		return
+	}
+	m.prepared.Do(func() {
+		ex := &sandbox.Executor{Workspace: ws, Isolation: m.iso.Mode, Hidden: m.iso.Hidden, Writable: m.iso.Writable}
+		_, _ = ex.Plan() // an error comes back from launch, with the plugin's name
+	})
 }

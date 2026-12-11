@@ -97,6 +97,13 @@ func Start(ctx context.Context, name, command string, args []string, env []strin
 	cmd := exec.Command(command, args...)
 	cmd.Env = env
 	cmd.Dir = dir
+	return StartCommand(ctx, name, cmd, nil)
+}
+
+// StartCommand is Start for a command the caller has built, for example one
+// wrapped in OS isolation. started, when not nil, is called once the process
+// runs; if it fails the process is ended.
+func StartCommand(ctx context.Context, name string, cmd *exec.Cmd, started func(*exec.Cmd) error) (*Client, error) {
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
@@ -109,6 +116,13 @@ func Start(ctx context.Context, name, command string, args []string, env []strin
 	cmd.Stderr = tb
 	if err := cmd.Start(); err != nil {
 		return nil, fmt.Errorf("start plugin %s: %w", name, err)
+	}
+	if started != nil {
+		if err := started(cmd); err != nil {
+			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
+			return nil, fmt.Errorf("isolate plugin %s: %w", name, err)
+		}
 	}
 	c := &Client{name: name, cmd: cmd, stdin: stdin, pending: map[int64]chan rpcMessage{}, closed: make(chan struct{}), stderr: tb}
 	go c.readLoop(stdout)

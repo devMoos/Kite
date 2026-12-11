@@ -4,6 +4,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.3.13] - 2026-12-11
+
+### Changed
+
+- **Apps (MCP servers) run under OS isolation.** They used to run with your rights. Now they start under the same isolation as commands: Kite's own directory with the vault key, and the credential places in your home directory, are out of their reach; they cannot write outside the workspace, temp and build caches; and they get the network only when their manifest lists `network`, where the platform can restrict it. A server that cannot work this way can be started as before with `isolation: none` in its manifest, or all of them with `plugins.isolation: none`.
+
 ## [0.3.12] - 2026-12-11
 
 ### Fixed
@@ -173,7 +179,8 @@ The first published release.
 - **SDKs.** Go client in `pkg/client`; TypeScript SDK `@devmoos/kite-sdk`.
 - **Distribution.** Binaries for Linux, macOS and Windows (amd64, arm64); `kite.exe` with icon, version information and manifest; install scripts for shell and PowerShell; container image `ghcr.io/devmoos/kite`.
 
-[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.12...HEAD
+[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.13...HEAD
+[0.3.13]: https://github.com/devmoos/kite/compare/v0.3.12...v0.3.13
 [0.3.12]: https://github.com/devmoos/kite/compare/v0.3.11...v0.3.12
 [0.3.11]: https://github.com/devmoos/kite/compare/v0.3.10...v0.3.11
 [0.3.10]: https://github.com/devmoos/kite/compare/v0.3.9...v0.3.10

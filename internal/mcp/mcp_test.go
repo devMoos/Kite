@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"os"
 	"regexp"
 	"strconv"
@@ -77,6 +78,25 @@ func fakeServer() {
 			}
 			if os.Getenv("KITE_FAKE_CRASH_ALWAYS") == "1" {
 				os.Exit(7)
+			}
+			// probes for the isolation test: what this process can reach
+			if path, ok := strings.CutPrefix(p.Arguments.Text, "read:"); ok {
+				if b, err := os.ReadFile(path); err != nil {
+					p.Arguments.Text = "READ-FAILED"
+				} else {
+					p.Arguments.Text = "READ:" + string(b)
+				}
+			} else if path, ok := strings.CutPrefix(p.Arguments.Text, "write:"); ok {
+				p.Arguments.Text = "WROTE"
+				if err := os.WriteFile(path, []byte("x"), 0o644); err != nil {
+					p.Arguments.Text = "WRITE-FAILED"
+				}
+			} else if addr, ok := strings.CutPrefix(p.Arguments.Text, "dial:"); ok {
+				p.Arguments.Text = "BLOCKED"
+				if c, err := net.DialTimeout("tcp", addr, 3*time.Second); err == nil {
+					c.Close()
+					p.Arguments.Text = "CONNECTED"
+				}
 			}
 			result = map[string]any{"content": []any{map[string]any{"type": "text", "text": "echo: " + p.Arguments.Text + " token=" + os.Getenv("FAKE_TOKEN")}}}
 		default:

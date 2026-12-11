@@ -767,7 +767,8 @@ func (s *Server) testPlugin(w http.ResponseWriter, r *http.Request) {
 	one := *m
 	one.Enabled = true
 	timeout := time.Duration(s.deps.Config.Plugins.StartTimeoutSec) * time.Second
-	mgr := mcp.StartBackground([]*mcp.Manifest{&one}, ws, func(name string) (string, bool) {
+	iso := &mcp.Isolation{Mode: s.deps.Config.PluginIsolation(), Hidden: []string{s.deps.KiteDir}, Writable: s.deps.Config.Sandbox.Writable}
+	mgr := mcp.StartBackgroundIn(iso, []*mcp.Manifest{&one}, ws, func(name string) (string, bool) {
 		if s.deps.Vault == nil {
 			return "", false
 		}

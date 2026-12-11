@@ -181,7 +181,9 @@ var secretPlaces = []string{
 // cachePlaces are build caches under the home directory that tools must be
 // able to write, or nothing compiles.
 var cachePlaces = []string{".cache", "go/pkg", ".npm", ".cargo/registry", ".cargo/git", ".gradle", ".m2", ".local/share/pnpm", "Library/Caches",
-	"AppData/Local/go-build", "AppData/Local/npm-cache", "AppData/Roaming/npm-cache", "AppData/Local/pip/Cache", "AppData/Local/Yarn/Cache", "AppData/Local/pnpm"}
+	"AppData/Local/go-build", "AppData/Local/npm-cache", "AppData/Roaming/npm-cache", "AppData/Local/pip/Cache", "AppData/Local/Yarn/Cache", "AppData/Local/pnpm",
+	// uv keeps the tools uvx runs outside ~/.cache
+	".local/share/uv", "AppData/Local/uv", "AppData/Roaming/uv"}
 
 // hidden returns the credential places that exist, plus the executor's own.
 func (e *Executor) hidden() (dirs, files []string) {
@@ -394,4 +396,29 @@ func (e *Executor) seatbeltProfile() string {
 		sb.WriteString("(deny network*)\n(allow network* (local unix))\n")
 	}
 	return sb.String()
+}
+
+// Command builds a long-running process (an MCP server) under the executor's
+// isolation, with the given environment. Unlike Run, the caller owns its
+// pipes and its lifetime. started must be called once the process has been
+// started.
+func (e *Executor) Command(argv, env []string) (cmd *exec.Cmd, started func(*exec.Cmd) error, err error) {
+	cmd, started, err = e.build(argv)
+	if err != nil {
+		return nil, nil, err
+	}
+	cmd.Env = env
+	return cmd, started, nil
+}
+
+// RestrictsNetwork reports whether a mode keeps a process off the network
+// when it was not allowed one, on this machine.
+func RestrictsNetwork(mode string) bool {
+	switch mode {
+	case IsolationBwrap, IsolationSeatbelt:
+		return true
+	case IsolationLandlock:
+		return restrictsNetwork(mode)
+	}
+	return false
 }
