@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -22,6 +23,7 @@ import (
 	"golang.org/x/term"
 
 	"github.com/devmoos/kite/internal/agent"
+	"github.com/devmoos/kite/internal/auditexport"
 	"github.com/devmoos/kite/internal/bots"
 	"github.com/devmoos/kite/internal/config"
 	"github.com/devmoos/kite/internal/cost"
@@ -41,7 +43,8 @@ func init() {
 	register(command{name: "diff", summary: "show the file changes of a session", usage: "diff <session-id>", run: cmdDiff})
 	register(command{name: "check", summary: "re-verify a session's trajectory against its invariants (offline, from the event log)", usage: "check <session-id> [--program] [--json]", run: cmdCheck})
 	register(command{name: "cost", summary: "cost dashboard: per session, model, provider, day", usage: "cost [--session id] [--days N]", run: cmdCost})
-	register(command{name: "audit", summary: "permission log (every policy decision)", usage: "audit [--session id] [--limit N] | audit verify [--head file] | audit export [--out file] [--after N]", run: cmdAudit})
+	register(command{name: "audit", summary: "permission log (every policy decision)", usage: "audit [--session id] [--limit N] | audit verify [--head file] | audit export [--out file] [--after N] | audit export --to <dir|https address>", run: cmdAudit})
+	register(command{name: "db", summary: "copies of the database made before an update", usage: "db backups | db prune-backups [--keep N]", run: cmdDB})
 	register(command{name: "auth", summary: "manage model provider API keys (stored encrypted, locally)", usage: "auth set <provider> | auth list | auth remove <provider>", run: cmdAuth})
 	register(command{name: "secrets", summary: "manage plugin secrets in the local vault", usage: "secrets set <name> | list | remove <name> | lock | unlock | passwd | rotate | export --out <file> | import <file> [--overwrite]", run: cmdSecrets})
 	register(command{name: "skills", summary: "list or create skills (instructions the agent loads on demand)", usage: "skills list | new <name> [--user] [--description <text>] | show <name>", run: cmdSkills})
@@ -1234,6 +1237,26 @@ func cmdDoctor(ctx context.Context, app *App, args []string) error {
 	}
 	ok(true, fmt.Sprintf("permission: %s · network: %v · budget: %s/task, %s/day", app.Cfg.Policy.Permission, app.Cfg.Policy.Network,
 		cost.Format(app.Cfg.Budget.PerTaskUSD), cost.Format(app.Cfg.Budget.DailyUSD)))
+	if v, err := app.Store.VerifyAudit(ctx); err != nil {
+		ok(false, "audit log does not verify: "+err.Error())
+	} else if v.Records > 0 {
+		// the chain shows a change only against a head kept somewhere else
+		last := auditexport.ReadLast(app.Dir)
+		switch {
+		case last == nil || last.Time.IsZero():
+			ok(false, "audit log: no copy has been sent outside this machine (kite audit export --to <dir|https address>, or audit.export_to for kite serve)")
+		case time.Since(last.Time) > 24*time.Hour:
+			ok(false, fmt.Sprintf("audit log: the newest copy outside this machine is from %s (%s)", last.Time.Local().Format("2006-01-02 15:04"), last.To))
+		default:
+			ok(true, fmt.Sprintf("audit log: copied to %s at %s", last.To, last.Time.Local().Format("2006-01-02 15:04")))
+		}
+		if last != nil && last.Error != "" {
+			ok(false, "audit log: the last attempt to copy it failed: "+last.Error)
+		}
+	}
+	if bs, _ := store.SchemaBackups(filepath.Join(app.Dir, "kite.db")); len(bs) > 0 {
+		ok(true, fmt.Sprintf("%d copy(ies) of the database from before an update (kite db backups); they keep what was deleted since", len(bs)))
+	}
 	ms, err := mcp.LoadManifests(app.Dir)
 	ok(err == nil, fmt.Sprintf("%d plugin(s) installed", len(ms)))
 	if status := pingProvider(ctx, app.Cfg.Providers["ollama"], ""); strings.HasPrefix(status, "HTTP 200") {

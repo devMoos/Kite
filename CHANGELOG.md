@@ -12,6 +12,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Even with `write`, an app cannot change `.git` or `.kite` in the workspace under bubblewrap, Landlock and `sandbox-exec`: a hook or a `verify` command written there would run later outside the app's isolation. The catalog's `memory` app now keeps its file in `.kite-memory.jsonl` (was `.kite/memory.jsonl`; move the file if you have one), and its `git` app can read a repository but not commit to it.
 - Kite's own git calls (`git_commit` and the other git tools) run with `core.hooksPath` and `core.fsmonitor` switched off. A commit made by Kite no longer runs your `pre-commit` hook.
 - On Windows the workspace stays writable for every app; see docs/SECURITY.md.
+- Only the newest two copies of the database from before a schema change are kept (`kite.db.before-schema-N`); they hold data deleted since. `kite db backups` lists them, `kite db prune-backups [--keep N]` removes them.
+
+### Added
+
+- **Copies of the audit log outside the machine.** `kite audit export --to <dir|https address>` sends the chain with a signed head; with `audit.export_to` set, `kite serve` does it every `audit.export_every_hours` (24). `kite doctor` warns when no copy was sent in the last 24 hours. The chain in the database does not protect itself against someone who can write the database; the copy does.
 
 ## [0.3.16] - 2026-12-11
 

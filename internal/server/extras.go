@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/devmoos/kite/internal/agent"
+	"github.com/devmoos/kite/internal/auditexport"
 	"github.com/devmoos/kite/internal/mcp"
 	"github.com/devmoos/kite/internal/sandbox"
 	"github.com/devmoos/kite/internal/store"
@@ -249,6 +250,9 @@ func (s *Server) checkUpdate(ctx context.Context, maxAge time.Duration) update.I
 // returns at once.
 func (s *Server) StartBackground(ctx context.Context) {
 	go s.runScheduler(ctx)
+	if s.deps.Config.Audit.ExportTo != "" {
+		go s.runAuditExport(ctx)
+	}
 	if !s.deps.Config.Updates.Enabled() {
 		return
 	}
@@ -894,4 +898,35 @@ func (s *Server) createSkill(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 201, map[string]any{"path": path})
+}
+
+// runAuditExport sends the audit chain and a signed head to
+// audit.export_to whenever the newest copy is older than the configured
+// interval. A failure is recorded for `kite doctor` and tried again at the
+// next tick.
+func (s *Server) runAuditExport(ctx context.Context) {
+	t := time.NewTicker(15 * time.Minute)
+	defer t.Stop()
+	for {
+		cfg := s.deps.Config.Audit
+		if auditexport.Due(s.deps.KiteDir, cfg.ExportEvery()) {
+			headers, err := auditexport.Headers(cfg.ExportHeaders, func(name string) (string, bool) {
+				if s.deps.Vault == nil {
+					return "", false
+				}
+				v, ok, err := s.deps.Vault.Get(name)
+				return v, ok && err == nil
+			})
+			if err != nil {
+				auditexport.Failed(s.deps.KiteDir, err)
+			} else {
+				_, _, _ = auditexport.Send(ctx, s.deps.Store, s.deps.KiteDir, cfg.ExportTo, headers)
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
 }
