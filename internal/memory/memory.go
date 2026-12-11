@@ -23,6 +23,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/devmoos/kite/internal/store"
 )
@@ -67,6 +68,10 @@ func (m *Memory) Remember(ctx context.Context, kind, content string, tags []stri
 	content = strings.TrimSpace(content)
 	if len(content) > 1000 {
 		content = content[:1000]
+		// do not end in the middle of a character
+		for len(content) > 0 && !utf8.ValidString(content) {
+			content = content[:len(content)-1]
+		}
 	}
 	return m.st.AddMemory(ctx, &store.Memory{Workspace: m.workspace, Kind: kind, Content: content, Tags: tags, SessionID: m.sessionID})
 }
