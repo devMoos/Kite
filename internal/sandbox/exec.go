@@ -35,10 +35,11 @@ type Executor struct {
 	// (an app without the write permission).
 	WorkspaceReadOnly bool
 	// GuardReadOnly makes ReadOnly hold under Landlock too, which cannot take
-	// a right away below a tree it allows: write access is given to each
-	// existing entry at the top of the workspace except those ReadOnly names,
-	// not to the workspace as a whole. The price is that nothing new can be
-	// created at the top of the workspace.
+	// a right away below a tree it allows: a directory with a ReadOnly path
+	// inside it is not made writable as a whole, its other entries are. The
+	// price is that nothing new can be created in such a directory (for
+	// .git, that is the top of the workspace). Under sandbox-exec it also
+	// keeps a ReadOnly path that does not exist yet from being created.
 	GuardReadOnly bool
 	// AllowNetwork controls whether isolated commands have a network.
 	AllowNetwork bool

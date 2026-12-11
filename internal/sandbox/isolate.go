@@ -400,10 +400,11 @@ func (e *Executor) seatbeltProfile() string {
 		sb.WriteString("(deny file-write* (" + kind + " " + q(p) + "))\n")
 	}
 	if e.GuardReadOnly {
-		// a guarded place that does not exist yet must not be created either
+		// a guarded place that does not exist yet must not be created
+		// either, so these rules are written whether it exists or not
 		for _, p := range e.ReadOnly {
 			rel, err := filepath.Rel(e.Workspace.Root, p)
-			if _, statErr := os.Lstat(p); statErr == nil || err != nil || !e.Workspace.Contains(p) {
+			if err != nil || rel == "." || !e.Workspace.Contains(p) {
 				continue
 			}
 			root := strings.TrimSuffix(strings.TrimPrefix(q(e.Workspace.Root), `"`), `"`)
