@@ -4,6 +4,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.3.10] - 2026-12-11
+
+### Added
+
+- **Composio.** One more service under Integrations: paste a Composio project key and the agent can search its toolkits (GitHub, Gmail, Notion, Salesforce and hundreds more), read a tool\x27s argument schema and run it with `api__composio__execute_tool`, as the accounts you connected in Composio. Looking things up is free to do; running a tool asks you first, like every operation that changes data.
+
 ## [0.3.9] - 2026-12-11
 
 ### Added
@@ -131,7 +137,8 @@ The first published release.
 - **SDKs.** Go client in `pkg/client`; TypeScript SDK `@devmoos/kite-sdk`.
 - **Distribution.** Binaries for Linux, macOS and Windows (amd64, arm64); `kite.exe` with icon, version information and manifest; install scripts for shell and PowerShell; container image `ghcr.io/devmoos/kite`.
 
-[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.9...HEAD
+[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.10...HEAD
+[0.3.10]: https://github.com/devmoos/kite/compare/v0.3.9...v0.3.10
 [0.3.9]: https://github.com/devmoos/kite/compare/v0.3.8...v0.3.9
 [0.3.8]: https://github.com/devmoos/kite/compare/v0.3.7...v0.3.8
 [0.3.7]: https://github.com/devmoos/kite/compare/v0.3.6...v0.3.7

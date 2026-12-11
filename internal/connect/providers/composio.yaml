@@ -1,0 +1,72 @@
+name: composio
+title: Composio
+docs: https://docs.composio.dev/reference
+base_url: https://backend.composio.dev/api/v3.1
+auth:
+  type: header
+  name: x-api-key
+  help: A project API key from the Composio dashboard (Settings, API keys). Connect the apps you want there; Kite then finds and runs their tools.
+test: /connected_accounts
+pagination:
+  type: cursor
+  cursor_path: next_cursor
+  cursor_param: cursor
+operations:
+  - name: list_toolkits
+    description: The apps Composio can reach (GitHub, Gmail, Notion, Salesforce and hundreds more), each with its slug and number of tools. Search before listing everything.
+    path: /toolkits
+    paginate: true
+    items: items
+    pick: [slug, name, meta.description, meta.tools_count, meta.categories, no_auth]
+    params:
+      - {name: search, description: "Matches the name, slug or description."}
+      - {name: category, description: A category from list_toolkit_categories.}
+      - {name: sort_by, enum: [usage, alphabetically]}
+      - {name: limit, type: integer, default: 30, description: At most 1000.}
+  - name: list_toolkit_categories
+    description: The categories toolkits are grouped in.
+    path: /toolkits/categories
+    items: items
+  - name: get_toolkit
+    description: One toolkit, how it signs in and what it needs.
+    path: /toolkits/{slug}
+    pick: [slug, name, meta.description, meta.tools_count, meta.triggers_count, auth_schemes, composio_managed_auth_schemes, no_auth, auth_guide_url]
+    params:
+      - {name: slug, required: true, description: "The toolkit's slug, e.g. github."}
+  - name: list_tools
+    description: The tools of a toolkit, or tools that match a query across all toolkits. Gives each tool's slug and what it does; read get_tool for its arguments before running it.
+    path: /tools
+    paginate: true
+    items: items
+    pick: [slug, name, description, toolkit.slug, tags, is_deprecated]
+    params:
+      - {name: toolkit_slug, description: "Only tools of this toolkit, e.g. gmail."}
+      - {name: query, description: Full-text search over the tools.}
+      - {name: important, enum: ["true", "false"], description: Only the tools Composio marks as the main ones of a toolkit.}
+      - {name: limit, type: integer, default: 30, description: At most 1000.}
+  - name: get_tool
+    description: One tool with the JSON schema of its arguments (input_parameters). Read it before execute_tool.
+    path: /tools/{tool_slug}
+    pick: [slug, name, description, toolkit.slug, input_parameters, no_auth, scopes, is_deprecated]
+    params:
+      - {name: tool_slug, required: true, description: "The tool's slug, e.g. GITHUB_CREATE_AN_ISSUE."}
+  - name: list_connected_accounts
+    description: The accounts connected in Composio, by toolkit and status. A tool that needs sign-in runs only when its toolkit has an ACTIVE account here.
+    path: /connected_accounts
+    paginate: true
+    items: items
+    pick: [id, status, status_reason, toolkit.slug, alias, auth_config.auth_scheme, is_disabled, created_at]
+    params:
+      - {name: toolkit_slugs, description: Only accounts of this toolkit.}
+      - {name: statuses, description: "Only this status, e.g. ACTIVE."}
+      - {name: user_ids, description: Only accounts of this user ID.}
+      - {name: limit, type: integer, default: 30}
+  - name: execute_tool
+    description: Run one Composio tool with arguments that follow its input_parameters schema. This acts in the connected app (sends, creates, changes or deletes what the tool says), so say exactly what it will do.
+    method: POST
+    path: /tools/execute/{tool_slug}
+    params:
+      - {name: tool_slug, required: true, description: "The tool's slug from list_tools."}
+      - {name: arguments, type: object, required: true, description: "The tool's arguments, as its input_parameters schema asks."}
+      - {name: connected_account_id, description: "The account to act as, from list_connected_accounts. Needed when the toolkit has more than one."}
+      - {name: user_id, description: "The Composio user ID the account belongs to, when the project has several users."}

@@ -35,7 +35,18 @@ Subagents get the connections too. One that only investigates gets the operation
 
 The page shows each service with its logo, from [svg-logos](https://github.com/gilbarbara/logos) (CC0) and [Simple Icons](https://simpleicons.org) (CC0). The logos are trademarks of their owners and only identify the service a connection reaches. Freshdesk, Freshservice, Klaviyo, Pipedrive and Cal.com have no usable mark there and show a letter.
 
+## Composio
+
+`kite connect add composio` takes a Composio project API key. Composio keeps the sign-ins to the apps you connected there; Kite reaches them through its API:
+
+- `list_toolkits`, `get_toolkit`, `list_tools` and `get_tool` find a tool and the JSON schema of its arguments. They only read.
+- `list_connected_accounts` shows which apps have an active account.
+- `execute_tool` runs one tool. It can send, create, change or delete in the connected app, so it asks you first, once or for the session.
+
+Kite sends the key only to `backend.composio.dev`. What a tool returns comes back through Composio, so it is subject to Composio's terms as well as the app's.
+
 ## Webhooks
+
 
 A webhook lets a service start a task: a new GitHub issue, a Slack mention, a paid Stripe invoice.
 

@@ -53,7 +53,7 @@ const keyShape = (v) => KEY_SHAPES.find(([p]) => v.startsWith(p));
 const PLUGIN_ICON = { webhook: "activity" };
 for (const n of ["filesystem", "fetch", "memory", "thinking", "time"]) LOGOS[n] = LOGOS[n] || LOGOS.mcp;
 // logos drawn in a dark brand colour, lightened in the dark theme so they stay visible
-const DARK_INK = new Set(["sqlite", "postgres"]);
+const DARK_INK = new Set(["sqlite", "postgres", "composio"]);
 function logo(name, size = 18) {
   const el = h("span", { class: "logo" + (DARK_INK.has(name) ? " dark-ink" : ""), style: `width:${size}px;height:${size}px` });
   if (LOGOS[name]) el.innerHTML = LOGOS[name];
