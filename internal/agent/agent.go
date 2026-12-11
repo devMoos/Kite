@@ -114,6 +114,9 @@ type Deps struct {
 	// Health is the provider circuit breaker and latency record. A long-lived
 	// process (the server) shares one across its runs; nil gives each run its own.
 	Health *router.Health
+	// Automations lets the run propose schedules and webhooks (nil: the
+	// tools are not offered, as in a run with no server behind it).
+	Automations tools.Automations
 }
 
 // ModelClient is implemented by *llm.Client.
@@ -388,6 +391,10 @@ func build(ctx context.Context, deps Deps, sess *store.Session, ws *sandbox.Work
 
 	all := tools.Builtins()
 	all = append(all, findTools{a}, useSkill{a})
+	if deps.Automations != nil && !opts.Subagent {
+		a.env.Automations = deps.Automations
+		all = append(all, tools.Automation()...)
+	}
 	a.reg = tools.NewRegistry(all...)
 	if opts.Subagent && opts.Writer {
 		a.reg = a.reg.Filter(func(t tools.Tool) bool {

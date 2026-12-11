@@ -1487,3 +1487,4 @@ input:not([type]), input[type="text"], input[type="search"], input[type="passwor
 .gchip.on { background: var(--surface-2); color: var(--text); box-shadow: inset 0 0 0 1px var(--line-strong); }
 .gchip.on svg { color: var(--green); }
 .guard-in { border-radius: 7px; box-shadow: inset 0 0 0 1px var(--line); font-family: var(--font); }
+.ap-q { white-space: pre-line; }

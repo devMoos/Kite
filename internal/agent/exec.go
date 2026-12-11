@@ -120,7 +120,7 @@ func parallelSafe(name string, act policy.Action) bool {
 	return act.Kind == policy.KindRead || act.Kind == policy.KindMeta || (act.Kind == policy.KindPlugin && act.PluginReadOnly)
 }
 
-var statefulMeta = map[string]bool{"verify": true, "spawn_subagents": true, "ask_user": true, "update_plan": true, "remember": true, "checkpoint": true}
+var statefulMeta = map[string]bool{"verify": true, "spawn_subagents": true, "ask_user": true, "update_plan": true, "remember": true, "checkpoint": true, "create_schedule": true, "create_webhook": true}
 
 func (a *Agent) execOne(ctx context.Context, call llm.ToolCall) callOutcome {
 	name := call.Function.Name

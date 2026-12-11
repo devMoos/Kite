@@ -86,6 +86,9 @@ The denylist, invariants and protected paths apply in every mode. Exact rules: [
 | `recall` | meta | Search project memory (facts, decisions, known bugs, preferences, skills, past runs). |
 | `spawn_subagents` | meta | Run up to 4 independent read-only research subtasks in parallel, each in its own isolated context (e.g. |
 | `ask_user` | meta | Ask the user one question when the task cannot continue without their decision (two readings of the request, a destructive choice). |
+| `list_automations` | meta | List the schedules and webhooks that start tasks without the user. Offered in runs started through the server. |
+| `create_schedule` | meta | Propose a schedule (cron, task) in this workspace. The user confirms each one; at most workspace-write. |
+| `create_webhook` | meta | Propose a webhook in this workspace. The user confirms each one; the signing secret is not returned to the model. |
 
 ## Tools the runtime adds
 

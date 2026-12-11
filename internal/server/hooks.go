@@ -146,41 +146,9 @@ func (s *Server) addHook(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "invalid JSON")
 		return
 	}
-	h := &hooks.Hook{Name: strings.TrimSpace(req.Name), Kind: req.Kind, Secret: req.Secret, Workspace: req.Workspace,
-		Task: req.Task, Permission: req.Permission, Mode: req.Mode, BudgetUSD: req.BudgetUSD, Events: req.Events, Created: time.Now().UTC()}
-	if h.Kind == "" {
-		h.Kind = hooks.Generic
-	}
-	if h.Permission == "" {
-		h.Permission = "read-only"
-	}
-	generated := h.Secret == ""
-	if generated {
-		h.Secret = hooks.NewSecret()
-	}
-	if h.Workspace != "" {
-		if abs, err := filepath.Abs(h.Workspace); err == nil {
-			h.Workspace = abs
-		}
-		if fi, err := os.Stat(h.Workspace); err != nil || !fi.IsDir() {
-			writeErr(w, 400, "workspace does not exist or is not a directory")
-			return
-		}
-		if err := s.checkWorkspace(h.Workspace); err != nil {
-			writeErr(w, 400, err.Error())
-			return
-		}
-	}
-	if h.Mode != "" && !validMode(h.Mode) {
-		writeErr(w, 400, "unknown mode "+h.Mode)
-		return
-	}
-	if _, exists, _ := st.Get(h.Name); exists {
-		writeErr(w, 409, "a hook with this name exists; remove it first")
-		return
-	}
-	if err := st.Put(h); err != nil {
-		writeErr(w, 400, err.Error())
+	h, generated, code, err := s.putHook(st, req)
+	if err != nil {
+		writeErr(w, code, err.Error())
 		return
 	}
 	out := map[string]any{"hook": h.Public(), "path": "/hooks/" + h.Name}
@@ -189,6 +157,67 @@ func (s *Server) addHook(w http.ResponseWriter, r *http.Request) {
 		out["secret"] = h.Secret
 	}
 	writeJSON(w, 201, out)
+}
+
+// putHook checks a new hook and stores it. generated says that Kite made the
+// secret; the status goes with the error.
+func (s *Server) putHook(st *hooks.Store, req addHookReq) (h *hooks.Hook, generated bool, status int, err error) {
+	h = &hooks.Hook{Name: strings.TrimSpace(req.Name), Kind: req.Kind, Secret: req.Secret, Workspace: req.Workspace,
+		Task: req.Task, Permission: req.Permission, Mode: req.Mode, BudgetUSD: req.BudgetUSD, Events: req.Events, Created: time.Now().UTC()}
+	if h.Kind == "" {
+		h.Kind = hooks.Generic
+	}
+	if h.Permission == "" {
+		h.Permission = "read-only"
+	}
+	generated = h.Secret == ""
+	if generated {
+		h.Secret = hooks.NewSecret()
+	}
+	if h.Workspace != "" {
+		if abs, err := filepath.Abs(h.Workspace); err == nil {
+			h.Workspace = abs
+		}
+		if fi, err := os.Stat(h.Workspace); err != nil || !fi.IsDir() {
+			return nil, false, 400, errors.New("workspace does not exist or is not a directory")
+		}
+		if err := s.checkWorkspace(h.Workspace); err != nil {
+			return nil, false, 400, err
+		}
+	}
+	if h.Mode != "" && !validMode(h.Mode) {
+		return nil, false, 400, errors.New("unknown mode " + h.Mode)
+	}
+	if _, exists, _ := st.Get(h.Name); exists {
+		return nil, false, 409, errors.New("a hook with this name exists; remove it first")
+	}
+	if err := st.Put(h); err != nil {
+		return nil, false, 400, err
+	}
+	return h, generated, 0, nil
+}
+
+// hookSecret shows a hook's signing secret again, on the machine Kite runs
+// on only: a hook the agent proposed is stored without anyone having seen it.
+func (s *Server) hookSecret(w http.ResponseWriter, r *http.Request) {
+	if !localRequest(r) {
+		writeErr(w, 403, "a webhook's secret is only shown on the machine Kite runs on")
+		return
+	}
+	st := s.hookStore(w)
+	if st == nil {
+		return
+	}
+	h, ok, err := st.Get(r.PathValue("name"))
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	if !ok {
+		writeErr(w, 404, "no such hook")
+		return
+	}
+	writeJSON(w, 200, map[string]any{"name": h.Name, "secret": h.Secret})
 }
 
 func (s *Server) removeHook(w http.ResponseWriter, r *http.Request) {

@@ -2602,6 +2602,7 @@ async function renderConnections(mode) {
         h("button", { type: "button", class: "btn small conn-addr", title: "Copy the address the service calls", "aria-label": "Copy the address of " + x.name, onclick: () => navigator.clipboard.writeText(url(x)).then(() => toast("Copied " + url(x))) }, icon("copy"), h("span", {}, "Address")),
         h("span", { class: "conn-last" }, lastTag(x.last)),
         hk.local ? h("button", { class: "icon-btn", "aria-label": "Actions for " + x.name, onclick: (e) => menu(e.currentTarget, [
+          { label: "Copy the signing secret", icon: "key", desc: "Paste it into the service's webhook settings.", pick: () => api(`/hooks/${encodeURIComponent(x.name)}/secret`).then(r => navigator.clipboard.writeText(r.secret)).then(() => toast("Copied the secret of " + x.name)).catch(ex => toast(ex.message, true)) },
           { label: "Remove " + x.name, icon: "x", red: true, desc: "Deliveries to this address are refused from now on.", pick: () => api(`/hooks/${encodeURIComponent(x.name)}`, { method: "DELETE" }).then(() => { toast("Removed " + x.name); paint(); }).catch(ex => toast(ex.message, true)) }], "right") }, icon("more")) : null),
       x.last && x.last.detail ? h("div", { class: "app-test" + (x.last.result === "refused" || x.last.result === "failed" ? " bad" : "") }, x.last.detail) : null,
       x.last && x.last.session_id ? h("div", { class: "app-test" }, h("a", { href: "#/session/" + x.last.session_id }, "Open the run it started")) : null));

@@ -4,6 +4,13 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.3.9] - 2026-12-11
+
+### Added
+
+- **The agent can set up automations.** Ask for something recurring ("run the tests every night", "triage new GitHub issues") and Kite proposes a schedule or a webhook with the `create_schedule` and `create_webhook` tools; `list_automations` shows what exists. You confirm each one before it is stored, whatever the access level of the task. It is bound to the project of the task, gets at most workspace-write, and a run nobody watches cannot add one.
+- **Copy a webhook secret again.** The menu of a webhook under Automations copies its signing secret, on the machine Kite runs on only. A webhook the agent proposed is stored without the model ever seeing the secret.
+
 ## [0.3.8] - 2026-12-11
 
 ### Changed
@@ -124,7 +131,8 @@ The first published release.
 - **SDKs.** Go client in `pkg/client`; TypeScript SDK `@devmoos/kite-sdk`.
 - **Distribution.** Binaries for Linux, macOS and Windows (amd64, arm64); `kite.exe` with icon, version information and manifest; install scripts for shell and PowerShell; container image `ghcr.io/devmoos/kite`.
 
-[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.8...HEAD
+[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.9...HEAD
+[0.3.9]: https://github.com/devmoos/kite/compare/v0.3.8...v0.3.9
 [0.3.8]: https://github.com/devmoos/kite/compare/v0.3.7...v0.3.8
 [0.3.7]: https://github.com/devmoos/kite/compare/v0.3.6...v0.3.7
 [0.3.6]: https://github.com/devmoos/kite/compare/v0.3.5...v0.3.6
