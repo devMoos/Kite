@@ -4,9 +4,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.3.4] - 2026-12-11
+
 ### Changed
 
 - **Dashboard: a lighter look.** Light display weights for titles and figures, segmented section tabs, a grey header for each part of a task's details, a quiet bordered *New task* button. The home shows Kite's face above the prompt and the models it can use right now.
+- **A new trailer.** The film in the dashboard and the README is cut again: a white page, app windows in grey frames, the glossy 3D mascot, an approval scene and the new look of the app.
 
 ## [0.3.3] - 2026-12-10
 
@@ -82,7 +85,8 @@ The first published release.
 - **SDKs.** Go client in `pkg/client`; TypeScript SDK `@devmoos/kite-sdk`.
 - **Distribution.** Binaries for Linux, macOS and Windows (amd64, arm64); `kite.exe` with icon, version information and manifest; install scripts for shell and PowerShell; container image `ghcr.io/devmoos/kite`.
 
-[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.3...HEAD
+[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.4...HEAD
+[0.3.4]: https://github.com/devmoos/kite/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/devmoos/kite/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/devmoos/kite/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/devmoos/kite/compare/v0.3.0...v0.3.1

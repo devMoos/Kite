@@ -1,6 +1,6 @@
 {
   "name": "@devmoos/kite-sdk",
-  "version": "0.3.3",
+  "version": "0.3.4",
   "description": "TypeScript client for the Kite HTTP API (kite serve)",
   "license": "Apache-2.0",
   "type": "module",
