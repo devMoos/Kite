@@ -34,7 +34,7 @@ type landlockRules struct {
 	Hidden []string `json:"hidden"` // files and trees it may not read
 	// Guarded are paths inside a writable tree that stay read-only
 	Guarded []string `json:"guarded,omitempty"`
-	NoNet  bool     `json:"no_net"` // refuse TCP
+	NoNet   bool     `json:"no_net"` // refuse TCP
 }
 
 const (
