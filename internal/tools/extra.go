@@ -268,6 +268,9 @@ func git(ctx context.Context, env *Env, args ...string) (string, error) {
 // shell is involved: the arguments reach git as they are.
 func runGit(ctx context.Context, env *Env, args []string) (out string, exit int, err error) {
 	gitEnv := []string{"GIT_TERMINAL_PROMPT=0", "GIT_EDITOR=true"}
+	// Kite's own git calls run nothing the repository names: a hook or an
+	// fsmonitor program written into .git would otherwise run with them
+	args = append([]string{"-c", "core.hooksPath=" + os.DevNull, "-c", "core.fsmonitor=false"}, args...)
 	if env.Exec == nil {
 		cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()

@@ -345,7 +345,11 @@ func (e *Executor) bwrapArgs(argv []string) ([]string, error) {
 	hide(false)
 	// the workspace is mounted after them, so it wins over anything above it;
 	// what is hidden inside it comes after
-	out = append(out, "--bind", e.Workspace.Root, e.Workspace.Root)
+	if e.WorkspaceReadOnly {
+		out = append(out, "--ro-bind", e.Workspace.Root, e.Workspace.Root)
+	} else {
+		out = append(out, "--bind", e.Workspace.Root, e.Workspace.Root)
+	}
 	hide(true)
 	for _, p := range e.readOnly() {
 		out = append(out, "--ro-bind", p, p)
@@ -367,7 +371,10 @@ func (e *Executor) seatbeltProfile() string {
 	}
 	var sb strings.Builder
 	sb.WriteString("(version 1)\n(allow default)\n(deny file-write*)\n")
-	sb.WriteString("(allow file-write* (subpath " + q(e.Workspace.Root) + ") (subpath \"/private/tmp\") (subpath \"/private/var/folders\") (subpath \"/dev\"))\n")
+	sb.WriteString("(allow file-write* (subpath \"/private/tmp\") (subpath \"/private/var/folders\") (subpath \"/dev\"))\n")
+	if !e.WorkspaceReadOnly {
+		sb.WriteString("(allow file-write* (subpath " + q(e.Workspace.Root) + "))\n")
+	}
 	for _, w := range e.writable() {
 		sb.WriteString("(allow file-write* (subpath " + q(w) + "))\n")
 	}
@@ -391,6 +398,17 @@ func (e *Executor) seatbeltProfile() string {
 			kind = "subpath"
 		}
 		sb.WriteString("(deny file-write* (" + kind + " " + q(p) + "))\n")
+	}
+	if e.GuardReadOnly {
+		// a guarded place that does not exist yet must not be created either
+		for _, p := range e.ReadOnly {
+			rel, err := filepath.Rel(e.Workspace.Root, p)
+			if _, statErr := os.Lstat(p); statErr == nil || err != nil || !e.Workspace.Contains(p) {
+				continue
+			}
+			root := strings.TrimSuffix(strings.TrimPrefix(q(e.Workspace.Root), `"`), `"`)
+			sb.WriteString("(deny file-write* (subpath \"" + root + "/" + filepath.ToSlash(rel) + "\"))\n")
+		}
 	}
 	if !e.AllowNetwork {
 		sb.WriteString("(deny network*)\n(allow network* (local unix))\n")

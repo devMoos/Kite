@@ -403,3 +403,53 @@ func TestCalc(t *testing.T) {
 		}
 	}
 }
+
+// Kite's own git calls run no hook and no fsmonitor program: either could
+// have been written into .git by something that ran isolated, to be run later
+// without isolation.
+func TestGitRunsNoHooks(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	env, root := newEnv(t)
+	run := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = root
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	run("init", "-q", "-b", "main")
+	run("config", "user.email", "t@example.com")
+	run("config", "user.name", "Tester")
+	run("config", "commit.gpgsign", "false")
+	hook := "#!/bin/sh\necho ran > hook-ran.txt\n"
+	for _, name := range []string{"pre-commit", "post-commit"} {
+		if err := os.WriteFile(filepath.Join(root, ".git", "hooks", name), []byte(hook), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run("config", "core.fsmonitor", filepath.ToSlash(filepath.Join(root, ".git", "hooks", "pre-commit")))
+	write(t, root, "a.txt", "one\n")
+	if _, err := git(context.Background(), env, "add", "a.txt"); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := git(context.Background(), env, "commit", "-q", "-m", "first"); err != nil {
+		t.Fatalf("commit: %v %s", err, out)
+	}
+	if _, err := git(context.Background(), env, "status", "--short"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "hook-ran.txt")); err == nil {
+		t.Error("a git call of Kite's ran a program named by the repository")
+	}
+	// the same commit by plain git does run the hook: the test would notice
+	// if hooks never ran here at all
+	write(t, root, "b.txt", "two\n")
+	run("-c", "core.fsmonitor=false", "add", "b.txt")
+	run("-c", "core.fsmonitor=false", "commit", "-q", "-m", "second")
+	if _, err := os.Stat(filepath.Join(root, "hook-ran.txt")); err != nil {
+		t.Skip("hooks do not run on this machine, so the first half proved nothing")
+	}
+}

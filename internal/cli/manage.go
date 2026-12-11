@@ -932,6 +932,13 @@ func printPermissions(m *mcp.Manifest) {
 		perms = "none"
 	}
 	fmt.Printf("  permissions:  %s\n", perms)
+	if m.URL == "" {
+		if m.MayWrite() {
+			fmt.Println("  workspace:    may change files (not .git or .kite)")
+		} else {
+			fmt.Println("  workspace:    read-only (add the \"write\" permission to let it change files)")
+		}
+	}
 	ro := strings.Join(m.ReadOnlyTools, ", ")
 	if ro == "" {
 		ro = "none (every call needs approval in workspace-write mode)"

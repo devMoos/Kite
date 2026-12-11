@@ -31,6 +31,15 @@ type Executor struct {
 	// may read but not change under isolation (paths a no_write invariant
 	// names). Without isolation the agent undoes such a change afterwards.
 	ReadOnly []string
+	// WorkspaceReadOnly makes the whole workspace read-only under isolation
+	// (an app without the write permission).
+	WorkspaceReadOnly bool
+	// GuardReadOnly makes ReadOnly hold under Landlock too, which cannot take
+	// a right away below a tree it allows: write access is given to each
+	// existing entry at the top of the workspace except those ReadOnly names,
+	// not to the workspace as a whole. The price is that nothing new can be
+	// created at the top of the workspace.
+	GuardReadOnly bool
 	// AllowNetwork controls whether isolated commands have a network.
 	AllowNetwork bool
 

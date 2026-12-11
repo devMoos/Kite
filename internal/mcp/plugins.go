@@ -87,6 +87,10 @@ func (m *Manifest) Secrets() []string {
 	return out
 }
 
+// MayWrite reports whether the plugin may change files in the workspace.
+// Without the "write" permission it sees the workspace read-only.
+func (m *Manifest) MayWrite() bool { return m.hasPerm("write") }
+
 func (m *Manifest) hasPerm(p string) bool {
 	for _, x := range m.Permissions {
 		if x == p {
@@ -607,7 +611,13 @@ func (m *Manager) launch(ctx context.Context, man *Manifest, args, env []string,
 	if m.iso == nil || man.Isolation == "none" {
 		return Start(ctx, man.Name, man.Command, args, env, ws.Root)
 	}
-	ex := &sandbox.Executor{Workspace: ws, Isolation: m.iso.Mode, Hidden: m.iso.Hidden, Writable: m.iso.Writable, AllowNetwork: man.NeedsNetwork()}
+	ex := &sandbox.Executor{Workspace: ws, Isolation: m.iso.Mode, Hidden: m.iso.Hidden, Writable: m.iso.Writable, AllowNetwork: man.NeedsNetwork(),
+		// an app reads the workspace; it writes there only with the "write"
+		// permission, and never to what runs or steers later, outside this
+		// isolation: git's hooks and configuration, and the project's own
+		// Kite settings
+		WorkspaceReadOnly: !man.MayWrite(), GuardReadOnly: true,
+		ReadOnly: []string{filepath.Join(ws.Root, ".git"), filepath.Join(ws.Root, ".kite")}}
 	plan, err := ex.Plan()
 	if err != nil {
 		return nil, fmt.Errorf("plugin %s: %w", man.Name, err)

@@ -4,6 +4,15 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.3.17] - 2026-12-11
+
+### Changed
+
+- **Apps see the workspace read-only.** An app (MCP server) can change files there only when its manifest lists the `write` permission; `kite plugin add` shows which it is. The catalog's `filesystem`, `sqlite` and `memory` apps have it. **An app you installed before that writes files needs `write` added to `permissions` in its manifest.**
+- Even with `write`, an app cannot change `.git` or `.kite` in the workspace under bubblewrap, Landlock and `sandbox-exec`: a hook or a `verify` command written there would run later outside the app's isolation. The catalog's `memory` app now keeps its file in `.kite-memory.jsonl` (was `.kite/memory.jsonl`; move the file if you have one), and its `git` app can read a repository but not commit to it.
+- Kite's own git calls (`git_commit` and the other git tools) run with `core.hooksPath` and `core.fsmonitor` switched off. A commit made by Kite no longer runs your `pre-commit` hook.
+- On Windows the workspace stays writable for every app; see docs/SECURITY.md.
+
 ## [0.3.16] - 2026-12-11
 
 ### Added
@@ -201,7 +210,8 @@ The first published release.
 - **SDKs.** Go client in `pkg/client`; TypeScript SDK `@devmoos/kite-sdk`.
 - **Distribution.** Binaries for Linux, macOS and Windows (amd64, arm64); `kite.exe` with icon, version information and manifest; install scripts for shell and PowerShell; container image `ghcr.io/devmoos/kite`.
 
-[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.16...HEAD
+[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.17...HEAD
+[0.3.17]: https://github.com/devmoos/kite/compare/v0.3.16...v0.3.17
 [0.3.16]: https://github.com/devmoos/kite/compare/v0.3.15...v0.3.16
 [0.3.15]: https://github.com/devmoos/kite/compare/v0.3.14...v0.3.15
 [0.3.14]: https://github.com/devmoos/kite/compare/v0.3.13...v0.3.14

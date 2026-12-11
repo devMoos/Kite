@@ -210,7 +210,7 @@ func (e *Executor) landlockWrap(argv []string) ([]string, error) {
 		return p
 	}
 	rules := landlockRules{NoNet: !e.AllowNetwork}
-	for _, w := range append([]string{e.Workspace.Root, "/tmp", "/var/tmp", "/dev", os.TempDir()}, e.writable()...) {
+	for _, w := range append(append(e.landlockWorkspace(), "/tmp", "/var/tmp", "/dev", os.TempDir()), e.writable()...) {
 		rules.Write = append(rules.Write, real(w))
 	}
 	dirs, files := e.hidden()
@@ -220,6 +220,38 @@ func (e *Executor) landlockWrap(argv []string) ([]string, error) {
 		}
 	}
 	return landlockArgv(rules, argv)
+}
+
+// landlockWorkspace is what of the workspace a command may write. Landlock
+// only adds rights going down a tree, so a path that must stay read-only
+// cannot lie below one that is writable: with GuardReadOnly the entries at
+// the top of the workspace are allowed one by one, leaving those out.
+func (e *Executor) landlockWorkspace() []string {
+	if e.WorkspaceReadOnly {
+		return nil
+	}
+	guarded := e.readOnly()
+	if !e.GuardReadOnly {
+		return []string{e.Workspace.Root}
+	}
+	entries, err := os.ReadDir(e.Workspace.Root)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, ent := range entries {
+		p := filepath.Join(e.Workspace.Root, ent.Name())
+		keep := true
+		for _, g := range guarded {
+			if under(g, p) {
+				keep = false // a guarded path is this entry or lies inside it
+			}
+		}
+		if keep {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // landlockDetail describes what Landlock does on this kernel.
