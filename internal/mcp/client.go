@@ -14,10 +14,27 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/devmoos/kite/internal/version"
 )
 
 // ProtocolVersion is the MCP revision Kite speaks.
 const ProtocolVersion = "2025-06-18"
+
+// SupportedVersions are the revisions Kite\x27s own MCP server can answer in:
+// the tools it offers use nothing that differs between them.
+var SupportedVersions = []string{ProtocolVersion, "2025-03-26", "2024-11-05"}
+
+// Negotiate picks the revision to answer an initialize request with: the
+// client\x27s when Kite supports it, otherwise Kite\x27s own, as the protocol asks.
+func Negotiate(client string) string {
+	for _, v := range SupportedVersions {
+		if v == client {
+			return v
+		}
+	}
+	return ProtocolVersion
+}
 
 // Tool is a tool exposed by an MCP server.
 type Tool struct {
@@ -107,7 +124,7 @@ func Start(ctx context.Context, name, command string, args []string, env []strin
 	err = c.call(initCtx, "initialize", map[string]any{
 		"protocolVersion": ProtocolVersion,
 		"capabilities":    map[string]any{},
-		"clientInfo":      map[string]any{"name": "kite", "version": "0.1.0"},
+		"clientInfo":      map[string]any{"name": "kite", "version": version.Version},
 	}, &initRes)
 	if err != nil {
 		_ = c.cmd.Process.Kill() // no grace for a server that never completed the handshake

@@ -87,7 +87,10 @@ A shell command can also come across a protected file without naming it (`grep -
 
 ## HTTP API
 
-- The server binds to `127.0.0.1` by default. Binding elsewhere prints a warning: put it behind TLS and a reverse proxy.
+- The server binds to `127.0.0.1` by default. Binding elsewhere prints a warning.
+- **TLS.** `server.tls_cert` and `server.tls_key` (PEM files, or `kite serve --tls-cert --tls-key`) make the server speak HTTPS itself. Otherwise put a TLS proxy in front of it.
+- **Reverse proxies.** Name the proxy in `server.trusted_proxies` (addresses or CIDR ranges). Only a request that arrives from one of them has its `X-Forwarded-For` read, from the right, past further trusted proxies, so the limit on failed sign-ins counts each real client. From any other peer the header is ignored. Routes that work on this machine only look at the connection itself and never at the header, so a forwarded request is never local.
+- **Timeouts.** A request must arrive within a minute, an idle connection is closed after two, and an answer other than an event stream must be sent within five.
 - Every endpoint except `/api/health` and the static dashboard needs `Authorization: Bearer <key>`.
 - Rate limits are applied per key.
 - `server.max_permission` (default `workspace-write`) caps what API clients may request. `full` is refused unless you raise it.

@@ -111,10 +111,7 @@ func (s *Server) handle(ctx context.Context, method string, params json.RawMessa
 			ProtocolVersion string `json:"protocolVersion"`
 		}
 		_ = json.Unmarshal(params, &p)
-		v := p.ProtocolVersion
-		if v == "" {
-			v = mcp.ProtocolVersion
-		}
+		v := mcp.Negotiate(p.ProtocolVersion)
 		return map[string]any{
 			"protocolVersion": v,
 			"serverInfo":      map[string]any{"name": "kite", "version": version.Version},

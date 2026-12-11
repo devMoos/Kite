@@ -71,6 +71,9 @@ func fakeServer() {
 					os.Exit(7) // die mid-call, once
 				}
 			}
+			if os.Getenv("KITE_FAKE_CALL_HANG") == "1" && p.Arguments.Text == "hang" {
+				time.Sleep(time.Hour)
+			}
 			if os.Getenv("KITE_FAKE_CRASH_ALWAYS") == "1" {
 				os.Exit(7)
 			}
@@ -258,5 +261,53 @@ func TestLongToolNamesDoNotCollide(t *testing.T) {
 	}
 	if got := toolName("gh", "list issues"); got != "mcp__gh__list_issues" {
 		t.Fatalf("short names must not change: %q", got)
+	}
+}
+
+// A tool call the server never answers ends at the manifest's call_timeout,
+// with an error for the model, and the plugin stays usable.
+func TestToolCallTimesOut(t *testing.T) {
+	exe, _ := os.Executable()
+	ws, _ := sandbox.NewWorkspace(t.TempDir())
+	man := &Manifest{Name: "slow", Version: "1", Command: exe, Args: []string{"-test.run=^$"}, Enabled: true, CallTimeout: 1,
+		Env: map[string]string{"KITE_FAKE_MCP": "1", "KITE_FAKE_CALL_HANG": "1"}}
+	if err := man.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if err := (&Manifest{Name: "x", Version: "1", Command: "x", CallTimeout: -1}).Validate(); err == nil {
+		t.Fatal("a negative call_timeout was accepted")
+	}
+	mgr := StartBackground([]*Manifest{man}, ws, func(string) (string, bool) { return "", false }, 5*time.Second, nil)
+	defer mgr.Close()
+	if !mgr.WaitReady(10*time.Second) || len(mgr.Errors) > 0 {
+		t.Fatalf("start: %v", mgr.Errors)
+	}
+	var echo tools.Tool
+	for _, tl := range mgr.Tools() {
+		if tl.Name() == "mcp__slow__echo" {
+			echo = tl
+		}
+	}
+	start := time.Now()
+	_, err := echo.Run(context.Background(), nil, json.RawMessage(`{"text":"hang"}`))
+	if err == nil || !strings.Contains(err.Error(), "did not answer within 1s") {
+		t.Fatalf("hanging call: %v", err)
+	}
+	if took := time.Since(start); took > 10*time.Second {
+		t.Fatalf("the call took %s", took)
+	}
+	// the user's own cancel is still reported as a cancel, not as a timeout
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := echo.Run(ctx, nil, json.RawMessage(`{"text":"hang"}`)); err == nil || strings.Contains(err.Error(), "did not answer") {
+		t.Fatalf("cancelled call: %v", err)
+	}
+}
+
+func TestNegotiate(t *testing.T) {
+	for client, want := range map[string]string{ProtocolVersion: ProtocolVersion, "2024-11-05": "2024-11-05", "": ProtocolVersion, "1999-01-01": ProtocolVersion, "2099-01-01": ProtocolVersion} {
+		if got := Negotiate(client); got != want {
+			t.Errorf("Negotiate(%q) = %q, want %q", client, got, want)
+		}
 	}
 }

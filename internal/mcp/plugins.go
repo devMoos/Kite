@@ -46,8 +46,22 @@ type Manifest struct {
 	ReadOnlyTools []string          `yaml:"readonly_tools,omitempty" json:"readonly_tools,omitempty"`
 	Resources     []string          `yaml:"resources,omitempty" json:"resources,omitempty"`
 	Enabled       bool              `yaml:"enabled" json:"enabled"`
+	// CallTimeout is how many seconds one tool call may take before it is
+	// given up (0: DefaultCallTimeout).
+	CallTimeout int `yaml:"call_timeout,omitempty" json:"call_timeout,omitempty"`
 	// Setup is shown to the user after `kite plugin add`.
 	Setup string `yaml:"setup,omitempty" json:"setup,omitempty"`
+}
+
+// DefaultCallTimeout bounds one tool call of a plugin. A server that never
+// answers would otherwise hold the run until the user cancels it.
+const DefaultCallTimeout = 120 * time.Second
+
+func (m *Manifest) callTimeout() time.Duration {
+	if m.CallTimeout > 0 {
+		return time.Duration(m.CallTimeout) * time.Second
+	}
+	return DefaultCallTimeout
 }
 
 // NeedsNetwork reports whether the plugin declares network permission.
@@ -79,6 +93,9 @@ var pluginNameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
 func (m *Manifest) Validate() error {
 	if !pluginNameRE.MatchString(m.Name) {
 		return fmt.Errorf("plugin name %q must be lowercase letters, digits, - or _", m.Name)
+	}
+	if m.CallTimeout < 0 || m.CallTimeout > 3600 {
+		return errors.New("plugin call_timeout must be between 0 and 3600 seconds")
 	}
 	if m.Command == "" {
 		return errors.New("plugin command is required")
@@ -395,7 +412,7 @@ func (m *Manager) start(ctx context.Context, man *Manifest, ws *sandbox.Workspac
 		if len(allowed) > 0 && !allowed[t.Name] {
 			continue
 		}
-		out = append(out, &pluginTool{plugin: man.Name, tool: t, mgr: m, network: man.NeedsNetwork(), readOnly: ro[t.Name]})
+		out = append(out, &pluginTool{plugin: man.Name, tool: t, mgr: m, network: man.NeedsNetwork(), readOnly: ro[t.Name], timeout: man.callTimeout()})
 	}
 	return out, nil
 }
@@ -439,6 +456,7 @@ type pluginTool struct {
 	mgr      *Manager
 	network  bool
 	readOnly bool // from manifest only: server hints are not trusted for policy
+	timeout  time.Duration
 }
 
 func (p *pluginTool) Name() string {
@@ -463,7 +481,14 @@ func (p *pluginTool) Action(env *tools.Env, args json.RawMessage) (policy.Action
 		PluginNetwork: p.network, PluginReadOnly: p.readOnly, Summary: summary}, nil
 }
 
-func (p *pluginTool) Run(ctx context.Context, env *tools.Env, args json.RawMessage) (string, error) {
+func (p *pluginTool) Run(parent context.Context, env *tools.Env, args json.RawMessage) (string, error) {
+	limit := p.timeout
+	if limit <= 0 {
+		limit = DefaultCallTimeout
+	}
+	// ending the context sends notifications/cancelled to the server
+	ctx, done := context.WithTimeout(parent, limit)
+	defer done()
 	c, err := p.mgr.client(ctx, p.plugin)
 	if err != nil {
 		return "", err
@@ -476,6 +501,9 @@ func (p *pluginTool) Run(ctx context.Context, env *tools.Env, args json.RawMessa
 		}
 	}
 	if err != nil {
+		if ctx.Err() == context.DeadlineExceeded && parent.Err() == nil {
+			return "", fmt.Errorf("%s did not answer within %s (plugin %s); the call was cancelled. Try smaller input, or raise call_timeout in the plugin\x27s manifest", p.tool.Name, limit, p.plugin)
+		}
 		return "", err
 	}
 	text := res.Text
