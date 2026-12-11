@@ -80,6 +80,15 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm test
+  sdk-python:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: sdk/python
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: python3 --version
+      - run: python3 -m unittest discover -s tests -v
   image:
     runs-on: ubuntu-latest
     steps:
