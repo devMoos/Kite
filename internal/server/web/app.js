@@ -696,15 +696,15 @@ function promptBox({ placeholder, onSubmit, recent = [], compact = false, note, 
   const modeDesc = h("div", { class: "tray-desc" }, MODES[o.mode] || "");
   const modeSeg = segmented(Object.keys(MODES).map(m => [m, m]), o.mode, (m) => { o.mode = m; saveOpts(o); modeDesc.textContent = MODES[m]; paintOpts(); clearIntent(); });
   const budgetSeg = segmented(BUDGETS, o.budget, (b) => { o.budget = b; saveOpts(o); paintOpts(); });
-  const sw = h("button", { type: "button", class: "switch" + (o.verify ? " on" : ""), role: "switch", "aria-checked": String(o.verify), "aria-label": "Verify", onclick: () => setVerify(!o.verify) });
+  const sw = h("button", { type: "button", class: "gchip" + (o.verify ? " on" : ""), role: "switch", "aria-checked": String(o.verify), "data-tip": "Run the checks and verify the result before finishing", onclick: () => setVerify(!o.verify) }, icon("shieldCheck"), "Verify");
   const setVerify = (v) => { o.verify = v; saveOpts(o); sw.classList.toggle("on", v); sw.setAttribute("aria-checked", String(v)); paintOpts(); nudge(optsChip); clearIntent(); };
-  const mkSwitch = (key, label) => {
-    const b = h("button", { type: "button", class: "switch" + (o[key] ? " on" : ""), role: "switch", "aria-checked": String(!!o[key]), "aria-label": label });
+  const mkSwitch = (key, label, ic, tip) => {
+    const b = h("button", { type: "button", class: "gchip" + (o[key] ? " on" : ""), role: "switch", "aria-checked": String(!!o[key]), "data-tip": tip }, icon(ic), label);
     const set = (v) => { o[key] = v; saveOpts(o); b.classList.toggle("on", v); b.setAttribute("aria-checked", String(v)); paintOpts(); };
     b.addEventListener("click", () => { set(!o[key]); if (key === "offPeak") clearIntent(); });
     return { el: b, set };
   };
-  const offSw = mkSwitch("offPeak", "Off-peak");
+  const offSw = mkSwitch("offPeak", "Off-peak", "clock", "Wait for the cheaper off-peak hours, then run");
   const guard = (key, ic, label, tip) => {
     const b = h("button", { type: "button", class: "gchip" + (o[key] ? " on" : ""), "aria-pressed": String(!!o[key]), "data-tip": tip }, icon(ic), label);
     b.addEventListener("click", () => { o[key] = !o[key]; saveOpts(o); b.classList.toggle("on", o[key]); b.setAttribute("aria-pressed", String(o[key])); paintOpts(); });
@@ -735,7 +735,7 @@ function promptBox({ placeholder, onSubmit, recent = [], compact = false, note, 
       forecastEl.textContent = bits.join(" · ");
     }).catch(() => {});
   }, 200);
-  const protect = h("input", { class: "guard-in", type: "text", value: o.protect || "", placeholder: "Protected paths: migrations/**, *.lock", "aria-label": "Protected paths", spellcheck: "false" });
+  const protect = h("input", { class: "guard-in", type: "text", value: o.protect || "", placeholder: "Files it must not touch, e.g. migrations/**", "aria-label": "Protected paths", spellcheck: "false" });
   protect.addEventListener("input", () => { o.protect = protect.value; saveOpts(o); paintOpts(); });
   protect.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); ta.focus(); } });
   const permSeg = segmented(Object.entries(PERMS).map(([p, d]) => [p, d.label]), o.permission, (p) => setPerm(p, true));
@@ -743,9 +743,8 @@ function promptBox({ placeholder, onSubmit, recent = [], compact = false, note, 
     h("span", { class: "tray-k" }, "Access"), permSeg.el,
     h("span", { class: "tray-k" }, "Mode"), modeSeg.el,
     h("span", { class: "tray-k" }, "Budget"), budgetSeg.el,
-    h("span", { class: "tray-k" }, "Verify"), h("label", { class: "tray-sw" }, sw, h("span", { class: "muted" }, "Run checks and verify the result before finishing")),
-    h("span", { class: "tray-k" }, "Timing"), h("label", { class: "tray-sw" }, offSw.el, h("span", { class: "muted" }, "Wait for the off-peak price window, then run")),
-    h("span", { class: "tray-k" }, "Guards"), h("div", { class: "guards" },
+    h("span", { class: "tray-k" }, "Rules"), h("div", { class: "guards" },
+      sw, offSw.el,
       guard("noNet", "globe", "No network", "The run may not fetch anything from the network"),
       guard("keepTests", "shield", "Keep tests", "The run may not edit files under tests/"),
       protect, savedGuards));
@@ -1060,7 +1059,7 @@ async function renderHome() {
       offer,
       sessions.length ? h("div", { class: "home-bar" }, moreBtn) : null,
       stats),
-    sessions.length ? more : null);
+    ...(sessions.length ? [more] : []));
   pb.focus();
 }
 
@@ -1340,7 +1339,7 @@ function sessionCard(s, i) {
       const counter = h("span", { class: "muted tab", style: "font-size:12px" });
       bodyInner.replaceChildren(
         n ? h("div", {}, h("h3", { style: "margin:2px 0 4px" }, sum.label), list) : h("p", { class: "muted", style: "margin:0 0 6px;font-size:12px;border-top:1px solid var(--line);padding-top:10px" }, sum.task || "No plan recorded for this task."),
-        n ? h("div", { class: "progress", style: "margin-top:6px" }, bar) : null,
+        ...(n ? [h("div", { class: "progress", style: "margin-top:6px" }, bar)] : []),
         h("div", { class: "checklist-foot" },
           n ? counter : null,
           sum.verify && !(sum.verify.ok && sum.verify.checked === 0) ? tag(sum.verify.ok ? "verified" : "not verified", sum.verify.ok ? "ok" : "bad") : null,
@@ -2338,7 +2337,7 @@ async function renderCost() {
   const period = segmented([[7, "7 days"], [30, "30 days"], [90, "90 days"]], days, (v) => { statsDays = v; renderCost(); });
   view().replaceChildren(
     pageHead("Stats", `The last ${days} days.`, period.el),
-    kpis, router, chartCard, budgetCard, topCard, details);
+    ...[kpis, router, chartCard, budgetCard, topCard, details].filter(Boolean));
 }
 // ---------- simple list pages ----------
 function pageHead(title, lead, ...actions) {
@@ -3036,7 +3035,7 @@ async function renderSettings() {
       // a local server: whether it answers right now
       if (p.local && d.local) scanLocal().then(l => { const s = (l.servers || []).find(x => x.provider === p.name); if (s) status.replaceChildren(s.running ? tag("running", "ok", true) : tag("not running", "")); });
       const result = h("div", { class: "app-test", hidden: true });
-      const show = (ok, msg) => { result.hidden = false; result.className = "app-test " + (ok ? "ok" : "bad"); result.replaceChildren(ok ? h("b", {}, "Works") : null, msg ? h("span", {}, msg) : null); };
+      const show = (ok, msg) => { result.hidden = false; result.className = "app-test " + (ok ? "ok" : "bad"); result.replaceChildren(...[ok ? h("b", {}, "Works") : null, msg ? h("span", {}, msg) : null].filter(Boolean)); };
       const test = () => api(`/setup/providers/${encodeURIComponent(p.name)}/test`, { method: "POST" }).then(r => show(r.ok, r.error)).catch(ex => show(false, ex.message));
       const page = KEY_PAGES[p.name];
       const holder = h("div", {});
@@ -3125,7 +3124,7 @@ async function renderSettings() {
     const outP = h("input", { type: "number", min: "0", step: "0.01", value: "0" });
     const first = h("input", { type: "checkbox", checked: true });
     const note = h("div", { class: "app-test", hidden: true, style: "padding-left:0" });
-    const say = (ok, text) => { note.hidden = false; note.className = "app-test " + (ok ? "ok" : "bad"); note.style.paddingLeft = "0"; note.replaceChildren(ok ? h("b", {}, "Found ") : null, h("span", {}, text)); };
+    const say = (ok, text) => { note.hidden = false; note.className = "app-test " + (ok ? "ok" : "bad"); note.style.paddingLeft = "0"; note.replaceChildren(...[ok ? h("b", {}, "Found ") : null, h("span", {}, text)].filter(Boolean)); };
     const guessName = (base) => {
       try { const u = new URL(base); return (u.hostname.replace(/^api\./, "").split(".")[0].replace(/[^a-z0-9-]/gi, "-").toLowerCase() || "server").slice(0, 32); } catch { return ""; }
     };
