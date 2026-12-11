@@ -1,8 +1,6 @@
 package server
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"sync"
 	"time"
 
@@ -29,14 +27,9 @@ type idemEntry struct {
 	expires time.Time
 }
 
-func bodyHash(b []byte) string {
-	sum := sha256.Sum256(b)
-	return hex.EncodeToString(sum[:])
-}
-
 // begin returns the entry for a key and whether this caller is the first to
 // use it. The first caller must call finish.
-func (i *idempotency) begin(key string, body []byte) (e *idemEntry, first bool) {
+func (i *idempotency) begin(key, body string) (e *idemEntry, first bool) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	now := time.Now()
@@ -51,7 +44,7 @@ func (i *idempotency) begin(key string, body []byte) (e *idemEntry, first bool) 
 	if e, ok := i.m[key]; ok {
 		return e, false
 	}
-	e = &idemEntry{done: make(chan struct{}), body: bodyHash(body), expires: now.Add(idempotencyTTL)}
+	e = &idemEntry{done: make(chan struct{}), body: body, expires: now.Add(idempotencyTTL)}
 	i.m[key] = e
 	return e, true
 }

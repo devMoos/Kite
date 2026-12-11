@@ -6,7 +6,9 @@ package server
 
 import (
 	"context"
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -221,16 +223,16 @@ type createReq struct {
 }
 
 func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
-	if err != nil {
-		writeErr(w, 400, "the request body is too large or could not be read")
-		return
-	}
+	// the body is hashed while it is decoded, for Idempotency-Key below
+	sum := sha256.New()
+	in := io.TeeReader(http.MaxBytesReader(w, r.Body, 1<<20), sum)
 	var req createReq
-	if err := json.Unmarshal(body, &req); err != nil {
+	if err := json.NewDecoder(in).Decode(&req); err != nil {
 		writeErr(w, 400, "invalid JSON: "+err.Error())
 		return
 	}
+	_, _ = io.Copy(io.Discard, in) // whatever follows the JSON value belongs to the hash too
+	body := hex.EncodeToString(sum.Sum(nil))
 	// Idempotency-Key: a retry of the same request gets the session the
 	// first one made, not a second run
 	idem := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
@@ -255,7 +257,7 @@ func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
 			if !e.ok {
 				continue // the first request failed and was forgotten: this one is the first now
 			}
-			if e.body != bodyHash(body) {
+			if e.body != body {
 				writeErr(w, 422, "this Idempotency-Key was already used with a different request")
 				return
 			}
