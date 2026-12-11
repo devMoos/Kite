@@ -247,6 +247,7 @@ Changing apps or creating skills runs commands or writes files on the Kite machi
 | `GET /sessions/{id}/trajectory` | re-checks the run's invariants from the stored event log: `ok, facts, rules, invariants, violations, program` (same as `kite check`) |
 | `GET /cost?days=30` | usage grouped by `total`, `model`, `provider`, `day` and `session` (calls, tokens, cached tokens, p95 latency, cost), plus `budget`: `daily_usd`, `per_task_usd`, `downgrade_at`, `spent_today`, and `keys`: for each active key the caller may see, `id`, `name`, `spent_today` and `budget_usd_daily` |
 | `GET /audit` | recent permission decisions across sessions |
+| `GET /metrics` | the Prometheus text format: `kite_info`, `kite_sessions{status}`, `kite_runs_active`, `kite_approvals_waiting`, `kite_spend_usd_today`, `kite_budget_usd_daily`, `kite_model_calls_total{model}`, `kite_model_cost_usd_total{model}`, `kite_model_tokens_total{model,kind}`, `kite_model_latency_p95_ms{model}` (last 24 hours), `kite_provider_healthy{provider}`, `kite_audit_decisions_total{decision}`. Needs a key like every route (in Prometheus: `authorization: {credentials: kite_…}`); a limited key gets `403` |
 | `GET /models` | models with provider, id, context window, prices, tiers, `available` (key present) |
 | `GET /plugins` | installed MCP plugins and the catalog |
 | `GET /keys` | API keys (name, prefix, created, last used, revoked, `limited`, `created_by`); never the key itself. A limited key sees only itself |

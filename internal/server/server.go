@@ -116,6 +116,7 @@ func (s *Server) routes() {
 	api("POST /sessions/{id}/approvals/{aid}", s.answerApproval)
 	api("POST /sessions/{id}/cancel", s.cancel)
 	api("GET /cost", s.globalCost)
+	api("GET /metrics", s.metrics)
 	api("GET /audit", s.globalAudit)
 	api("GET /models", s.models)
 	api("GET /plugins", s.plugins)

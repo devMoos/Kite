@@ -53,7 +53,7 @@ A shell command can also come across a protected file without naming it (`grep -
 
 **World model.** Before a risky action, Kite can ask a model to predict its outcome. A confident prediction of a high-risk, irreversible outcome turns *allow* into *ask*. Predictions only ever tighten the decision.
 
-**Audit.** Every decision is written to the `audit` table, then updated with the outcome. That includes allowed calls, who decided (policy, user, grant or API) and why. View it with `kite audit` or the dashboard's Permissions page.
+**Audit.** Every decision is written to the `audit` table, then updated with the outcome. Each decision and each outcome is also an entry in a hash chain (`audit_chain`), where every entry carries the hash of the one before. `kite audit verify` checks the table against the chain and names the first record that was changed, deleted or added behind Kite's back. A database from before the chain gets one digest over the records it already had. The chain alone cannot show a log whose newest part was cut off: `kite audit export --out file` writes the chain as JSON lines with a head signed by this installation's receipt key, and `kite audit verify --head file` later checks that the log still contains that head. Keep exports on another machine. Someone who can write `kite.db` and read `receipt.key` can rebuild both, so this is evidence against edits to the database, not against a takeover of the whole account. That includes allowed calls, who decided (policy, user, grant or API) and why. View it with `kite audit` or the dashboard's Permissions page.
 
 ## Execution
 

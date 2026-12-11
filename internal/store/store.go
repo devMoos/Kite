@@ -159,6 +159,12 @@ func (s *Store) migrate() error {
 	if _, err := s.db.Exec(schemaSchedules); err != nil {
 		return err
 	}
+	if _, err := s.db.Exec(schemaAuditChain); err != nil {
+		return err
+	}
+	if err := s.anchorAudit(); err != nil {
+		return err
+	}
 	if err := s.addColumn("api_keys", "created_by", "TEXT NOT NULL DEFAULT ''"); err != nil {
 		return err
 	}
@@ -635,23 +641,52 @@ type AuditRecord struct {
 	Outcome   string    `json:"outcome"`
 }
 
-// Audit appends an audit record and returns its id.
+// Audit appends an audit record and its chain entry, and returns its id.
 func (s *Store) Audit(ctx context.Context, r AuditRecord) (int64, error) {
 	if r.Time.IsZero() {
 		r.Time = time.Now()
 	}
-	res, err := s.db.ExecContext(ctx, `INSERT INTO audit(session_id,ts,tool,kind,summary,decision,reason,decided_by,outcome) VALUES(?,?,?,?,?,?,?,?,?)`,
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	res, err := tx.ExecContext(ctx, `INSERT INTO audit(session_id,ts,tool,kind,summary,decision,reason,decided_by,outcome) VALUES(?,?,?,?,?,?,?,?,?)`,
 		r.SessionID, r.Time.UnixMilli(), r.Tool, r.Kind, r.Summary, r.Decision, r.Reason, r.DecidedBy, r.Outcome)
 	if err != nil {
 		return 0, err
 	}
-	return res.LastInsertId()
+	id, err := res.LastInsertId()
+	if err != nil {
+		return 0, err
+	}
+	p := auditPayload{ID: id, SessionID: r.SessionID, TS: r.Time.UnixMilli(), Tool: r.Tool, Kind: r.Kind, Summary: r.Summary,
+		Decision: r.Decision, Reason: r.Reason, DecidedBy: r.DecidedBy, Outcome: r.Outcome}
+	if err := chainAppend(ctx, tx, id, ChainDecision, p); err != nil {
+		return 0, err
+	}
+	return id, tx.Commit()
 }
 
-// SetAuditOutcome records what happened after an allowed action ran.
+// SetAuditOutcome records what happened after an allowed action ran. The row
+// shows the latest outcome; the chain keeps each one as its own entry.
 func (s *Store) SetAuditOutcome(ctx context.Context, id int64, outcome string) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE audit SET outcome=? WHERE id=?`, outcome, id)
-	return err
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	res, err := tx.ExecContext(ctx, `UPDATE audit SET outcome=? WHERE id=?`, outcome, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return nil
+	}
+	if err := chainAppend(ctx, tx, id, ChainOutcome, outcomePayload{AuditID: id, Outcome: outcome}); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // ListAudit returns audit records, newest first.
