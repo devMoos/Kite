@@ -184,7 +184,7 @@ type createWebhook struct{}
 
 func (createWebhook) Name() string { return "create_webhook" }
 func (createWebhook) Def() llm.ToolDef {
-	return def("create_webhook", "Propose a webhook: an address a service (GitHub, Slack, Stripe, Linear, Sentry or any other) calls to start a task in this workspace, with nobody watching. Use it only when the user asked for it. The user is asked to confirm before it is added. You get the path back, not the signing secret: tell the user to copy the secret from Automations.", `{
+	return def("create_webhook", "Propose a webhook: an address a service (GitHub, Slack, Stripe, Linear, Sentry or any other) calls to start a task in this workspace, with nobody watching. Use it only when the user asked for it. The user is asked to confirm before it is added. You get the path back, not the signing secret: the user copies that from the menu of the webhook under Automations.", `{
  "type":"object","properties":{
   "name":{"type":"string","description":"1 to 40 lowercase letters, digits, - or _; it becomes the path /hooks/<name>"},
   "kind":{"type":"string","description":"how deliveries are signed: generic, github, slack, stripe, linear or sentry; default generic"},
