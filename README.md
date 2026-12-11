@@ -183,7 +183,7 @@ Everything is per user, on your machine: `%AppData%\kite` on Windows, `~/Library
 
 ## Status
 
-Kite is an early release (0.x). One user per installation, on SQLite; there is no team mode yet. Model prices in the default config must be checked against the providers.
+Kite is an early release (0.x). One user per installation, on SQLite; API keys have roles (admin, operator, viewer), but there are no user accounts, single sign-on or tenants yet. Model prices in the default config must be checked against the providers.
 
 ## Development
 

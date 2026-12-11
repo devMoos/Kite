@@ -22,7 +22,7 @@ import urllib.request
 from typing import Any, Dict, Iterator, List, Optional
 
 __all__ = ["Kite", "KiteError"]
-__version__ = "0.3.15"
+__version__ = "0.3.16"
 
 
 class KiteError(Exception):
@@ -192,9 +192,15 @@ class Kite:
         """GET /keys."""
         return self._request("GET", "/keys")
 
-    def create_key(self, name: str) -> Dict[str, Any]:
-        """POST /keys: {"key": ..., "token": "kite_..."}; the token is shown once."""
-        return self._request("POST", "/keys", body={"name": name})
+    def create_key(self, name: str, role: Optional[str] = None) -> Dict[str, Any]:
+        """POST /keys: {"key": ..., "token": "kite_..."}; the token is shown once.
+
+        role is "admin" (the default), "operator" (works with sessions) or "viewer" (reads).
+        """
+        body = {"name": name}
+        if role:
+            body["role"] = role
+        return self._request("POST", "/keys", body=body)
 
     def revoke_key(self, id_or_prefix: str) -> Dict[str, Any]:
         """POST /keys/{id}/revoke."""

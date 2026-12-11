@@ -455,9 +455,9 @@ export class KiteClient {
     return this.request("GET", "/keys");
   }
 
-  /** `POST /keys`: the returned `token` is shown only once. */
-  createKey(name: string): Promise<CreateKeyResponse> {
-    return this.request("POST", "/keys", { body: { name } });
+  /** `POST /keys`: the returned `token` is shown only once. `role` is "admin" (default), "operator" or "viewer". */
+  createKey(name: string, role?: "admin" | "operator" | "viewer"): Promise<CreateKeyResponse> {
+    return this.request("POST", "/keys", { body: role ? { name, role } : { name } });
   }
 
   /** `POST /keys/{id}/revoke`: by id or prefix. Throws KiteError 409 for the key making the request. */

@@ -10,6 +10,8 @@ Every endpoint below needs `Authorization: Bearer <key>`. The only exceptions ar
 
 **Who sees what.** A session belongs to the API key that created it. Every `/sessions/{id}…` route answers `404` to any other key, the same as for an id that does not exist. `GET /sessions`, `/notifications`, `/audit`, `/stats` and `/cost` cover the caller's own sessions plus those nobody owns (runs started with `kite run` on the same machine).
 
+**Roles.** A key has a role. `viewer` may only read (`GET`). `operator` may also work with sessions: every route under `/sessions`, and `POST /notifications/read`. `admin` may do everything; a key without a role is an admin key, as every key was before roles. Anything else answers `403` and names the role. Set the role with `kite keys create <name> --role viewer`, `kite keys role <id> <role>`, or `"role"` in `POST /keys`. A role does not change which sessions a key sees: that is still decided by who created them (above). Roles are per key; there are no users or tenants yet.
+
 **Workspaces.** A workspace passed to the API (`POST /sessions`, `/files`, `/memory`, `/guards`, `/skills`) must be inside one of `server.workspace_roots`. When that list is empty, it is the home directory of the user running the server. Anything else is `400`. Symbolic links are resolved first.
 
 **Failed sign-ins.** Requests without a valid key are counted per client address (30 a minute); past that the address gets `429` before any key is checked.

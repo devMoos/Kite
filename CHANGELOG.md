@@ -4,6 +4,16 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.3.16] - 2026-12-11
+
+### Added
+
+- **Roles for API keys.** A key is `admin`, `operator` or `viewer`. A viewer only reads; an operator also starts, answers and cancels sessions; changing the installation (keys, secrets, hooks, schedules, apps, connections, guards, settings) needs an admin key. Existing keys have no role and stay admin keys. `kite keys create <name> --role viewer`, `kite keys role <id> <role>`, `"role"` in `POST /keys`; `kite keys list` shows it. The rule is checked in one place for every route, and a test walks all of them. User accounts, single sign-on and tenants are not part of this.
+
+### Changed
+
+- The database schema is at version 5 (`api_keys.role`). The first start copies the database to `kite.db.before-schema-5` first.
+
 ## [0.3.15] - 2026-12-11
 
 ### Added
@@ -191,7 +201,8 @@ The first published release.
 - **SDKs.** Go client in `pkg/client`; TypeScript SDK `@devmoos/kite-sdk`.
 - **Distribution.** Binaries for Linux, macOS and Windows (amd64, arm64); `kite.exe` with icon, version information and manifest; install scripts for shell and PowerShell; container image `ghcr.io/devmoos/kite`.
 
-[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.15...HEAD
+[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.16...HEAD
+[0.3.16]: https://github.com/devmoos/kite/compare/v0.3.15...v0.3.16
 [0.3.15]: https://github.com/devmoos/kite/compare/v0.3.14...v0.3.15
 [0.3.14]: https://github.com/devmoos/kite/compare/v0.3.13...v0.3.14
 [0.3.13]: https://github.com/devmoos/kite/compare/v0.3.12...v0.3.13
