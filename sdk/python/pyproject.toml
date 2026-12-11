@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "kite-client"
-version = "0.3.14"
+version = "0.3.15"
 description = "Client for the Kite agent runtime's HTTP API"
 readme = "README.md"
 requires-python = ">=3.9"

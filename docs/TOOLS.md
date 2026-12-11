@@ -139,6 +139,15 @@ A hook passes the policy gate like any command, so in a strict mode it can be re
 
 `kite plugin catalog` lists 23 MCP servers; `kite plugin add <name>` or the Apps page connects one. Apps start in the background: a task begins at once and an app's tools appear when it is ready (the first step waits up to 2 seconds for quick ones). An app that does not answer within `plugins.start_timeout_sec` (20) is marked failed and the task goes on without it. An app that crashes mid-task is restarted and the call retried once.
 
+An app can also be a server that already runs somewhere, reached over HTTP (the MCP "Streamable HTTP" transport) instead of started by Kite:
+
+```bash
+kite secrets set acme_token
+kite plugin add acme --url https://mcp.example.com/mcp --header "Authorization=secret:acme_token" --permissions network,secrets:acme_token
+```
+
+The address must be `https`; plain `http` is accepted only for this machine. The headers go to that address only: a redirect is refused. When the server drops the session, Kite connects again at the next call (up to three times in a session, like a crashed app). OAuth sign-in to a remote server is not supported: the server has to accept a token in a header. Kite does not open the separate listening stream, so a server can ask Kite something only while it answers a call.
+
 With many apps, only the built-in tools are sent to the model, plus `find_tools`. That keeps the prompt small; the threshold is `plugins.defer_above` (25 app tools).
 
 The dashboard shows each catalog app with its service's logo, from [svg-logos](https://github.com/gilbarbara/logos) (CC0), [Simple Icons](https://simpleicons.org) (CC0) and [LobeHub Icons](https://github.com/lobehub/lobe-icons) (MIT). The logos are trademarks of their owners and only identify the service an app connects to. The MCP project's own reference servers (filesystem, fetch, memory, thinking, time) show the MCP logo; Context7 shows the logo of Upstash, which makes it.
