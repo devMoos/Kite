@@ -170,7 +170,15 @@ func TestWindowsJobAndLowIntegrity(t *testing.T) {
 	}
 
 	// auto means strict on Windows
-	if plan, err := ResolveIsolation(IsolationAuto); err != nil || plan.Mode != IsolationStrict {
+	plan, err := ResolveIsolation(IsolationAuto)
+	// The probe starts a Unix tool of Git for Windows at low integrity, which
+	// fails for as long as another package's test has one running at a
+	// higher level. That passes; anything else is a failure at once.
+	for n := 0; n < 60 && err == nil && plan.Mode != IsolationStrict && strings.Contains(plan.Detail, "Git for Windows"); n++ {
+		time.Sleep(500 * time.Millisecond)
+		plan, err = ResolveIsolation(IsolationAuto)
+	}
+	if err != nil || plan.Mode != IsolationStrict {
 		t.Fatalf("auto does not resolve to strict: %+v %v", plan, err)
 	}
 	secrets := homeDir(t, "kite-iso-secret-")

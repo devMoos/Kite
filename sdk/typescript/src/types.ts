@@ -274,6 +274,14 @@ export interface ApiKey {
   created_by?: string;
   /** "viewer" reads, "operator" also works with sessions, "admin" or absent does everything. */
   role?: "admin" | "operator" | "viewer";
+  /** The tenant the key belongs to; absent for the installation itself. */
+  tenant?: string;
+}
+
+/** One page of a list. Pass `next` as `before` for the page after it; no `next` means this was the last. */
+export interface Page<T> {
+  items: T[];
+  next?: string;
 }
 
 /** `POST /keys`. */

@@ -35,6 +35,14 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, {"ok": True, "version": "test"})
         if self.headers.get("Authorization") != "Bearer kite_test":
             return self._send(401, {"error": "missing or invalid API key"})
+        if self.path == "/v1/sessions?limit=1":
+            return self._send(200, [{"id": "newer"}], headers={"Next-Cursor": "c 1"})
+        if self.path == "/v1/sessions?limit=1&before=c+1":
+            return self._send(200, [{"id": "older"}])
+        if self.path == "/v1/audit":
+            return self._send(200, [{"id": 7}], headers={"Next-Cursor": "7"})
+        if self.path == "/v1/audit?before=7":
+            return self._send(200, [{"id": 6}])
         if self.path.startswith("/v1/sessions?"):
             return self._send(200, [{"id": "ses_1"}])
         if self.path == "/v1/sessions/ses%2Fodd":
@@ -78,6 +86,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, {"ok": True, "got": body})
         if self.path == "/v1/keys/key_1/budget":
             return self._send(200, body)
+        if self.path == "/v1/keys":
+            return self._send(201, {"key": body, "token": "kite_secret"})
         if self.path == "/v1/sessions/ses_1/cancel":
             return self._send(200, b"", ctype="application/json")
         return self._send(404, {"error": "no such route"})
@@ -109,6 +119,20 @@ class ClientTest(unittest.TestCase):
         self.assertEqual(headers["Authorization"], "Bearer kite_test")
         self.assertEqual(headers["X-Trace"], "t1")
         self.assertEqual(self.kite.request("GET", "/sessions", {"limit": 1}), [{"id": "ses_1"}])
+
+    def test_pages(self):
+        items, nxt = self.kite.sessions_page(limit=1)
+        self.assertEqual((items, nxt), ([{"id": "newer"}], "c 1"))
+        self.assertEqual(self.kite.sessions_page(limit=1, before=nxt), ([{"id": "older"}], None))
+        self.assertEqual([s["id"] for s in self.kite.iter_sessions(page_size=1)], ["newer", "older"])
+        records, nxt = self.kite.audit_page()
+        self.assertEqual(self.kite.audit_page(before=nxt), ([{"id": 6}], None))
+        self.assertEqual(records, [{"id": 7}])
+
+    def test_key_in_a_tenant(self):
+        self.assertEqual(self.kite.create_key("ci")["key"], {"name": "ci"})
+        made = self.kite.create_key("t", role="viewer", tenant="acme")
+        self.assertEqual(made["key"], {"name": "t", "role": "viewer", "tenant": "acme"})
 
     def test_ids_are_escaped(self):
         self.assertEqual(self.kite.get_session("ses/odd")["session"]["id"], "ses/odd")

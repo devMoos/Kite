@@ -19,7 +19,7 @@ import json
 import urllib.error
 import urllib.parse
 import urllib.request
-from typing import Any, Dict, Iterator, List, Optional
+from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 __all__ = ["Kite", "KiteError"]
 __version__ = "0.3.18"
@@ -69,6 +69,22 @@ class Kite:
     def list_sessions(self, limit: Optional[int] = None) -> List[Dict[str, Any]]:
         """GET /sessions: recent sessions, newest first."""
         return self._request("GET", "/sessions", query={"limit": limit})
+
+    def sessions_page(self, limit: Optional[int] = None,
+                      before: Optional[str] = None) -> Tuple[List[Dict[str, Any]], Optional[str]]:
+        """GET /sessions, one page: (sessions, next). Pass next as before for the page after it;
+        next is None after the last page."""
+        return self._page("/sessions", limit, before)
+
+    def iter_sessions(self, page_size: int = 100) -> Iterator[Dict[str, Any]]:
+        """Every session the key may see, newest change first, fetched a page at a time."""
+        before = None
+        while True:
+            items, before = self.sessions_page(page_size, before)
+            for item in items:
+                yield item
+            if not before:
+                return
 
     def get_session(self, session_id: str) -> Dict[str, Any]:
         """GET /sessions/{id}: {"session": ..., "busy": bool}."""
@@ -180,6 +196,11 @@ class Kite:
         """GET /audit: recent policy decisions across sessions."""
         return self._request("GET", "/audit")
 
+    def audit_page(self, limit: Optional[int] = None,
+                   before: Optional[str] = None) -> Tuple[List[Dict[str, Any]], Optional[str]]:
+        """GET /audit, one page, newest first: (records, next), as sessions_page."""
+        return self._page("/audit", limit, before)
+
     def receipt(self, session_id: str) -> Dict[str, Any]:
         """GET /sessions/{id}/receipt: the signed record of a run."""
         return self._request("GET", "/sessions/%s/receipt" % _seg(session_id))
@@ -192,7 +213,7 @@ class Kite:
         """GET /keys."""
         return self._request("GET", "/keys")
 
-    def create_key(self, name: str, role: Optional[str] = None) -> Dict[str, Any]:
+    def create_key(self, name: str, role: Optional[str] = None, tenant: Optional[str] = None) -> Dict[str, Any]:
         """POST /keys: {"key": ..., "token": "kite_..."}; the token is shown once.
 
         role is "admin" (the default), "operator" (works with sessions) or "viewer" (reads).
@@ -200,6 +221,8 @@ class Kite:
         body = {"name": name}
         if role:
             body["role"] = role
+        if tenant:  # a tenant of the server's config.yaml; it cannot be changed later
+            body["tenant"] = tenant
         return self._request("POST", "/keys", body=body)
 
     def revoke_key(self, id_or_prefix: str) -> Dict[str, Any]:
@@ -232,8 +255,14 @@ class Kite:
             out["Authorization"] = "Bearer " + self.api_key
         return out
 
+    def _page(self, path: str, limit: Optional[int], before: Optional[str]) -> Tuple[List[Dict[str, Any]], Optional[str]]:
+        seen: Dict[str, str] = {}
+        items = self._request("GET", path, query={"limit": limit, "before": before}, answer_headers=seen)
+        return items or [], seen.get("next-cursor") or None
+
     def _request(self, method: str, path: str, query: Optional[Dict[str, Any]] = None, body: Any = None,
-                 headers: Optional[Dict[str, str]] = None, raw: bool = False) -> Any:
+                 headers: Optional[Dict[str, str]] = None, raw: bool = False,
+                 answer_headers: Optional[Dict[str, str]] = None) -> Any:
         extra = {"Accept": "text/plain" if raw else "application/json"}
         extra.update(headers or {})
         data = None
@@ -245,6 +274,8 @@ class Kite:
             with urllib.request.urlopen(req, timeout=self.timeout) as res:
                 text = res.read().decode("utf-8", "replace")
                 status = res.status
+                if answer_headers is not None:
+                    answer_headers.update((k.lower(), v) for k, v in res.headers.items())
         except urllib.error.HTTPError as err:
             raise _error(err) from None
         if raw:
