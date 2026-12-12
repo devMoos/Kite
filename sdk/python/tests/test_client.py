@@ -35,9 +35,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, {"ok": True, "version": "test"})
         if self.headers.get("Authorization") != "Bearer kite_test":
             return self._send(401, {"error": "missing or invalid API key"})
-        if self.path == "/v1/sessions?limit=1":
+        if self.path == "/v1/sessions?limit=2":
             return self._send(200, [{"id": "newer"}], headers={"Next-Cursor": "c 1"})
-        if self.path == "/v1/sessions?limit=1&before=c+1":
+        if self.path == "/v1/sessions?limit=2&before=c+1":
             return self._send(200, [{"id": "older"}])
         if self.path == "/v1/audit":
             return self._send(200, [{"id": 7}], headers={"Next-Cursor": "7"})
@@ -121,10 +121,10 @@ class ClientTest(unittest.TestCase):
         self.assertEqual(self.kite.request("GET", "/sessions", {"limit": 1}), [{"id": "ses_1"}])
 
     def test_pages(self):
-        items, nxt = self.kite.sessions_page(limit=1)
+        items, nxt = self.kite.sessions_page(limit=2)
         self.assertEqual((items, nxt), ([{"id": "newer"}], "c 1"))
-        self.assertEqual(self.kite.sessions_page(limit=1, before=nxt), ([{"id": "older"}], None))
-        self.assertEqual([s["id"] for s in self.kite.iter_sessions(page_size=1)], ["newer", "older"])
+        self.assertEqual(self.kite.sessions_page(limit=2, before=nxt), ([{"id": "older"}], None))
+        self.assertEqual([s["id"] for s in self.kite.iter_sessions(page_size=2)], ["newer", "older"])
         records, nxt = self.kite.audit_page()
         self.assertEqual(self.kite.audit_page(before=nxt), ([{"id": 6}], None))
         self.assertEqual(records, [{"id": 7}])
