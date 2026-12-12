@@ -4,6 +4,14 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- **SDKs.** The TypeScript and Python clients read pages (`sessionsPage`, `auditPage`; `sessions_page`, `audit_page`, `iter_sessions`) and can put a new key into a tenant (`createKey(name, role, tenant)`, `create_key(name, role, tenant)`).
+
+### Fixed
+
+- The Windows isolation test no longer fails when another package's test happens to run a Git for Windows tool at the same moment: it waits for that to pass.
+
 ## [0.3.18] - 2026-12-12
 
 ### Added

@@ -44,6 +44,7 @@ import type {
   SkillsResponse,
   RevokeKeyResponse,
   SendMessageResponse,
+  Page,
   Session,
   SessionCost,
   SessionDetail,
@@ -104,6 +105,11 @@ export class KiteClient {
   /** `GET /sessions`: recent sessions, newest first. */
   listSessions(options: { limit?: number } = {}): Promise<Session[]> {
     return this.request("GET", "/sessions", { query: { limit: options.limit } });
+  }
+
+  /** `GET /sessions`, one page: pass the `next` of a page as `before` to get the one after it. */
+  sessionsPage(options: { limit?: number; before?: string } = {}): Promise<Page<Session>> {
+    return this.page("/sessions", options);
   }
 
   /** `GET /sessions/{id}`. `id` can be a unique prefix. */
@@ -389,6 +395,11 @@ export class KiteClient {
     return this.request("GET", "/audit");
   }
 
+  /** `GET /audit`, one page, newest first: pass the `next` of a page as `before` to get the one after it. */
+  auditPage(options: { limit?: number; before?: string } = {}): Promise<Page<AuditRecord>> {
+    return this.page("/audit", options);
+  }
+
   // ---------- server ----------
 
   /** `GET /models`. */
@@ -456,8 +467,11 @@ export class KiteClient {
   }
 
   /** `POST /keys`: the returned `token` is shown only once. `role` is "admin" (default), "operator" or "viewer". */
-  createKey(name: string, role?: "admin" | "operator" | "viewer"): Promise<CreateKeyResponse> {
-    return this.request("POST", "/keys", { body: role ? { name, role } : { name } });
+  createKey(name: string, role?: "admin" | "operator" | "viewer", tenant?: string): Promise<CreateKeyResponse> {
+    const body: Record<string, string> = { name };
+    if (role) body["role"] = role;
+    if (tenant) body["tenant"] = tenant;
+    return this.request("POST", "/keys", { body });
   }
 
   /** `POST /keys/{id}/revoke`: by id or prefix. Throws KiteError 409 for the key making the request. */
@@ -493,6 +507,25 @@ export class KiteClient {
     const h: Record<string, string> = { ...this.extraHeaders, ...extra };
     if (this.apiKey) h["Authorization"] = `Bearer ${this.apiKey}`;
     return h;
+  }
+
+  private async page<T>(path: string, options: { limit?: number; before?: string }): Promise<Page<T>> {
+    const res = await this.fetchImpl(this.url(path, { limit: options.limit, before: options.before }), {
+      method: "GET",
+      headers: this.headers({ Accept: "application/json" }),
+    });
+    if (!res.ok) throw await KiteError.fromResponse(res);
+    const text = await res.text();
+    let items: T[];
+    try {
+      items = JSON.parse(text) as T[];
+    } catch {
+      throw new KiteError(res.status, `invalid JSON in response to GET ${path}`, { body: text });
+    }
+    const out: Page<T> = { items };
+    const next = res.headers.get("Next-Cursor");
+    if (next) out.next = next;
+    return out;
   }
 
   private async request<T>(method: string, path: string, opts: { query?: Query; body?: unknown } = {}): Promise<T> {

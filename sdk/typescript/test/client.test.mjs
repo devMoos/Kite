@@ -112,6 +112,8 @@ before(async () => {
     }
     if (req.method === "GET" && p === "/sessions") {
       seen.limits.push(url.searchParams.get("limit"));
+      if (url.searchParams.get("before") === "c1") return sendJSON(res, 200, [{ id: "older" }]);
+      if (url.searchParams.get("limit") === "1") return sendJSON(res, 200, [{ id: "newer" }], { "Next-Cursor": "c1" });
       return sendJSON(res, 200, []);
     }
     if (req.method === "GET" && (m = p.match(/^\/sessions\/([^/]+)\/events$/))) {
@@ -137,7 +139,12 @@ before(async () => {
     if (req.method === "GET" && p === "/files") {
       return sendJSON(res, 200, { files: [`${url.searchParams.get("workspace")}:${url.searchParams.get("q")}`] });
     }
+    if (req.method === "GET" && p === "/audit") {
+      if (url.searchParams.get("before") === "7") return sendJSON(res, 200, [{ id: 6 }]);
+      return sendJSON(res, 200, [{ id: 7 }], { "Next-Cursor": "7" });
+    }
     if (req.method === "POST" && p === "/keys") {
+      seen.keyBody = body;
       return sendJSON(res, 201, { key: { id: "key_2", name: body.name, prefix: "kite_ab", created_at: "t", last_used: "t", revoked: false }, token: "kite_secret" });
     }
     return sendJSON(res, 404, { error: "not found" });
@@ -258,6 +265,24 @@ test("events, files and keys", async () => {
   const k = await c.createKey("ci");
   assert.equal(k.token, "kite_secret");
   assert.equal(k.key.name, "ci");
+  assert.deepEqual(seen.keyBody, { name: "ci" });
+  await c.createKey("t", "viewer", "acme");
+  assert.deepEqual(seen.keyBody, { name: "t", role: "viewer", tenant: "acme" });
+});
+
+test("pages of sessions and audit", async () => {
+  const c = client();
+  const first = await c.sessionsPage({ limit: 1 });
+  assert.deepEqual(first, { items: [{ id: "newer" }], next: "c1" });
+  const second = await c.sessionsPage({ limit: 1, before: first.next });
+  assert.deepEqual(second, { items: [{ id: "older" }] });
+  const ids = [];
+  for (let before; ; ) {
+    const page = await c.auditPage({ before });
+    ids.push(...page.items.map((r) => r.id));
+    if (!(before = page.next)) break;
+  }
+  assert.deepEqual(ids, [7, 6]);
 });
 
 test("parseSSE: BOM, CR-only lines, id carry-over, bare field, retry, partial tail", async () => {
