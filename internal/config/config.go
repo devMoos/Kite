@@ -143,6 +143,43 @@ type Server struct {
 	// front of the server. Only a request that arrives from one of them has
 	// its X-Forwarded-For read, so limits count the real client.
 	TrustedProxies []string `yaml:"trusted_proxies,omitempty"`
+	// OIDC lets people sign in to the dashboard with an identity provider.
+	OIDC OIDC `yaml:"oidc,omitempty"`
+}
+
+// OIDC configures sign-in with an OpenID Connect provider (authorization
+// code flow with PKCE). It is on when Issuer, ClientID and RedirectURL are
+// set and at least one of AllowedEmails and AllowedDomains is.
+type OIDC struct {
+	Issuer   string `yaml:"issuer"`
+	ClientID string `yaml:"client_id"`
+	// ClientSecret names the vault secret that holds the client secret
+	// (never the secret itself). Empty for a public client.
+	ClientSecret string `yaml:"client_secret,omitempty"`
+	// RedirectURL is this server's callback as registered with the
+	// provider: https://<host>/auth/oidc/callback.
+	RedirectURL string `yaml:"redirect_url"`
+	// Label is the text on the sign-in button.
+	Label string `yaml:"label,omitempty"`
+	// AllowedEmails and AllowedDomains say who may sign in.
+	AllowedEmails  []string `yaml:"allowed_emails,omitempty"`
+	AllowedDomains []string `yaml:"allowed_domains,omitempty"`
+	// Admins get the admin role at their first sign-in; everyone else gets
+	// Role (operator when empty).
+	Admins []string `yaml:"admins,omitempty"`
+	Role   string   `yaml:"role,omitempty"`
+	// Tenant puts everyone who signs in into one tenant.
+	Tenant string `yaml:"tenant,omitempty"`
+	// SessionHours is how long a sign-in lasts (12 when 0).
+	SessionHours int `yaml:"session_hours,omitempty"`
+	// AllowUnverifiedEmail accepts an ID token without email_verified:
+	// true. Only for a provider whose addresses nobody can choose freely.
+	AllowUnverifiedEmail bool `yaml:"allow_unverified_email,omitempty"`
+}
+
+// Enabled reports whether sign-in is configured.
+func (o OIDC) Enabled() bool {
+	return o.Issuer != "" && o.ClientID != "" && o.RedirectURL != "" && (len(o.AllowedEmails) > 0 || len(o.AllowedDomains) > 0)
 }
 
 // ProxyNets parses TrustedProxies. An address without a prefix is that one

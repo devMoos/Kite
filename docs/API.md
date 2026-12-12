@@ -28,6 +28,24 @@ tenants:
 
 What tenants do not separate: the model providers and their keys, the global daily budget (a tenant's spend counts toward it), the rate limit per key, and the machine itself: sessions of all tenants run as the same OS user, so the separation between their directories is the workspace check and the sandbox, not the operating system. Remembered facts and guards are stored per workspace path, which is why tenant directories must not overlap.
 
+**Sign-in with an identity provider.** The dashboard can sign people in with OpenID Connect (authorization code flow with PKCE), next to API keys:
+
+```yaml
+server:
+  oidc:
+    issuer: https://accounts.example.com
+    client_id: kite-dashboard
+    client_secret: oidc_client_secret   # the NAME of a vault secret (kite secrets set oidc_client_secret); leave out for a public client
+    redirect_url: https://kite.example.com/auth/oidc/callback
+    allowed_domains: [example.com]      # and/or allowed_emails; without either, sign-in stays off
+    admins: [boss@example.com]          # admin at first sign-in; everyone else gets role (operator)
+    # role: viewer   tenant: acme   session_hours: 12   label: "Sign in with Example"
+```
+
+Whoever signs in gets an account: a row in `kite keys list` named `user:<email>`. Their sessions, usage and audit records are theirs, as with a key. `kite keys role <id> <role>` changes what they may do and `kite keys revoke <id>` blocks them; both hold from the next request. An account cannot create or manage keys, whatever its role. The browser holds a sign-in token (`kses_…`) that lives in the server's memory for `session_hours` and ends when the server restarts.
+
+The ID token is checked before anything in it is believed: RS256 signature against the provider's published keys (2048 bits or more; no other algorithm is accepted), issuer, audience, expiry, the nonce of this sign-in, and `email_verified: true`. A provider that does not send `email_verified` needs `allow_unverified_email: true`, which is only safe where nobody can choose their own address. Routes: `GET /auth/oidc` (is it on), `GET /auth/oidc/login`, `GET /auth/oidc/callback`, `POST /auth/oidc/signout`; none needs a key.
+
 **OpenAPI.** `GET /openapi.json` (no key needed) is an OpenAPI 3.0 description of every route, built from the routes the server registers, with the least role each one needs (`x-kite-role`). Request and answer shapes are given for sessions, approvals, keys and audit; the other routes are listed with their parameters and described on this page.
 
 A Go client is in [`pkg/client`](../pkg/client).

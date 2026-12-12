@@ -44,10 +44,12 @@ type Server struct {
 	// failed counts requests without a valid key, per client address
 	failed  *limiter
 	streams streamTokens
-	idem    idempotency
-	logins  logins
-	hooks   hookState
-	mux     *http.ServeMux
+	// oidc holds sign-ins with an identity provider
+	oidc   oidcState
+	idem   idempotency
+	logins logins
+	hooks  hookState
+	mux    *http.ServeMux
 	// proxies are server.trusted_proxies, parsed
 	proxies []*net.IPNet
 }
@@ -109,6 +111,10 @@ func (s *Server) routes() {
 		writeJSON(w, 200, map[string]any{"ok": true, "version": version.Version})
 	})
 	m.HandleFunc("GET /oauth/callback", s.oauthCallback)
+	m.HandleFunc("GET /auth/oidc", s.oidcInfo)
+	m.HandleFunc("GET /auth/oidc/login", s.oidcLogin)
+	m.HandleFunc("GET /auth/oidc/callback", s.oidcCallback)
+	m.HandleFunc("POST /auth/oidc/signout", s.oidcSignout)
 	m.HandleFunc("POST /hooks/{name}", s.deliver)
 	m.HandleFunc("GET /openapi.json", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, s.openAPI()) })
 	api := func(pattern string, h http.HandlerFunc) {
@@ -186,7 +192,14 @@ func (s *Server) auth(next http.HandlerFunc) http.Handler {
 				return
 			}
 			var err error
-			if k, err = s.deps.Store.VerifyAPIKey(r.Context(), token); err != nil {
+			if strings.HasPrefix(token, "kses_") {
+				// a sign-in with the identity provider
+				if k = s.signedIn(r.Context(), token); k == nil {
+					s.failed.allow(ip)
+					writeErr(w, 401, "the sign-in has ended; sign in again")
+					return
+				}
+			} else if k, err = s.deps.Store.VerifyAPIKey(r.Context(), token); err != nil {
 				s.failed.allow(ip)
 				writeErr(w, 401, "invalid or revoked API key")
 				return
