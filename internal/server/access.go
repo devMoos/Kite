@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -21,8 +22,49 @@ import (
 // sessionVisible reports whether the API key may see the session: its own
 // sessions, and sessions nobody owns (started from the CLI on this machine).
 // A session of another key is answered exactly like one that does not exist.
-func sessionVisible(k *store.APIKey, sess *store.Session) bool {
-	return sess.APIKeyID == "" || (k != nil && sess.APIKeyID == k.ID)
+func (s *Server) sessionVisible(ctx context.Context, k *store.APIKey, sess *store.Session) bool {
+	if k == nil {
+		return sess.APIKeyID == ""
+	}
+	// the rule lives in the database (key_scope), where the list queries use it too
+	return s.deps.Store.KeyMaySee(ctx, k.ID, sess.APIKeyID)
+}
+
+// tenantRefuses reports whether a route is closed to the key of a tenant. A
+// tenant works with its own sessions and reads its own audit, cost and
+// notices. Everything that belongs to the installation as a whole (keys,
+// secrets, apps, connections, webhooks, schedules, settings, files and
+// folders of the server machine) is not there for it: the answer is 404, as
+// for something that does not exist. Like the role check, this is one rule on
+// the path, so a new route is closed to tenants unless it is opened here.
+func tenantRefuses(tenant, method, path string) bool {
+	if tenant == "" {
+		return false
+	}
+	if path == "/sessions" || strings.HasPrefix(path, "/sessions/") || path == "/auth/stream-token" {
+		return false
+	}
+	if method == http.MethodGet {
+		switch path {
+		case "/audit", "/cost", "/stats", "/notifications", "/models":
+			return false
+		}
+	}
+	return true
+}
+
+// tenantRoots are the directories a tenant's sessions may work in.
+func (s *Server) tenantRoots(tenant string) []string {
+	var out []string
+	for _, r := range s.deps.Config.Tenants[tenant].WorkspaceRoots {
+		if abs, err := filepath.Abs(r); err == nil {
+			if real, err := filepath.EvalSymlinks(abs); err == nil {
+				abs = real
+			}
+			out = append(out, abs)
+		}
+	}
+	return out
 }
 
 // ownsSession loads the session named in a /sessions/{id}/… route and checks
@@ -33,16 +75,15 @@ func (s *Server) ownsSession(w http.ResponseWriter, r *http.Request, k *store.AP
 		return true
 	}
 	sess, err := s.deps.Store.GetSession(r.Context(), id)
-	if err != nil || !sessionVisible(k, sess) {
+	// a subagent's session belongs to whoever owns its parent
+	if err == nil && sess.APIKeyID == "" && sess.ParentID != "" {
+		if parent, perr := s.deps.Store.GetSession(r.Context(), sess.ParentID); perr == nil {
+			sess = parent
+		}
+	}
+	if err != nil || !s.sessionVisible(r.Context(), k, sess) {
 		writeErr(w, 404, "session not found")
 		return false
-	}
-	// a subagent's session belongs to whoever owns its parent
-	if sess.APIKeyID == "" && sess.ParentID != "" {
-		if parent, err := s.deps.Store.GetSession(r.Context(), sess.ParentID); err == nil && !sessionVisible(k, parent) {
-			writeErr(w, 404, "session not found")
-			return false
-		}
 	}
 	return true
 }
@@ -75,7 +116,10 @@ func (s *Server) workspaceRoots() []string {
 // that is not absolute, or lies outside every allowed root. Links are
 // resolved first, so a link inside a root that points elsewhere is judged by
 // where it points.
-func (s *Server) checkWorkspace(ws string) error {
+func (s *Server) checkWorkspace(ws string) error { return s.checkWorkspaceIn(s.workspaceRoots(), ws) }
+
+// checkWorkspaceIn is checkWorkspace against a given set of roots.
+func (s *Server) checkWorkspaceIn(roots []string, ws string) error {
 	if ws == "" || !filepath.IsAbs(ws) {
 		return errors.New("workspace must be an absolute path")
 	}
@@ -83,7 +127,6 @@ func (s *Server) checkWorkspace(ws string) error {
 	if r, err := filepath.EvalSymlinks(real); err == nil {
 		real = r
 	}
-	roots := s.workspaceRoots()
 	for _, root := range roots {
 		if rel, err := filepath.Rel(root, real); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel) {
 			return nil

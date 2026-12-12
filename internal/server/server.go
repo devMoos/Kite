@@ -201,6 +201,10 @@ func (s *Server) auth(next http.HandlerFunc) http.Handler {
 			writeErr(w, 403, reason)
 			return
 		}
+		if tenantRefuses(k.Tenant, r.Method, r.URL.Path) {
+			writeErr(w, 404, "not found")
+			return
+		}
 		if !s.ownsSession(w, r, k) {
 			return
 		}
@@ -253,7 +257,13 @@ func (s *Server) launch(ctx context.Context, req createReq, keyID string) (*run,
 	if st, err := os.Stat(req.Workspace); err != nil || !st.IsDir() {
 		return fail(400, "workspace does not exist or is not a directory")
 	}
-	if err := s.checkWorkspace(req.Workspace); err != nil {
+	tenant := s.deps.Store.KeyTenant(ctx, keyID)
+	if tenant != "" {
+		// a tenant works only in the directories given to it
+		if s.checkWorkspaceIn(s.tenantRoots(tenant), req.Workspace) != nil {
+			return fail(400, "workspace is outside the directories of tenant %s (tenants.%s.workspace_roots in config.yaml)", tenant, tenant)
+		}
+	} else if err := s.checkWorkspace(req.Workspace); err != nil {
 		return fail(400, "%s", err.Error())
 	}
 	if why := s.keyOverBudget(ctx, keyID); why != "" {
@@ -285,7 +295,11 @@ func (s *Server) launch(ctx context.Context, req createReq, keyID string) (*run,
 	deps.Approver = &apiApprover{run: rn}
 	deps.Sink = s.sink
 	deps.Automations = automations{s}
+	if tenant != "" {
+		deps.Automations = nil
+	}
 	a, err := agent.New(ctx, deps, req.Workspace, req.Permission, agent.Options{
+		NoPlugins: tenant != "", NoSecrets: tenant != "",
 		Mode: req.Mode, Pin: req.Model, BudgetUSD: req.BudgetUSD, NoVerify: req.NoVerify, OffPeak: req.OffPeak, Invariants: s.workspaceInvariants(ctx, req.Workspace, req.Invariants), APIKeyID: keyID,
 	})
 	if err != nil {
@@ -359,7 +373,13 @@ func (s *Server) getRun(ctx context.Context, id string) (*run, error) {
 	deps.Approver = &apiApprover{run: rn}
 	deps.Sink = s.sink
 	deps.Automations = automations{s}
-	a, err := agent.Resume(ctx, deps, sess.ID, agent.Options{})
+	// a tenant's run gets none of the installation's apps, connections,
+	// secrets, schedules or webhooks
+	ofTenant := s.deps.Store.KeyTenant(ctx, sess.APIKeyID) != ""
+	if ofTenant {
+		deps.Automations = nil
+	}
+	a, err := agent.Resume(ctx, deps, sess.ID, agent.Options{NoPlugins: ofTenant, NoSecrets: ofTenant})
 	if err != nil {
 		return nil, err
 	}
@@ -638,7 +658,17 @@ func (s *Server) globalCost(w http.ResponseWriter, r *http.Request) {
 	today, _ := s.deps.Store.SpentSince(r.Context(), time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()))
 	b := s.deps.Config.Budget
 	out["budget"] = map[string]any{"daily_usd": b.DailyUSD, "per_task_usd": b.PerTaskUSD, "downgrade_at": b.DowngradeAt, "spent_today": today}
-	out["keys"] = s.keySpend(r, startOfToday(now))
+	keys := s.keySpend(r, startOfToday(now))
+	out["keys"] = keys
+	if k := apiKey(r); k != nil && k.Tenant != "" {
+		// a tenant sees its own spend and no installation budget
+		spent := 0.0
+		for _, row := range keys {
+			v, _ := row["spent_today"].(float64)
+			spent += v
+		}
+		out["budget"] = map[string]any{"spent_today": spent}
+	}
 	writeJSON(w, 200, out)
 }
 
@@ -727,6 +757,8 @@ func (s *Server) createKey(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Name string `json:"name"`
 		Role string `json:"role"`
+		// Tenant puts the key into a tenant of config.yaml; it cannot be changed later.
+		Tenant string `json:"tenant"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&req); err != nil || strings.TrimSpace(req.Name) == "" {
 		writeErr(w, 400, `body must be {"name": "..."}`)
@@ -740,7 +772,11 @@ func (s *Server) createKey(w http.ResponseWriter, r *http.Request) {
 	if cur := apiKey(r); cur != nil {
 		by = cur.ID
 	}
-	k, token, err := s.deps.Store.CreateAPIKeyWith(r.Context(), strings.TrimSpace(req.Name), by, req.Role)
+	if _, ok := s.deps.Config.Tenants[req.Tenant]; req.Tenant != "" && !ok {
+		writeErr(w, 400, "no tenant "+req.Tenant+" in config.yaml (tenants:)")
+		return
+	}
+	k, token, err := s.deps.Store.CreateAPIKeyIn(r.Context(), req.Tenant, strings.TrimSpace(req.Name), by, req.Role)
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
@@ -774,7 +810,7 @@ func (s *Server) keySpend(r *http.Request, since time.Time) []map[string]any {
 	}
 	cur := apiKey(r)
 	for _, k := range ks {
-		if k.Revoked || (cur != nil && cur.Limited && cur.ID != k.ID) {
+		if k.Revoked || (cur != nil && cur.Limited && cur.ID != k.ID) || (cur != nil && cur.Tenant != k.Tenant) {
 			continue
 		}
 		_, spent, err := s.deps.Store.KeyBudget(r.Context(), k.ID, since)
