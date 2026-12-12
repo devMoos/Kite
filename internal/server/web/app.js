@@ -3,6 +3,11 @@
 // Untrusted text (model output, tool output, file names, task text) is only ever inserted
 // with textContent via h(). innerHTML is used solely for the constant SVG icon paths below.
 
+// a sign-in with the identity provider comes back in the fragment
+if (location.hash.startsWith("#signin=")) {
+  localStorage.setItem("kite_key", location.hash.slice(8));
+  history.replaceState(null, "", location.pathname);
+}
 const state = { key: localStorage.getItem("kite_key") || "", es: null, plugins: null, models: null };
 const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const $ = (s, r = document) => r.querySelector(s);
@@ -237,7 +242,15 @@ $("#login-form").addEventListener("submit", (e) => {
   route();
 });
 $("#logout").append(icon("logout"));
-$("#logout").addEventListener("click", () => { localStorage.removeItem("kite_key"); state.key = ""; stopNotifs(); showLogin(); });
+$("#logout").addEventListener("click", () => {
+  if (state.key.startsWith("kses_")) fetch("/auth/oidc/signout", { method: "POST", headers: { "Authorization": "Bearer " + state.key } }).catch(() => {});
+  localStorage.removeItem("kite_key"); state.key = ""; stopNotifs(); showLogin();
+});
+fetch("/auth/oidc").then(r => r.json()).then(j => {
+  if (!j.enabled) return;
+  $("#sso").textContent = j.label;
+  $("#sso").hidden = false;
+}).catch(() => {});
 
 // ---------- notifications: a bell, a live stream, optional desktop alerts ----------
 const notif = { items: [], unread: 0, es: null, pop: null };
