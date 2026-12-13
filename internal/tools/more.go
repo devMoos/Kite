@@ -24,6 +24,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/devmoos/kite/internal/config"
 	"github.com/devmoos/kite/internal/llm"
 	"github.com/devmoos/kite/internal/policy"
 )
@@ -864,10 +865,10 @@ type projectCmd struct{ name string }
 func (p projectCmd) Name() string { return p.name }
 func (p projectCmd) Def() llm.ToolDef {
 	if p.name == "run_tests" {
-		return def("run_tests", "Run the project's tests with the command its files imply (go test, npm test, pytest, cargo test, make test). Optional target narrows it (a package, file or test path). Passing runs return a short summary; failures return the output.", `{
+		return def("run_tests", "Run the project's tests with the command its files imply (go test, npm test, pytest, cargo test, mvn test, gradle test, sbt test, dotnet test, ctest, make test). Optional target narrows it (a package, file or test path). Passing runs return a short summary; failures return the output.", `{
  "type":"object","properties":{"target":{"type":"string"}}}`)
 	}
-	return def("diagnostics", "Run the project's static checks with the command its files imply (go vet, tsc --noEmit, cargo check, python compile check) and return what they report.", `{
+	return def("diagnostics", "Run the project's static checks with the command its files imply (go vet, tsc --noEmit, cargo check, python compile check, a Maven, Gradle, sbt, .NET or CMake build without tests, bash -n for shell scripts) and return what they report.", `{
  "type":"object","properties":{"target":{"type":"string"}}}`)
 }
 
@@ -923,7 +924,19 @@ func (p projectCmd) command(env *Env, target string) (string, error) {
 	case exists(env, "Makefile") && test:
 		return "make test", nil
 	}
-	return "", fmt.Errorf("cannot tell how this project is %s: no go.mod, Cargo.toml, package.json, pyproject.toml or Makefile in the workspace root. Use run_shell with the right command",
+	if tc := config.DetectToolchain(env.WS.Root); tc != nil {
+		switch {
+		case test && target != "" && tc.TestOne != "":
+			return fmt.Sprintf(tc.TestOne, target), nil
+		case test && tc.Test != "":
+			return tc.Test, nil
+		case !test && tc.Check != "":
+			return tc.Check, nil
+		}
+		return "", fmt.Errorf("a %s project has no known command to be %s; use run_shell with the right command", tc.Name,
+			map[bool]string{true: "tested", false: "checked"}[test])
+	}
+	return "", fmt.Errorf("cannot tell how this project is %s: no go.mod, Cargo.toml, package.json, pyproject.toml, pom.xml, build.gradle, build.sbt, .sln or .csproj, CMakeLists.txt or Makefile in the workspace root. Use run_shell with the right command",
 		map[bool]string{true: "tested", false: "checked"}[test])
 }
 

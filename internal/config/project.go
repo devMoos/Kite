@@ -81,7 +81,15 @@ func DetectVerify(workspace string) []string {
 		out = append(out, "cargo test")
 	case exists("package.json"):
 		if data, err := os.ReadFile(filepath.Join(workspace, "package.json")); err == nil && containsBytes(data, `"test"`) {
-			out = append(out, "npm test")
+			// the package manager the project locks its dependencies with
+			switch {
+			case exists("pnpm-lock.yaml"):
+				out = append(out, "pnpm test")
+			case exists("yarn.lock"):
+				out = append(out, "yarn test")
+			default:
+				out = append(out, "npm test")
+			}
 		}
 		if exists("tsconfig.json") {
 			out = append(out, "npx tsc --noEmit")
@@ -90,6 +98,10 @@ func DetectVerify(workspace string) []string {
 		out = append(out, "python -m pytest -q")
 	case exists("Makefile"):
 		out = append(out, "make test")
+	default:
+		if tc := DetectToolchain(workspace); tc != nil {
+			out = append(out, tc.Verify...)
+		}
 	}
 	return out
 }

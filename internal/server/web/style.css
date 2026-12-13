@@ -1489,3 +1489,41 @@ input:not([type]), input[type="text"], input[type="search"], input[type="passwor
 .guard-in { border-radius: 7px; box-shadow: inset 0 0 0 1px var(--line); font-family: var(--font); }
 .ap-q { white-space: pre-line; }
 .btn.sso { margin-top: 10px; width: 100%; text-decoration: none; }
+
+/* ---------- motion and finish ---------- */
+/* a page fades into the next; the sidebar stays put */
+main { view-transition-name: page; }
+::view-transition-old(root), ::view-transition-new(root) { animation: none; }
+::view-transition-group(page) { animation-duration: .22s; animation-timing-function: var(--ease-out); }
+::view-transition-old(page) { animation: pageOut .12s ease-in both; }
+::view-transition-new(page) { animation: pageIn .26s var(--ease-out) both; }
+@keyframes pageOut { to { opacity: 0; } }
+@keyframes pageIn { from { opacity: 0; transform: translateY(6px); } }
+/* a page that takes a moment */
+.route-bar { position: fixed; top: 0; left: 0; right: 0; height: 2px; z-index: 200; overflow: hidden; pointer-events: none; opacity: 0; transition: opacity .2s; }
+.route-bar::before { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 34%; border-radius: 2px; background: var(--blue); transform: translateX(-100%); }
+.route-bar.on { opacity: 1; }
+.route-bar.on::before { animation: routeBar 1.1s var(--ease-out) infinite; }
+@keyframes routeBar { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
+/* a theme change eases over */
+.theming, .theming *, .theming *::before, .theming *::after { transition: background-color .28s ease, color .28s ease, border-color .28s ease, box-shadow .28s ease, fill .28s ease, stroke .28s ease !important; }
+/* keyboard focus is always visible, and only for the keyboard */
+:where(a, button, [role="button"], [tabindex], summary):focus-visible { outline: 2px solid color-mix(in srgb, var(--blue) 70%, transparent); outline-offset: 2px; }
+:where(a, button, [role="button"], [tabindex], summary):focus:not(:focus-visible) { outline: none; }
+/* quiet scrollbars */
+* { scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { border-radius: 8px; border: 3px solid transparent; background: var(--line-strong); background-clip: content-box; }
+::-webkit-scrollbar-thumb:hover { background: var(--faint); background-clip: content-box; }
+::selection { background: color-mix(in srgb, var(--blue) 24%, transparent); }
+/* headings break evenly, paragraphs leave no orphan word */
+h1, h2, h3, .page-head h1, .subnav-title { text-wrap: balance; }
+p { text-wrap: pretty; }
+/* rows and cards answer the pointer */
+tr.click td { transition: background .18s ease; }
+tr.click:active td { background: var(--surface-3); }
+.btn { transition: background .18s ease, color .18s ease, box-shadow .18s ease, transform .18s var(--spring), filter .18s ease; }
+/* a menu leaves the way it came */
+.menu.out { pointer-events: none; animation: menuOut .14s ease-in both; }
+@keyframes menuOut { to { opacity: 0; transform: scale(.97); } }

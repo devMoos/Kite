@@ -46,7 +46,7 @@ The denylist, invariants and protected paths apply in every mode. Exact rules: [
 |---|---|---|
 | `run_shell` | exec | Run a shell command in the workspace root (bash on Linux/macOS, PowerShell on Windows). |
 | `run_command` | exec | Run one program with a list of arguments and no shell: no pipes, redirects or variables, so what is checked is exactly what runs. |
-| `run_tests` | exec | Run the project's tests with the command its files imply (go test, npm test, pytest, cargo test, make test). |
+| `run_tests` | exec | Run the project's tests with the command its files imply (go test, npm test, pytest, cargo test, mvn test, gradle test, sbt test, dotnet test, ctest, make test). |
 | `diagnostics` | exec | Run the project's static checks with the command its files imply (go vet, tsc --noEmit, cargo check, python compile check) and return what they report. |
 | `verify` | meta | Run the project's verification commands (tests, lint, typecheck) and report the result. |
 | `start_process` | exec | Start a long-running command in the background (a dev server, a file watcher) and return at once with a process id. |

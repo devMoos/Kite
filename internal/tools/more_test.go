@@ -320,3 +320,44 @@ func TestHTTPRequestDoesNotFollowCrossHostRedirect(t *testing.T) {
 		t.Fatalf("a redirect on the same host should be followed: %v\n%s", err, out)
 	}
 }
+
+// run_tests and diagnostics know the build tools of Java, Scala, C#, C++ and
+// shell projects, and a target still cannot carry shell text.
+func TestProjectCommandsForMoreLanguages(t *testing.T) {
+	action := func(root, tool, args string) (string, error) {
+		t.Helper()
+		env, dir := newEnv(t)
+		for _, f := range strings.Fields(root) {
+			write(t, dir, f, "x\n")
+		}
+		for _, tl := range More() {
+			if tl.Name() == tool {
+				act, err := tl.Action(env, []byte(args))
+				return act.Command, err
+			}
+		}
+		t.Fatalf("no tool %s", tool)
+		return "", nil
+	}
+	for _, c := range []struct{ files, tool, args, want string }{
+		{"pom.xml", "run_tests", `{}`, "mvn -q test"},
+		{"pom.xml", "run_tests", `{"target":"OrderTest"}`, "mvn -q test -Dtest=OrderTest"},
+		{"pom.xml", "diagnostics", `{}`, "mvn -q -DskipTests compile"},
+		{"build.gradle gradlew", "run_tests", `{"target":"com.x.OrderTest"}`, "./gradlew test --tests com.x.OrderTest"},
+		{"build.sbt", "run_tests", `{"target":"x.OrderSpec"}`, `sbt "testOnly x.OrderSpec"`},
+		{"App.sln", "run_tests", `{}`, "dotnet test --nologo"},
+		{"App.sln", "diagnostics", `{}`, "dotnet build --nologo"},
+		{"CMakeLists.txt", "run_tests", `{"target":"unit"}`, "cmake -S . -B build && cmake --build build && ctest --test-dir build --output-on-failure -R unit"},
+		{"deploy.sh", "diagnostics", `{}`, `for f in *.sh; do bash -n "$f" || exit 1; done`},
+	} {
+		if got, err := action(c.files, c.tool, c.args); err != nil || got != c.want {
+			t.Errorf("%s %s %s: %q %v, want %q", c.files, c.tool, c.args, got, err, c.want)
+		}
+	}
+	if _, err := action("deploy.sh", "run_tests", `{}`); err == nil || !strings.Contains(err.Error(), "shell scripts") {
+		t.Errorf("tests of a folder of scripts: %v", err)
+	}
+	if _, err := action("pom.xml", "run_tests", `{"target":"X; rm -rf /"}`); err == nil {
+		t.Error("a target with shell text was accepted")
+	}
+}

@@ -4,6 +4,14 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- **More languages.** Kite knows how to test and check projects beyond Go, Rust, Node and Python: Maven and Gradle (Java, Kotlin), sbt (Scala), .NET (C#, F#), CMake (C, C++), R packages and folders of shell scripts. `run_tests`, `diagnostics` and the checks a run is verified with use the project's own tool (`mvn test`, `./gradlew test`, `sbt test`, `dotnet test`, `ctest`, `bash -n`), and the usual build and test commands of these tools are allowed by default. A Node project is tested with the package manager it locks with (pnpm, yarn or npm).
+
+### Changed
+
+- **Dashboard motion.** One page fades into the next, a page that takes a moment shows a thin bar at the top, a theme change eases over, menus leave the way they came, keyboard focus is always visible, scrollbars are thin and headings break evenly. All of it is off with reduced motion.
+
 ## [0.3.20] - 2026-12-13
 
 ### Added
