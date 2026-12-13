@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.3.21] - 2026-12-13
+
 ### Added
 
 - **More languages.** Kite knows how to test and check projects beyond Go, Rust, Node and Python: Maven and Gradle (Java, Kotlin), sbt (Scala), .NET (C#, F#), CMake (C, C++), R packages and folders of shell scripts. `run_tests`, `diagnostics` and the checks a run is verified with use the project's own tool (`mvn test`, `./gradlew test`, `sbt test`, `dotnet test`, `ctest`, `bash -n`), and the usual build and test commands of these tools are allowed by default. A Node project is tested with the package manager it locks with (pnpm, yarn or npm).
@@ -255,7 +257,8 @@ The first published release.
 - **SDKs.** Go client in `pkg/client`; TypeScript SDK `@devmoos/kite-sdk`.
 - **Distribution.** Binaries for Linux, macOS and Windows (amd64, arm64); `kite.exe` with icon, version information and manifest; install scripts for shell and PowerShell; container image `ghcr.io/devmoos/kite`.
 
-[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.20...HEAD
+[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.21...HEAD
+[0.3.21]: https://github.com/devmoos/kite/compare/v0.3.20...v0.3.21
 [0.3.20]: https://github.com/devmoos/kite/compare/v0.3.19...v0.3.20
 [0.3.19]: https://github.com/devmoos/kite/compare/v0.3.18...v0.3.19
 [0.3.18]: https://github.com/devmoos/kite/compare/v0.3.17...v0.3.18
