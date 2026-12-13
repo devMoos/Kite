@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -219,6 +220,8 @@ type Config struct {
 	Updates Updates             `yaml:"updates"`
 	Plugins Plugins             `yaml:"plugins"`
 	Audit   Audit               `yaml:"audit,omitempty"`
+	// Telemetry sends traces of runs to an OpenTelemetry collector.
+	Telemetry Telemetry `yaml:"telemetry,omitempty"`
 	// Tenants are groups of API keys kept apart from the installation and
 	// from each other. A key gets its tenant when it is made
 	// (kite keys create <name> --tenant <tenant>).
@@ -236,6 +239,32 @@ type Tenant struct {
 	// A tenant without any cannot start sessions. They should not overlap
 	// with server.workspace_roots or another tenant's.
 	WorkspaceRoots []string `yaml:"workspace_roots"`
+}
+
+// Telemetry configures traces of runs sent to an OpenTelemetry collector.
+type Telemetry struct {
+	// TracesTo is the collector's OTLP/HTTP address for traces, such as
+	// https://collector.example:4318/v1/traces. Empty: nothing is sent.
+	TracesTo string `yaml:"traces_to,omitempty"`
+	// Headers are sent with every request; "secret:<name>" is read from the
+	// vault.
+	Headers map[string]string `yaml:"headers,omitempty"`
+	// ServiceName is the service.name of the spans (default kite).
+	ServiceName string `yaml:"service_name,omitempty"`
+}
+
+// Check reports why the collector's address cannot be used.
+func (t Telemetry) Check() error {
+	u, err := url.Parse(t.TracesTo)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
+		return errors.New("telemetry.traces_to must be an http(s) address, such as https://collector.example:4318/v1/traces")
+	}
+	if u.Scheme == "http" {
+		if ip := net.ParseIP(u.Hostname()); u.Hostname() != "localhost" && (ip == nil || !ip.IsLoopback()) {
+			return errors.New("telemetry.traces_to must be https (plain http is accepted only for this machine)")
+		}
+	}
+	return nil
 }
 
 // Audit configures copies of the audit log kept somewhere else.
@@ -465,6 +494,11 @@ func (c *Config) Validate() error {
 	}
 	if _, err := c.Server.ProxyNets(); err != nil {
 		problems = append(problems, err.Error())
+	}
+	if c.Telemetry.TracesTo != "" {
+		if err := c.Telemetry.Check(); err != nil {
+			problems = append(problems, err.Error())
+		}
 	}
 	if (c.Server.TLSCert == "") != (c.Server.TLSKey == "") {
 		problems = append(problems, "server.tls_cert and server.tls_key must be set together")

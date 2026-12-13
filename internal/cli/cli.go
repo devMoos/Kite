@@ -12,9 +12,11 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/devmoos/kite/internal/agent"
 	"github.com/devmoos/kite/internal/config"
+	"github.com/devmoos/kite/internal/otlp"
 	"github.com/devmoos/kite/internal/store"
 	"github.com/devmoos/kite/internal/update"
 	"github.com/devmoos/kite/internal/vault"
@@ -29,6 +31,8 @@ type App struct {
 	Vault *vault.Vault
 	Out   io.Writer
 	Err   io.Writer
+	// tracer sends traces of runs to a collector, once a run was started
+	tracer *otlp.Exporter
 }
 
 type command struct {
@@ -71,6 +75,7 @@ func Main(ctx context.Context, args []string) int {
 		return 1
 	}
 	defer app.Store.Close()
+	defer app.closeTracer()
 
 	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
 		// `kite` or `kite --mode smart`: interactive session in the current directory
@@ -126,7 +131,49 @@ func open() (*App, error) {
 	return &App{Dir: dir, Cfg: cfg, Store: st, Vault: vault.Open(dir), Out: os.Stdout, Err: os.Stderr}, nil
 }
 
+// traced makes the sink also feed the traces, when a collector is configured.
+func (app *App) traced(sink func(agent.Event)) func(agent.Event) {
+	if app.Cfg.Telemetry.TracesTo == "" {
+		return sink
+	}
+	if app.tracer == nil {
+		t, err := otlp.New(app.Cfg.Telemetry, func(name string) (string, bool) {
+			if app.Vault == nil {
+				return "", false
+			}
+			v, ok, err := app.Vault.Get(name)
+			return v, ok && err == nil
+		}, version.Version)
+		if err != nil {
+			fmt.Fprintln(app.Err, "kite: no traces are sent:", err)
+			return sink
+		}
+		app.tracer = t
+	}
+	return func(ev agent.Event) {
+		app.tracer.Observe(ev)
+		if sink != nil {
+			sink(ev)
+		}
+	}
+}
+
+// closeTracer sends the traces that are left; a collector that does not
+// answer holds the exit for a few seconds at most.
+func (app *App) closeTracer() {
+	if app.tracer == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	app.tracer.Close(ctx)
+	if _, dropped, why := app.tracer.Status(); why != "" {
+		fmt.Fprintf(app.Err, "kite: traces were not sent (%s; %d given up)\n", why, dropped)
+	}
+}
+
 func (app *App) deps(approver agent.Approver, sink func(agent.Event)) agent.Deps {
+	sink = app.traced(sink)
 	return agent.Deps{Config: app.Cfg, Store: app.Store, Vault: app.Vault, Approver: approver, Sink: sink, KiteDir: app.Dir}
 }
 
