@@ -42,7 +42,7 @@ server:
     # role: viewer   tenant: acme   session_hours: 12   label: "Sign in with Example"
 ```
 
-Whoever signs in gets an account: a row in `kite keys list` named `user:<email>`. Their sessions, usage and audit records are theirs, as with a key. `kite keys role <id> <role>` changes what they may do and `kite keys revoke <id>` blocks them; both hold from the next request. An account cannot create or manage keys, whatever its role. The browser holds a sign-in token (`kses_…`) that lives in the server's memory for `session_hours` and ends when the server restarts.
+Whoever signs in gets an account: a row in `kite keys list` named `user:<email>`. Their sessions, usage and audit records are theirs, as with a key. `kite keys role <id> <role>` changes what they may do and `kite keys revoke <id>` blocks them; both hold from the next request. An account cannot create or manage keys, whatever its role. The browser holds a sign-in token (`kses_…`) that lives in the server's memory for `session_hours` and ends when the server restarts. Each sign-in, sign-out and refused sign-in of a known address is an audit record (`sign_in`, kind `account`, no session); `GET /audit` returns those to administrators outside tenants.
 
 The ID token is checked before anything in it is believed: RS256 signature against the provider's published keys (2048 bits or more; no other algorithm is accepted), issuer, audience, expiry, the nonce of this sign-in, and `email_verified: true`. A provider that does not send `email_verified` needs `allow_unverified_email: true`, which is only safe where nobody can choose their own address. Routes: `GET /auth/oidc` (is it on), `GET /auth/oidc/login`, `GET /auth/oidc/callback`, `POST /auth/oidc/signout`; none needs a key.
 

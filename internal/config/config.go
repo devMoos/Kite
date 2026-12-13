@@ -241,8 +241,9 @@ type Tenant struct {
 // Audit configures copies of the audit log kept somewhere else.
 type Audit struct {
 	// ExportTo is where `kite serve` sends the audit chain with a signed
-	// head: a directory (a new file each time) or an https address (one
-	// POST). Empty: no copies are made.
+	// head: a directory (a new file each time), an https address (one
+	// POST) or a syslog collector (syslog+tls://host:6514, the entries it
+	// does not have yet). Empty: no copies are made.
 	ExportTo string `yaml:"export_to,omitempty"`
 	// ExportEveryHours is how often (default 24).
 	ExportEveryHours int `yaml:"export_every_hours,omitempty"`
