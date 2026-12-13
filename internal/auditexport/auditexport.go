@@ -114,12 +114,20 @@ func writeLast(kiteDir string, l Last) {
 }
 
 // Send writes the whole chain and a signed head to a place outside the
-// database: a directory (a new file each time), or an http(s) address (one
-// POST of JSON lines; headers are sent with it). It returns where the copy
+// database: a directory (a new file each time), an http(s) address (one
+// POST of JSON lines; headers are sent with it) or a syslog collector
+// (syslog+tls://host, one message per entry, only those not sent before). It returns where the copy
 // went. The outcome is recorded for `kite doctor`.
 func Send(ctx context.Context, st *store.Store, kiteDir, to string, headers map[string]string) (string, *Head, error) {
 	var buf bytes.Buffer
-	head, _, err := Write(ctx, st, kiteDir, &buf, 0)
+	// a collector keeps what it got: it is sent only what came after
+	var after int64
+	if _, ok := isSyslog(to); ok {
+		if prev := ReadLast(kiteDir); prev != nil && prev.To == redact(to) {
+			after = prev.Seq
+		}
+	}
+	head, _, err := Write(ctx, st, kiteDir, &buf, after)
 	if err == nil {
 		to, err = deliver(ctx, to, headers, buf.Bytes(), head)
 	}
@@ -139,6 +147,9 @@ func Send(ctx context.Context, st *store.Store, kiteDir, to string, headers map[
 func deliver(ctx context.Context, to string, headers map[string]string, body []byte, head *Head) (string, error) {
 	if to == "" {
 		return "", errors.New("no place to export to")
+	}
+	if u, ok := isSyslog(to); ok {
+		return to, deliverSyslog(ctx, u, body, head)
 	}
 	if u, err := url.Parse(to); err == nil && (u.Scheme == "http" || u.Scheme == "https") {
 		if u.Scheme == "http" {
@@ -181,7 +192,7 @@ func deliver(ctx context.Context, to string, headers map[string]string, body []b
 
 // redact drops what an address may carry besides the place itself.
 func redact(to string) string {
-	if u, err := url.Parse(to); err == nil && (u.Scheme == "http" || u.Scheme == "https") {
+	if u, err := url.Parse(to); err == nil && (u.Scheme == "http" || u.Scheme == "https" || u.Scheme == "syslog" || u.Scheme == "syslog+tls") {
 		u.User, u.RawQuery, u.Fragment = nil, "", ""
 		return u.String()
 	}

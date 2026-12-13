@@ -4,6 +4,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- **Sign-ins in the audit log.** Every sign-in with the identity provider, every sign-out and every sign-in refused for an address the provider vouched for (not allowed, blocked) is an audit record in the hash chain: tool `sign_in`, kind `account`, the address and where it came from. They belong to no session; `kite audit` shows them, and `GET /audit` shows them to administrators outside tenants only. A sign-in that cannot be written to the audit log is refused.
+- **Audit copies to syslog.** `audit.export_to` and `kite audit export --to` accept `syslog+tls://host:6514`: one RFC 5424 message per chain entry and one for the signed head, over TCP with octet counting. After the first copy a collector is sent only the entries it does not have yet. Plain `syslog://` is accepted for this machine only.
+
 ### Changed
 
 - **Upgrade test.** CI downloads every released Kite, lets it make a data directory (a key, a schedule, a webhook) and requires the new build to open it twice, keep what was there, pass `kite audit verify` and write to it (`scripts/upgrade-test.sh`).

@@ -94,7 +94,7 @@ func readAuditHead(path string) (*auditHead, error) {
 func auditExport(ctx context.Context, app *App, args []string) error {
 	fs := flag.NewFlagSet("audit export", flag.ContinueOnError)
 	out := fs.String("out", "", "write to this file instead of standard output")
-	to := fs.String("to", "", "send a full copy somewhere else: a directory (a new file each time) or an https address (one POST); default audit.export_to")
+	to := fs.String("to", "", "send a full copy somewhere else: a directory (a new file each time), an https address (one POST) or syslog+tls://host (what it was not sent before); default audit.export_to")
 	after := fs.Int64("after", 0, "only entries after this sequence number (from the head of an earlier export)")
 	scheduled := fs.Bool("scheduled", false, "send to audit.export_to, as kite serve does on its own")
 	if _, err := parseFlags(fs, args); err != nil {

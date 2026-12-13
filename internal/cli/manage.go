@@ -43,7 +43,7 @@ func init() {
 	register(command{name: "diff", summary: "show the file changes of a session", usage: "diff <session-id>", run: cmdDiff})
 	register(command{name: "check", summary: "re-verify a session's trajectory against its invariants (offline, from the event log)", usage: "check <session-id> [--program] [--json]", run: cmdCheck})
 	register(command{name: "cost", summary: "cost dashboard: per session, model, provider, day", usage: "cost [--session id] [--days N]", run: cmdCost})
-	register(command{name: "audit", summary: "permission log (every policy decision)", usage: "audit [--session id] [--limit N] | audit verify [--head file] | audit export [--out file] [--after N] | audit export --to <dir|https address>", run: cmdAudit})
+	register(command{name: "audit", summary: "permission log (every policy decision)", usage: "audit [--session id] [--limit N] | audit verify [--head file] | audit export [--out file] [--after N] | audit export --to <dir|https address|syslog+tls://host>", run: cmdAudit})
 	register(command{name: "db", summary: "copies of the database made before an update", usage: "db backups | db prune-backups [--keep N]", run: cmdDB})
 	register(command{name: "auth", summary: "manage model provider API keys (stored encrypted, locally)", usage: "auth set <provider> | auth list | auth remove <provider>", run: cmdAuth})
 	register(command{name: "secrets", summary: "manage plugin secrets in the local vault", usage: "secrets set <name> | list | remove <name> | lock | unlock | passwd | rotate | keychain [on|off] | export --out <file> | import <file> [--overwrite]", run: cmdSecrets})
