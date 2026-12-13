@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Changed
+
+- **Upgrade test.** CI downloads every released Kite, lets it make a data directory (a key, a schedule, a webhook) and requires the new build to open it twice, keep what was there, pass `kite audit verify` and write to it (`scripts/upgrade-test.sh`).
+
 ## [0.3.19] - 2026-12-12
 
 ### Added
