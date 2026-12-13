@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.3.22] - 2026-12-13
+
 ### Changed
 
 - **A denser dashboard.** Every page shows more at once: 13 px text, a narrower sidebar, a wider content area, smaller page titles and figures, tighter cards, tables with rows about a quarter lower, smaller buttons and fields. The home prompt sits near the top. Colours, corners and behaviour are as before, in the light and the dark theme.
@@ -261,7 +263,8 @@ The first published release.
 - **SDKs.** Go client in `pkg/client`; TypeScript SDK `@devmoos/kite-sdk`.
 - **Distribution.** Binaries for Linux, macOS and Windows (amd64, arm64); `kite.exe` with icon, version information and manifest; install scripts for shell and PowerShell; container image `ghcr.io/devmoos/kite`.
 
-[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.21...HEAD
+[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.22...HEAD
+[0.3.22]: https://github.com/devmoos/kite/compare/v0.3.21...v0.3.22
 [0.3.21]: https://github.com/devmoos/kite/compare/v0.3.20...v0.3.21
 [0.3.20]: https://github.com/devmoos/kite/compare/v0.3.19...v0.3.20
 [0.3.19]: https://github.com/devmoos/kite/compare/v0.3.18...v0.3.19
