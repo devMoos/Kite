@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Changed
+
+- **A denser dashboard.** Every page shows more at once: 13 px text, a narrower sidebar, a wider content area, smaller page titles and figures, tighter cards, tables with rows about a quarter lower, smaller buttons and fields. The home prompt sits near the top. Colours, corners and behaviour are as before, in the light and the dark theme.
+
 ## [0.3.21] - 2026-12-13
 
 ### Added
