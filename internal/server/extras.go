@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/devmoos/kite/internal/agent"
+	"github.com/devmoos/kite/internal/agents"
 	"github.com/devmoos/kite/internal/auditexport"
 	"github.com/devmoos/kite/internal/mcp"
 	"github.com/devmoos/kite/internal/sandbox"
@@ -53,6 +54,7 @@ func (s *Server) extraRoutes(api func(string, http.HandlerFunc)) {
 	api("POST /connections/{name}/test", s.testConnection)
 	api("DELETE /connections/{name}", s.removeConnection)
 	api("GET /skills", s.listSkills)
+	api("GET /agents", s.listAgents)
 	api("GET /skills/{name}", s.showSkill)
 	api("POST /skills", s.createSkill)
 	api("GET /secrets", s.listSecrets)
@@ -831,6 +833,12 @@ func (s *Server) skillWorkspace(r *http.Request) string {
 		return ""
 	}
 	return ws
+}
+
+// listAgents is the agents that ship with Kite: a task that starts with
+// @name runs under that agent's brief.
+func (s *Server) listAgents(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, 200, map[string]any{"agents": agents.List()})
 }
 
 func (s *Server) listSkills(w http.ResponseWriter, r *http.Request) {

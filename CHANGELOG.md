@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- **Built-in agents.** 24 agents ship with Kite and are called by starting a task with `@name`: `@reviewer`, `@tester`, `@debugger`, `@refactor`, `@docs`, `@security`, `@perf`, `@deps`, `@migrate`, `@explain`, `@changelog`, `@api`, `@sql`, `@ci` work in the project; `@pr`, `@issues`, `@standup`, `@inbox`, `@calendar`, `@notion`, `@sheets`, `@crm`, `@support` and `@slack` work with GitHub, Linear, Jira, Slack, Gmail, Google Calendar, Notion, Google Sheets, HubSpot, Intercom and Zendesk through the Composio connection. An agent is a brief the run works under; it never widens the permission of a run, and the ones that reach other services show a draft before they send or change anything. The dashboard lists them on the home page and after `@` in the prompt, and shows the agent arriving. `GET /agents` lists them; `kite run "@reviewer ..."` works the same way.
+
 ## [0.3.22] - 2026-12-13
 
 ### Changed

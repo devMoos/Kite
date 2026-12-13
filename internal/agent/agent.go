@@ -17,6 +17,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/devmoos/kite/internal/agents"
 	"github.com/devmoos/kite/internal/config"
 	"github.com/devmoos/kite/internal/connect"
 	"github.com/devmoos/kite/internal/cost"
@@ -151,6 +152,10 @@ type Agent struct {
 	// resumed describes a run that stopped without finishing (the process
 	// died); the next task is told where it stood.
 	resumed string
+	// persona is the built-in agent the current task is addressed to (it
+	// starts with @name), and personaTask the task without that address
+	persona     *agents.Agent
+	personaTask string
 	// protectedSeen remembers which protected files' values are already
 	// hidden (path → size and time when read).
 	protectedSeen map[string]string
@@ -607,6 +612,14 @@ func (a *Agent) Run(ctx context.Context, input string) (*Result, error) {
 	a.applyGuards(ctx)
 	a.hideProtectedValues()
 	a.emit("session", map[string]any{"id": a.sess.ID, "workspace": a.ws.Root, "mode": a.opts.Mode, "permission": a.engine.Mode(), "task": input, "invariants": a.opts.Invariants, "fsm": fsmVersion})
+	// a task that starts with @name is addressed to a built-in agent
+	a.persona, a.personaTask = agents.Mention(input)
+	if a.opts.Subagent {
+		a.persona = nil
+	}
+	if persona := a.persona; persona != nil {
+		a.emit("agent", map[string]any{"name": persona.Name, "title": persona.Title, "description": persona.Description, "apps": persona.Apps})
+	}
 	a.warnIsolation()
 	// give quick apps a moment so their tools are there for the first step
 	a.plugins.WaitReady(2 * time.Second)
@@ -747,7 +760,16 @@ func (a *Agent) run(ctx context.Context, input string) (*Result, error) {
 	a.foresightMode = plan.Foresight
 
 	var userMsg strings.Builder
-	userMsg.WriteString(input)
+	if persona := a.persona; persona != nil {
+		// the task is addressed to a built-in agent: its brief goes first
+		rest := a.personaTask
+		if rest == "" {
+			rest = "Say in two sentences what you do, and ask what to work on."
+		}
+		userMsg.WriteString(persona.Brief() + "\n\n## The request\n\n" + rest)
+	} else {
+		userMsg.WriteString(input)
+	}
 	if brief != "" {
 		userMsg.WriteString("\n\n<memory>\n" + brief + "</memory>")
 	}

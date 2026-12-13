@@ -46,7 +46,7 @@ func tenantRefuses(tenant, method, path string) bool {
 	}
 	if method == http.MethodGet {
 		switch path {
-		case "/audit", "/cost", "/stats", "/notifications", "/models":
+		case "/audit", "/cost", "/stats", "/notifications", "/models", "/agents":
 			return false
 		}
 	}

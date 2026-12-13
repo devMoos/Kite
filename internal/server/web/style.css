@@ -1609,3 +1609,40 @@ input:not([type]), input[type="text"], input[type="search"], input[type="passwor
 .pal-item { height: 30px; }
 .toast { padding: 6px 12px; font-size: 13px; }
 @media (max-width: 600px) { main { padding: 12px 12px 48px; } }
+
+/* ---------- agents ---------- */
+.agents-wrap:empty { display: none; }
+.agents { margin-top: 22px; padding-top: 14px; border-top: 1px solid var(--line); }
+.agents-head { display: flex; align-items: baseline; gap: 10px; margin: 0 2px 8px; }
+.agents-head h2 { margin: 0; font-size: 13px; font-weight: 500; }
+.agents-head .faint { font-size: 12px; }
+.agents-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 6px; }
+.agent-card { position: relative; display: flex; align-items: flex-start; gap: 9px; min-width: 0; padding: 8px 10px; border: 0; border-radius: 8px; background: var(--surface); box-shadow: 0 0 0 1px var(--line); color: var(--text); font: inherit; text-align: left; cursor: pointer; animation: rise .4s var(--ease-out) both; animation-delay: calc(min(var(--i, 0), 12) * 18ms); transition: background .18s ease, box-shadow .18s ease, transform .25s var(--spring); }
+.agent-card:hover { background: var(--surface-2); box-shadow: 0 0 0 1px var(--line-strong); transform: translateY(-1px); }
+.agent-card:active { transform: scale(.98); }
+.agent-card .agent-ico { margin-top: 1px; transition: transform .35s var(--spring); }
+.agent-card:hover .agent-ico { transform: scale(1.12) rotate(-6deg); }
+.agent-t { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.agent-t b { font-family: var(--mono); font-size: 12px; font-weight: 500; }
+.agent-t small { color: var(--muted); font-size: 12px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.agent-apps { position: absolute; top: 7px; right: 8px; max-width: 46%; padding: 1px 6px; border-radius: 6px; background: var(--blue-soft); color: var(--blue); font-size: 10px; line-height: 1.5; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-card:has(.agent-apps) .agent-t b { padding-right: 48%; }
+/* an agent arrives */
+.spawn { position: fixed; z-index: 90; width: 0; height: 0; pointer-events: none; }
+.spawn > * { position: absolute; left: 0; top: 0; }
+.spawn .agent-ico { margin: -18px 0 0 -18px; animation: spawnFace 1.1s var(--spring) both; }
+.spawn i { width: 36px; height: 36px; margin: -18px 0 0 -18px; border-radius: 12px; box-shadow: 0 0 0 1.5px var(--blue); animation: spawnRing .9s var(--ease-out) both; }
+.spawn i + i { animation-delay: .14s; }
+.spawn b { left: 26px; top: -9px; padding: 1px 7px; border-radius: 6px; background: var(--ink); color: var(--ink-text); font: 500 12px var(--mono); white-space: nowrap; animation: spawnName 1.1s var(--ease-out) both; }
+@keyframes spawnFace { 0% { opacity: 0; transform: scale(.2) rotate(-40deg); } 30% { opacity: 1; transform: scale(1.25) rotate(8deg); } 50% { transform: scale(1) rotate(0); } 80% { opacity: 1; transform: translateY(0) scale(1); } 100% { opacity: 0; transform: translateY(-14px) scale(.9); } }
+@keyframes spawnRing { from { opacity: .9; transform: scale(.6); } to { opacity: 0; transform: scale(2.4); } }
+@keyframes spawnName { 0%, 15% { opacity: 0; transform: translateX(-8px); } 35%, 80% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(-14px); } }
+/* in a task: the agent that took it */
+.ev.agent-in .ev-ico { position: relative; background: transparent; animation: spawnIn .7s var(--spring) both; }
+.ev.agent-in .ev-ico::after { content: ""; position: absolute; inset: 0; border-radius: 8px; box-shadow: 0 0 0 1.5px var(--blue); animation: spawnRing .9s var(--ease-out) .1s both; }
+@keyframes spawnIn { 0% { opacity: 0; transform: scale(.2) rotate(-40deg); } 55% { opacity: 1; transform: scale(1.2) rotate(6deg); } 100% { transform: none; } }
+.slash-item .agent-ico { width: 16px; height: 16px; }
+.slash-item.ag { grid-template-columns: 16px 92px auto minmax(0, 1fr); }
+/* the chosen row is not a select box: keep its own size */
+.slash-item.sel, .picker-item.sel { max-width: none; height: auto; box-shadow: none; border-radius: 10px; }
+.slash-item.sel { padding: 8px 10px; }

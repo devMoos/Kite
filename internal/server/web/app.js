@@ -493,6 +493,30 @@ async function loadModels() {
   return state.models;
 }
 
+// the agents that ship with Kite: a task that starts with @name is theirs
+async function ensureAgents() {
+  if (!state.agents) state.agents = (await api("/agents").catch(() => ({ agents: [] }))).agents || [];
+  return state.agents;
+}
+// an agent arrives: its face pops up where it was called, with two rings
+function spawnAgent(host, a) {
+  if (reduced || !host) return;
+  const r = host.getBoundingClientRect();
+  const el = h("div", { class: "spawn", style: `left:${Math.round(r.left + 30)}px;top:${Math.round(r.top + 26)}px`, "aria-hidden": "true" },
+    h("i", {}), h("i", {}), agentIcon(a.name, 36), h("b", {}, "@" + a.name));
+  document.body.append(el);
+  setTimeout(() => el.remove(), 1200);
+}
+function agentGallery(list, onPick) {
+  if (!list.length) return null;
+  return h("section", { class: "agents" },
+    h("div", { class: "agents-head" }, h("h2", {}, "Agents"), h("span", { class: "faint" }, `${list.length} ready · type @ and a name, or pick one`)),
+    h("div", { class: "agents-grid" }, ...list.map((a, i) => h("button", { type: "button", class: "agent-card", style: `--i:${i}`, title: a.description, onclick: () => onPick(a) },
+      agentIcon(a.name, 26),
+      h("span", { class: "agent-t" }, h("b", {}, "@" + a.name), h("small", {}, a.description)),
+      a.apps.length ? h("span", { class: "agent-apps", title: "Works with " + a.apps.join(", ") + " through Composio" }, a.apps.join(" · ")) : null))));
+}
+
 // slash commands: type "/" in the composer
 const SLASH = [
   ...Object.entries(MODES).map(([m, d]) => ({ cmd: m, icon: "sliders", label: "Mode " + m, desc: d, kind: "mode", value: m })),
@@ -699,12 +723,24 @@ function promptBox({ placeholder, onSubmit, recent = [], compact = false, note, 
     palItems = items;
     palSel = Math.max(0, Math.min(palSel, items.length - 1));
     palTitle.textContent = title;
-    palList.replaceChildren(...items.map((it, i) => h("button", { type: "button", role: "option", class: "slash-item" + (it.c ? "" : " f") + (i === palSel ? " sel" : ""),
+    palList.replaceChildren(...items.map((it, i) => h("button", { type: "button", role: "option", class: "slash-item" + (it.c ? "" : " f") + (it.node ? " ag" : "") + (i === palSel ? " sel" : ""),
       onmousedown: (e) => { e.preventDefault(); pickPal(it); }, onmouseenter: () => selPal(i) },
-      icon(it.icon), it.c ? h("span", { class: "c" }, it.c) : null, h("span", { class: "l" }, it.l), h("span", { class: "d" }, it.d || ""))));
+      it.node || icon(it.icon), it.c ? h("span", { class: "c" }, it.c) : null, h("span", { class: "l" }, it.l), h("span", { class: "d" }, it.d || ""))));
     setFold(palFold, items.length > 0);
   };
   const hidePal = () => { palItems = []; setFold(palFold, false); };
+  // address the task to an agent: its name goes first, and it shows up
+  const callAgent = (a) => {
+    const known = (state.agents || []).map(x => x.name);
+    const m = ta.value.match(/^\s*@([\w-]+)[\s,:]*/);
+    const rest = m && known.includes(m[1].toLowerCase()) ? ta.value.slice(m[0].length) : ta.value.replace(/^\s+/, "");
+    ta.value = "@" + a.name + " " + rest;
+    ta.focus();
+    ta.setSelectionRange(ta.value.length, ta.value.length);
+    sync();
+    spawnAgent(form, a);
+  };
+  ensureAgents();
   function pickPal(it) { palSel = 0; it.run(); sync(); }
   const paintPal = () => {
     const t = tokenAt();
@@ -714,10 +750,17 @@ function promptBox({ placeholder, onSubmit, recent = [], compact = false, note, 
       const cmds = [...SLASH.filter(c => c.cmd.startsWith(q)), ...(q ? SLASH.filter(c => !c.cmd.startsWith(q) && c.label.toLowerCase().split(/\s+/).some(w => w.startsWith(q))) : [])];
       return showPal("Commands", cmds.map(c => ({ icon: c.icon, c: "/" + c.cmd, l: c.label, d: c.desc, run: () => { replaceToken(""); applyCmd(c); } })));
     }
-    if (!o.workspace) return showPal("Files", [{ icon: "folder", l: "Choose a project first", run: () => { replaceToken(""); togglePicker(true); } }]);
+    // an agent is called at the very start of a task; anywhere else @ is a file
+    const aq = t.q.toLowerCase();
+    const ags = (ta.value.slice(0, t.start).trim() === "" && !/[./]/.test(t.q) ? (state.agents || []) : [])
+      .filter(a => a.name.startsWith(aq) || a.title.toLowerCase().split(/\s+/).some(w => w.startsWith(aq)))
+      .sort((x, y) => y.name.startsWith(aq) - x.name.startsWith(aq))
+      .map(a => ({ node: agentIcon(a.name, 16), c: "@" + a.name, l: a.title, d: a.description, run: () => { replaceToken(""); callAgent(a); } }));
+    if (!o.workspace) return showPal(ags.length ? "Agents" : "Files", [...ags, { icon: "folder", l: "Choose a project first", run: () => { replaceToken(""); togglePicker(true); } }]);
     const key = o.workspace + "\n" + t.q;
-    const render = (files) => showPal(files.length ? "Files in " + base(o.workspace) : "No matching files",
-      files.map(f => ({ icon: "file", l: base(f), d: base(f) === f ? "" : f, run: () => replaceToken("@" + f + " ") })));
+    const render = (files) => showPal(ags.length ? "Agents and files" : files.length ? "Files in " + base(o.workspace) : "No matching files",
+      [...ags, ...files.map(f => ({ icon: "file", l: base(f), d: base(f) === f ? "" : f, run: () => replaceToken("@" + f + " ") }))]);
+    if (ags.length && !fileCache.has(key)) showPal("Agents", ags);
     if (fileCache.has(key)) return render(fileCache.get(key));
     const my = ++fileSeq;
     clearTimeout(fileTimer);
@@ -975,7 +1018,7 @@ function promptBox({ placeholder, onSubmit, recent = [], compact = false, note, 
   });
   sync(true);
   const wrap = h("div", { class: "composer" }, intents, form, starters ? forecastEl : null);
-  return { el: wrap, focus: () => { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); } };
+  return { el: wrap, call: callAgent, focus: () => { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); } };
 }
 
 // ---------- shared widgets ----------
@@ -1094,6 +1137,8 @@ async function renderHome() {
   const apps = h("div", { class: "slot" }, agentApps(setup, null)), offer = h("div", { class: "slot" }), stats = h("div", { class: "slot" });
   scanLocal().then(l => { apps.replaceChildren(...[agentApps(setup, l)].filter(Boolean)); offer.replaceChildren(...[localOffer(l)].filter(Boolean)); });
   if (sessions.length) api("/stats?days=30").then(r => stats.replaceChildren(...[homeStats(r.stats)].filter(Boolean))).catch(() => {});
+  const gallery = h("div", { class: "agents-wrap" });
+  ensureAgents().then(list => gallery.replaceChildren(...[agentGallery(list, (a) => pb.call(a))].filter(Boolean)));
   view().replaceChildren(
     h("div", { class: "hero clean stagger" },
       h("div", { class: "agent-av" }, ...(sessions.length > 1 ? sessions.slice(0, 4).map((s, i) => h("a", { href: "#/session/" + s.id, title: s.title || "Untitled task", style: `--i:${i}` }, agentIcon(s.id, i === 1 ? 34 : i === 2 ? 30 : 22))) : [mark(40)])),
@@ -1103,7 +1148,8 @@ async function renderHome() {
       pb.el,
       offer,
       sessions.length ? h("div", { class: "home-bar" }, moreBtn) : null,
-      stats),
+      stats,
+      gallery),
     ...(sessions.length ? [more] : []));
   pb.focus();
 }
@@ -2007,6 +2053,12 @@ async function renderSession(id) {
         else if (data.status === "failed") row("plug", "warn", h("b", {}, `App ${data.name} did not start`), h("div", { class: "sub" }, data.error || ""), h("div", { class: "sub" }, "The task goes on without it."));
         break;
       }
+      case "agent": {
+        const face = agentIcon(data.name, 20);
+        row(face, "agent-in", h("b", {}, "@" + data.name), " took the task ", data.description ? h("span", { class: "faint" }, "· " + data.description) : null,
+          (data.apps || []).length ? h("div", { class: "sub" }, "Works with " + data.apps.join(", ") + " through Composio") : null);
+        break;
+      }
       case "skill": row("spark", "blue", "Loaded skill ", h("b", {}, data.name), data.description ? h("span", { class: "faint" }, " · " + data.description) : null); break;
       case "tools_found": row("search", "quiet", `Looked up app tools for "${data.query}" `, h("span", { class: "faint" }, (data.tools || []).length ? "· " + data.tools.join(", ") : "· nothing matched")); break;
       case "hook":
@@ -2233,7 +2285,7 @@ async function renderSession(id) {
   refreshChanges();
   refreshRunning();
   api(`/sessions/${s.id}/approvals`).then(list => list.forEach(r => showApproval(r))).catch(() => {});
-  const types = ["delta", "assistant", "tool_call", "tool_result", "policy", "approval_request", "approval", "state", "route", "fallback", "usage", "spec", "schedule", "plan", "foresight", "verify", "verify_vacuous", "precheck", "trajectory", "merge", "deferred", "file_changed", "changes", "subagent", "memory", "compact", "warning", "model_error", "done", "session", "reverted", "secret_use", "plugin", "skill", "hook", "tools_found", "command_reverted", "resumed"];
+  const types = ["delta", "assistant", "tool_call", "tool_result", "policy", "approval_request", "approval", "state", "route", "fallback", "usage", "spec", "schedule", "plan", "foresight", "verify", "verify_vacuous", "precheck", "trajectory", "merge", "deferred", "file_changed", "changes", "subagent", "memory", "compact", "warning", "model_error", "done", "session", "reverted", "secret_use", "plugin", "skill", "agent", "hook", "tools_found", "command_reverted", "resumed"];
   state.es = openStream(`/sessions/${encodeURIComponent(s.id)}/events`, (es, seen) => {
     for (const t of types) es.addEventListener(t, (e) => {
       seen(e);

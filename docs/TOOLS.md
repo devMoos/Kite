@@ -108,6 +108,19 @@ The denylist, invariants and protected paths apply in every mode. Exact rules: [
 - **`checkpoint` / `restore_checkpoint`** cover files the agent changed in this run. The run's Undo still restores everything.
 - **`sqlite_query`** opens the database read-only.
 
+## Agents
+
+Kite ships with named agents. Start a task with `@name` and the run works under that agent's brief: what the role is for, how it goes about it and what it must not do. It works the same in the dashboard, with `kite run "@reviewer look at the last commit"` and over the API. In the dashboard, type `@` at the start of the prompt or pick one on the home page.
+
+| In the project | With other services, through Composio |
+|---|---|
+| `@reviewer`, `@tester`, `@debugger`, `@refactor`, `@docs`, `@security`, `@perf`, `@deps`, `@migrate`, `@explain`, `@changelog`, `@api`, `@sql`, `@ci` | `@pr` (GitHub), `@issues` (GitHub, Linear, Jira), `@standup` (GitHub, Slack), `@inbox` (Gmail), `@calendar` (Google Calendar), `@notion`, `@sheets` (Google Sheets), `@crm` (HubSpot), `@support` (Intercom, Zendesk), `@slack` |
+
+- An agent is a brief, not more rights: the permission, the approvals and the verification of the run stay as you set them.
+- The agents on the right need a Composio connection in Kite (Integrations, a project API key) and the app connected in Composio. Without them the agent says what is missing and does the part that needs no service.
+- They show a draft before they send, post or change anything in a service.
+- `@` followed by anything else, such as a file name, is not an agent and the task is left as written.
+
 ## Skills
 
 A skill is a folder with a `SKILL.md`: front matter with `name` and `description`, then instructions.
