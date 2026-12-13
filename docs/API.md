@@ -266,6 +266,7 @@ Changing apps or creating skills runs commands or writes files on the Kite machi
 | `PATCH /plugins/{name}` | body `{"enabled": true \| false}`. Local only |
 | `DELETE /plugins/{name}` | removes the app; its secrets stay. Local only |
 | `POST /plugins/{name}/test` | starts the app once and stops it: `ok, status, error, ms, tools[]`. Local only |
+| `GET /agents` | `agents[{name, title, description, apps, permission}]`: the agents that ship with Kite. A task that starts with `@name` runs under that agent's brief; `apps` are the Composio toolkits it works with, `permission` is a suggestion and never raises the permission of a run |
 | `GET /skills?workspace=/path` | `skills[{name, description, source, path}]`, `user_dir`, `project_dir`, `local`. Without `workspace`, only the user's own skills |
 | `GET /skills/{name}?workspace=/path` | `skill`, `body` (the full text) |
 | `POST /skills` | body `{"name", "description", "workspace"}`: writes a starter `SKILL.md`, in the project when `workspace` is set. Local only |
