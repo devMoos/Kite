@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.3.23] - 2026-12-13
+
 ### Added
 
 - **Built-in agents.** 24 agents ship with Kite and are called by starting a task with `@name`: `@reviewer`, `@tester`, `@debugger`, `@refactor`, `@docs`, `@security`, `@perf`, `@deps`, `@migrate`, `@explain`, `@changelog`, `@api`, `@sql`, `@ci` work in the project; `@pr`, `@issues`, `@standup`, `@inbox`, `@calendar`, `@notion`, `@sheets`, `@crm`, `@support` and `@slack` work with GitHub, Linear, Jira, Slack, Gmail, Google Calendar, Notion, Google Sheets, HubSpot, Intercom and Zendesk through the Composio connection. An agent is a brief the run works under; it never widens the permission of a run, and the ones that reach other services show a draft before they send or change anything. The dashboard lists them on the home page and after `@` in the prompt, and shows the agent arriving. `GET /agents` lists them; `kite run "@reviewer ..."` works the same way.
@@ -267,7 +269,8 @@ The first published release.
 - **SDKs.** Go client in `pkg/client`; TypeScript SDK `@devmoos/kite-sdk`.
 - **Distribution.** Binaries for Linux, macOS and Windows (amd64, arm64); `kite.exe` with icon, version information and manifest; install scripts for shell and PowerShell; container image `ghcr.io/devmoos/kite`.
 
-[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.22...HEAD
+[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.23...HEAD
+[0.3.23]: https://github.com/devmoos/kite/compare/v0.3.22...v0.3.23
 [0.3.22]: https://github.com/devmoos/kite/compare/v0.3.21...v0.3.22
 [0.3.21]: https://github.com/devmoos/kite/compare/v0.3.20...v0.3.21
 [0.3.20]: https://github.com/devmoos/kite/compare/v0.3.19...v0.3.20
