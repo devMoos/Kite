@@ -227,10 +227,12 @@ func (m *Memory) RecordEpisode(ctx context.Context, summary string, success bool
 	return m.st.TouchMemories(ctx, usedLessons)
 }
 
-// ProjectNotes reads human-written project memory files (KITE.md, AGENTS.md, .kite/memory.md).
+// ProjectNotes reads the files people and agents keep for a project: its rules
+// (KITE.md, AGENTS.md, CLAUDE.md), its facts (.kite/memory.md) and the state
+// of the task in hand (.kite/progress.md).
 func ProjectNotes(workspace string) string {
 	var sb strings.Builder
-	for _, name := range []string{"KITE.md", "AGENTS.md", filepath.Join(".kite", "memory.md")} {
+	for _, name := range []string{"KITE.md", "AGENTS.md", "CLAUDE.md", filepath.Join(".kite", "memory.md"), filepath.Join(".kite", "progress.md")} {
 		data, err := os.ReadFile(filepath.Join(workspace, name))
 		if err != nil {
 			continue

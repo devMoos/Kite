@@ -18,10 +18,13 @@ import (
 
 func init() {
 	register(command{name: "eval", summary: "run a task suite and report pass rate, cost per solved task and time",
-		usage: "eval <suite.yaml> [--mode m] [--model alias] [--budget usd] [--parallel N] [--only name] [--keep] [--min-pass 1.0] [--json]", run: cmdEval})
+		usage: "eval <suite.yaml> [--mode m] [--model alias] [--budget usd] [--parallel N] [--only name] [--keep] [--min-pass 1.0] [--json] | eval add <session> [--name n] [--check c]", run: cmdEval})
 }
 
 func cmdEval(ctx context.Context, app *App, args []string) error {
+	if len(args) > 0 && args[0] == "add" {
+		return cmdEvalAdd(ctx, app, args[1:])
+	}
 	fs := flag.NewFlagSet("eval", flag.ContinueOnError)
 	mode := fs.String("mode", "auto", "router mode for every task")
 	model := fs.String("model", "", "pin a model alias")

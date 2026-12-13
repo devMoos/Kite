@@ -242,7 +242,39 @@ func (a *Agent) execOne(ctx context.Context, call llm.ToolCall) callOutcome {
 		steps, note := a.env.Plan.Snapshot()
 		a.emit("plan", map[string]any{"steps": steps, "note": note})
 	}
+	content += a.sameFailure(name, string(args), content, !ok)
 	return callOutcome{content: content, failed: !ok, toolErr: toolErr}
+}
+
+// sameFailureLimit is how often one call may fail the same way before the
+// model is told to stop repeating it.
+const sameFailureLimit = 3
+
+// sameFailure counts a call that fails with the same arguments and the same
+// result as the failure before it. From the third time on the model is told
+// so: repeating it cannot give another result, and a run that does it burns
+// its budget on nothing.
+func (a *Agent) sameFailure(name, args, content string, failed bool) string {
+	a.failMu.Lock()
+	defer a.failMu.Unlock()
+	if !failed {
+		if !strings.HasPrefix(name, "read") && name != "search" {
+			// something changed since: an old failure may well pass now
+			a.failKey, a.failN = "", 0
+		}
+		return ""
+	}
+	key := name + "\x00" + args + "\x00" + content
+	if key != a.failKey {
+		a.failKey, a.failN = key, 1
+		return ""
+	}
+	a.failN++
+	if a.failN < sameFailureLimit {
+		return ""
+	}
+	a.emit("warning", map[string]any{"message": fmt.Sprintf("%s failed %d times in a row with the same arguments and the same result", name, a.failN)})
+	return fmt.Sprintf("\n\n[kite] This exact call has now failed %d times with the same result. Do not send it again: read the error, change the arguments or the approach, restore a checkpoint, or ask the user.", a.failN)
 }
 
 // refuse turns a call down before the policy gate, with an audit record.
