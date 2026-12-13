@@ -1,6 +1,7 @@
 package config
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 )
@@ -22,12 +23,18 @@ type Toolchain struct {
 // DetectToolchain reads the files in the root of a workspace and returns how
 // that kind of project is tested, or nil when it cannot tell.
 func DetectToolchain(root string) *Toolchain {
+	// the folder is opened as a root: a name can only be looked up inside it
+	dir, err := os.OpenRoot(root)
+	if err != nil {
+		return nil
+	}
+	defer dir.Close()
 	exists := func(name string) bool {
-		_, err := os.Stat(filepath.Join(root, name))
+		_, err := dir.Stat(name)
 		return err == nil
 	}
 	glob := func(pattern string) bool {
-		m, _ := filepath.Glob(filepath.Join(root, pattern))
+		m, _ := fs.Glob(dir.FS(), pattern)
 		return len(m) > 0
 	}
 	switch {
