@@ -1,0 +1,70 @@
+# The harness
+
+A model alone is not an agent. What makes one reliable is what stands around the model. Kite is that harness, and this page says what its layers are, which of them a project has to supply, and how to check.
+
+```
+kite harness          # the 17 layers in this project, and the next step for each
+kite harness init     # write the files a project needs; never changes one that is there
+kite harness --json
+```
+
+The dashboard shows the same under Agents, Harness. Over HTTP it is `GET /harness?workspace=/path`.
+
+## The layers
+
+| # | Layer | What Kite does | What the project supplies |
+|---|---|---|---|
+| 1 | Prompt | `kite run`, the dashboard, `POST /sessions` | the task; `.kite/TASK.md` is a shape for it |
+| 2 | Role | built-in agents called with `@name` | `instructions` in `.kite/project.yaml`, if you want your own |
+| 3 | Project rules | reads `KITE.md`, `AGENTS.md`, `CLAUDE.md` before every task | one of those files: only what the code does not show |
+| 4 | Skills | `use_skill`, built-in skills | `.kite/skills/<name>/SKILL.md` for a procedure you repeat |
+| 5 | Tools and MCP | file, search, command, git and web tools; connections; MCP apps | which services to connect |
+| 6 | Context engineering | compaction, long output set aside, subagents | nothing |
+| 7 | Memory | lessons written as tasks finish, `remember` | `.kite/memory.md` for facts, `kite feedback` |
+| 8 | Durable state | events of every task, resume, revert, checkpoints | a git repository; `.kite/progress.md` |
+| 9 | Subagents | `spawn_subagents`, read-only, own context | nothing |
+| 10 | Multi-agent | parallel research and edits; `@verifier`, `@reviewer`, `@researcher` | nothing |
+| 11 | Verification | runs the checks before a task may finish | `verify:` in `.kite/project.yaml` |
+| 12 | Sensors | hooks after a write and before done | `hooks:` in `.kite/project.yaml` |
+| 13 | Failure handling | limits on steps and repairs, rollback, a stop on a call that keeps failing the same way | nothing |
+| 14 | Evals | `kite eval`, graded by Kite and not by the agent | suites in `.kite/evals/`; `kite eval add <session>` |
+| 15 | Observability | events, cost, audit log, traces | `telemetry.traces_to` |
+| 16 | Governance | permission modes, approvals, budgets, audit | budgets and the default permission |
+| 17 | Harness | Kite | nothing |
+
+## The superagent
+
+`@superagent` is a role for one task from understanding it to verified completion: it restates the task as criteria a command can check, works in small verified and committed steps, keeps its state in `.kite/progress.md`, and ends with a report of evidence. It never widens the permission of a run.
+
+```
+kite harness init
+kite run "@superagent $(cat task.txt)"
+```
+
+Two roles check it independently: `@verifier` runs every acceptance criterion itself and says PASS or FAIL, and `@researcher` answers one question about the codebase with file and line. Both are read-only by intent.
+
+`kite harness init` writes:
+
+| File | For |
+|---|---|
+| `.kite/project.yaml` | the checks that say when work is done |
+| `KITE.md` | the rules of the project, with the commands Kite found |
+| `.kite/progress.md` | the state of the task in hand; read at the start of every task |
+| `.kite/memory.md` | facts that last between tasks |
+| `.kite/TASK.md` | the shape of a task: goal, constraints, acceptance |
+| `.kite/evals/superagent.yaml` | a starting eval suite: a fix with a test, respect of scope, an injection in data, tests that must not be weakened |
+
+## A failure becomes a test
+
+```
+kite eval add <session>            # graded by the project's verify commands
+kite eval add <session> --check "command:go test ./internal/x"
+kite eval .kite/evals/regressions.yaml
+```
+
+The task of that session is saved in `.kite/evals/regressions.yaml`. It runs in a copy of the project as it is when the suite runs, so it tells whether the agent can do that task now, not whether the old state is reproduced.
+
+## Not here yet
+
+- Evals grade the result and report cost, time and steps; they do not yet grade the process (repeats, attempts after a denial).
+- Subagents take a contract in their task text; fixed profiles with their own permission per role are not configurable in `.kite/project.yaml`.

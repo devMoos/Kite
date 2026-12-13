@@ -218,7 +218,7 @@ function menu(anchor, items, align) {
 
 // ---------- shell: login, theme, nav ----------
 // Pages that share a sidebar entry, shown as tabs above the page.
-const NAV_OF = { session: "home", sessions: "home", new: "home", cost: "stats", plugins: "connections", models: "settings", keys: "settings", secrets: "settings", skills: "settings" };
+const NAV_OF = { harness: "agents", session: "home", sessions: "home", new: "home", cost: "stats", plugins: "connections", models: "settings", keys: "settings", secrets: "settings", skills: "settings" };
 const SUBNAV = {
   connections: [["connections", "Services"], ["plugins", "MCP apps"]],
   settings: [["settings", "General"], ["models", "Models"], ["secrets", "Secrets"], ["skills", "Skills"], ["keys", "Access keys"]],
@@ -409,7 +409,7 @@ async function route() {
   document.querySelectorAll("#nav a").forEach(a => a.classList.toggle("active", a.dataset.view === navName));
   moveIndicator();
   paintRecent(name === "session" ? parts[1] : "");
-  const views = { home: renderHome, welcome: () => renderWelcome(true), automations: renderAutomations, agents: renderAgents, sessions: renderHome, new: renderHome, session: renderSession, cost: renderCost, stats: renderCost, audit: renderAudit, models: renderModels, plugins: renderPlugins, connections: renderConnections, keys: renderKeys, secrets: renderSecrets, skills: renderSkills, settings: renderSettings };
+  const views = { home: renderHome, welcome: () => renderWelcome(true), automations: renderAutomations, agents: renderAgents, harness: renderHarness, sessions: renderHome, new: renderHome, session: renderSession, cost: renderCost, stats: renderCost, audit: renderAudit, models: renderModels, plugins: renderPlugins, connections: renderConnections, keys: renderKeys, secrets: renderSecrets, skills: renderSkills, settings: renderSettings };
   const paint = async () => {
     try {
       await (views[name] || renderHome)(parts[1]);
@@ -534,7 +534,32 @@ async function renderAgents() {
   };
   search.addEventListener("input", paint);
   paint();
-  view().replaceChildren(pageHead("Agents", "Start a task with @ and a name, and it runs under that agent's brief. The permission of the task stays as you set it.", search), grid);
+  view().replaceChildren(pageHead("Agents", "Start a task with @ and a name, and it runs under that agent's brief. The permission of the task stays as you set it.",
+    h("a", { class: "btn", href: "#/harness" }, icon("layers"), "Harness"), search), grid);
+}
+// the layers around the model, and how each stands in the project in use
+async function renderHarness() {
+  const ws = loadOpts().workspace;
+  const back = h("a", { class: "btn", href: "#/agents" }, icon("bot"), "Agents");
+  if (!ws) return view().replaceChildren(pageHead("Harness", "Choose a project on the Tasks page first: the harness is checked for one project.", back));
+  let rep;
+  try { rep = await api("/harness?workspace=" + encodeURIComponent(ws)); }
+  catch (e) { return view().replaceChildren(pageHead("Harness", "Could not check " + ws + ": " + e.message, back)); }
+  const LABEL = { ready: "Ready", partial: "Can be stronger", missing: "Missing" };
+  const total = rep.layers.length;
+  const meter = h("div", { class: "hz-meter", role: "img", "aria-label": `${rep.ready} of ${total} layers ready` },
+    ...rep.layers.map((l, i) => h("i", { class: l.status, style: `--i:${i}`, title: l.name + ": " + LABEL[l.status] })));
+  const rows = rep.layers.map((l, i) => h("div", { class: "hz-row " + l.status, style: `--i:${i}` },
+    h("span", { class: "hz-n" }, String(i + 1).padStart(2, "0")),
+    h("div", { class: "hz-main" },
+      h("div", { class: "hz-top" }, h("b", {}, l.name), h("span", { class: "hz-st" }, LABEL[l.status]), h("span", { class: "faint" }, l.purpose)),
+      h("div", { class: "hz-found" }, l.found),
+      l.next ? h("div", { class: "hz-next" }, icon("chevron"), h("span", {}, l.next)) : null)));
+  view().replaceChildren(
+    pageHead("Harness", ["What stands around the model in ", h("b", {}, base(ws)), `: ${rep.ready} ready, ${rep.partial} can be stronger, ${rep.missing} missing.`], back),
+    meter,
+    h("div", { class: "hz-list" }, ...rows),
+    h("p", { class: "muted hz-foot" }, "In a terminal in the project, ", h("code", {}, "kite harness init"), " writes the files it needs and never changes one that is there. ", h("code", {}, "@superagent"), " works by them."));
 }
 function agentCards(list, onPick) {
   return h("div", { class: "agents-cards" }, ...list.map((a, i) => h("button", { type: "button", class: "agent-card", style: `--i:${i}`, title: a.description, onclick: () => onPick(a) },
@@ -3374,7 +3399,7 @@ async function deleteTask(id) {
 
 // ---------- command palette (Ctrl+K) and keyboard shortcuts ----------
 const PAGES = [
-  ["#/", "Tasks", "list"], ["#/agents", "Agents", "bot"], ["#/automations", "Automations", "clock"], ["#/connections", "Integrations: services", "plug"], ["#/plugins", "Integrations: MCP apps", "box"],
+  ["#/", "Tasks", "list"], ["#/agents", "Agents", "bot"], ["#/harness", "Agents: harness", "layers"], ["#/automations", "Automations", "clock"], ["#/connections", "Integrations: services", "plug"], ["#/plugins", "Integrations: MCP apps", "box"],
   ["#/stats", "Stats", "activity"], ["#/audit", "Activity", "shieldCheck"], ["#/settings", "Settings", "sliders"], ["#/models", "Settings: models", "cpu"],
   ["#/secrets", "Settings: secrets", "shield"], ["#/skills", "Settings: skills", "spark"], ["#/keys", "Settings: access keys", "key"],
 ];

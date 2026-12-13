@@ -18,6 +18,8 @@ import (
 	"github.com/devmoos/kite/internal/agent"
 	"github.com/devmoos/kite/internal/agents"
 	"github.com/devmoos/kite/internal/auditexport"
+	"github.com/devmoos/kite/internal/connect"
+	"github.com/devmoos/kite/internal/harness"
 	"github.com/devmoos/kite/internal/mcp"
 	"github.com/devmoos/kite/internal/sandbox"
 	"github.com/devmoos/kite/internal/store"
@@ -55,6 +57,7 @@ func (s *Server) extraRoutes(api func(string, http.HandlerFunc)) {
 	api("DELETE /connections/{name}", s.removeConnection)
 	api("GET /skills", s.listSkills)
 	api("GET /agents", s.listAgents)
+	api("GET /harness", s.harnessReport)
 	api("GET /skills/{name}", s.showSkill)
 	api("POST /skills", s.createSkill)
 	api("GET /secrets", s.listSecrets)
@@ -833,6 +836,29 @@ func (s *Server) skillWorkspace(r *http.Request) string {
 		return ""
 	}
 	return ws
+}
+
+// harnessReport says which layers of the agent harness are in place in a
+// project: its rules, checks, skills, evals and the rest, each with the next
+// step when something is missing.
+func (s *Server) harnessReport(w http.ResponseWriter, r *http.Request) {
+	ws := s.skillWorkspace(r)
+	if ws == "" {
+		writeErr(w, 400, "workspace is required and must be a folder Kite may work in")
+		return
+	}
+	in := harness.Input{Workspace: ws, KiteDir: s.deps.KiteDir, Config: s.deps.Config, Memories: -1, Tasks: -1}
+	if s.deps.Vault != nil {
+		if conns, err := connect.NewStore(s.deps.Vault).List(); err == nil {
+			for _, c := range conns {
+				in.Connections = append(in.Connections, c.Name)
+			}
+		}
+	}
+	if mems, err := s.deps.Store.ListMemories(r.Context(), ws, nil, 1000); err == nil {
+		in.Memories = len(mems)
+	}
+	writeJSON(w, 200, harness.Check(in))
 }
 
 // listAgents is the agents that ship with Kite: a task that starts with

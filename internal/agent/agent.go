@@ -156,6 +156,10 @@ type Agent struct {
 	// starts with @name), and personaTask the task without that address
 	persona     *agents.Agent
 	personaTask string
+	// the last failing tool call and how often it came back unchanged
+	failMu  sync.Mutex
+	failKey string
+	failN   int
 	// protectedSeen remembers which protected files' values are already
 	// hidden (path → size and time when read).
 	protectedSeen map[string]string

@@ -114,7 +114,7 @@ Kite ships with named agents. Start a task with `@name` and the run works under 
 
 | In the project | With other services, through Composio |
 |---|---|
-| `@reviewer`, `@tester`, `@debugger`, `@refactor`, `@docs`, `@security`, `@perf`, `@deps`, `@migrate`, `@explain`, `@changelog`, `@api`, `@sql`, `@ci` | `@pr` (GitHub), `@issues` (GitHub, Linear, Jira), `@standup` (GitHub, Slack), `@inbox` (Gmail), `@calendar` (Google Calendar), `@notion`, `@sheets` (Google Sheets), `@crm` (HubSpot), `@support` (Intercom, Zendesk), `@slack` |
+| `@superagent`, `@verifier`, `@researcher`, `@reviewer`, `@tester`, `@debugger`, `@refactor`, `@docs`, `@security`, `@perf`, `@deps`, `@migrate`, `@explain`, `@changelog`, `@api`, `@sql`, `@ci` | `@pr` (GitHub), `@issues` (GitHub, Linear, Jira), `@standup` (GitHub, Slack), `@inbox` (Gmail), `@calendar` (Google Calendar), `@notion`, `@sheets` (Google Sheets), `@crm` (HubSpot), `@support` (Intercom, Zendesk), `@slack` |
 
 - An agent is a brief, not more rights: the permission, the approvals and the verification of the run stay as you set them.
 - The agents on the right need a Composio connection in Kite (Integrations, a project API key) and the app connected in Composio. Without them the agent says what is missing and does the part that needs no service.

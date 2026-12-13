@@ -4,6 +4,14 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- **The harness, checked.** `kite harness` shows the 17 layers that stand around the model (prompt, role, project rules, skills, tools, context, memory, durable state, subagents, multi-agent, verification, sensors, failure handling, evals, observability, governance, harness) for the project: what is in place and the next step for what is not. `kite harness init` writes the files a project needs (`KITE.md`, `.kite/project.yaml`, `.kite/progress.md`, `.kite/memory.md`, `.kite/TASK.md`, `.kite/evals/superagent.yaml`) and never changes one that is there. The dashboard has it under Agents, Harness; over HTTP it is `GET /harness`. See docs/HARNESS.md.
+- **`@superagent`, `@verifier`, `@researcher`.** The superagent owns one task to verified completion in small committed steps with a report of evidence; the verifier runs every acceptance criterion itself; the researcher answers one question with file and line.
+- **A failure becomes a test.** `kite eval add <session>` saves the task of a session in `.kite/evals/regressions.yaml`, graded by the project's verify commands.
+- **A call that keeps failing the same way is stopped.** From the third identical failure the model is told not to send it again.
+- Kite reads `CLAUDE.md` next to `KITE.md` and `AGENTS.md`, and `.kite/progress.md`, at the start of every task.
+
 ## [0.3.24] - 2026-12-13
 
 ### Changed

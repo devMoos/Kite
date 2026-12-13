@@ -266,6 +266,7 @@ Changing apps or creating skills runs commands or writes files on the Kite machi
 | `PATCH /plugins/{name}` | body `{"enabled": true \| false}`. Local only |
 | `DELETE /plugins/{name}` | removes the app; its secrets stay. Local only |
 | `POST /plugins/{name}/test` | starts the app once and stops it: `ok, status, error, ms, tools[]`. Local only |
+| `GET /harness?workspace=/path` | `workspace`, `layers[{id, name, purpose, status, found, next}]`, `ready`, `partial`, `missing`: the 17 layers of the agent harness in a project. `status` is `ready`, `partial` or `missing`; `next` is the step that would make a layer stronger |
 | `GET /agents` | `agents[{name, title, description, apps, permission}]`: the agents that ship with Kite. A task that starts with `@name` runs under that agent's brief; `apps` are the Composio toolkits it works with, `permission` is a suggestion and never raises the permission of a run |
 | `GET /skills?workspace=/path` | `skills[{name, description, source, path}]`, `user_dir`, `project_dir`, `local`. Without `workspace`, only the user's own skills |
 | `GET /skills/{name}?workspace=/path` | `skill`, `body` (the full text) |
