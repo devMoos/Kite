@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/devmoos/kite/internal/agents"
 	"github.com/devmoos/kite/internal/policy"
 	"github.com/devmoos/kite/internal/router"
 	"github.com/devmoos/kite/internal/store"
@@ -99,6 +100,12 @@ func (a *Agent) runSubagent(ctx context.Context, task string) string {
 	sub.engine = a.engine.ReadOnlyCopy()
 	a.emit("subagent", map[string]any{"subagent": child.ID, "task": task, "role": "research", "event": "start"})
 	prompt := "You are a read-only research subagent. Investigate and report facts with file paths and line numbers. Do not propose to edit files yourself; you cannot. Keep the report under 400 words.\n\nTask: " + task
+	// a subtask addressed to a built-in agent (@verifier, @reviewer,
+	// @researcher...) is done in that role; it stays read-only
+	if role, rest := agents.Mention(task); role != nil && rest != "" {
+		prompt = role.Brief() + "\n\nYou run as a read-only subagent with a context of your own: you cannot edit files, and what you return is all the caller sees. Keep the report under 400 words.\n\n## The request\n\n" + rest
+		a.emit("agent", map[string]any{"name": role.Name, "title": role.Title, "description": role.Description, "apps": role.Apps, "subagent": child.ID})
+	}
 	res, err := sub.Run(ctx, prompt)
 	if err != nil && (res == nil || res.Final == "") {
 		a.emit("subagent", map[string]any{"subagent": child.ID, "task": task, "role": "research", "event": "result", "ok": false, "result": err.Error()})

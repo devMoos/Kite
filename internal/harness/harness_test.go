@@ -125,3 +125,16 @@ func TestCheckReadsWhatIsThere(t *testing.T) {
 		t.Errorf("evals next step: %s", l.Next)
 	}
 }
+
+// The suite Setup writes is one kite eval can load.
+func TestKitSuiteParses(t *testing.T) {
+	data, err := kit.ReadFile("kit/superagent.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"name: superagent", "state:unverified,failed", "max_steps:", "max_denials:0", "@superagent"} {
+		if !strings.Contains(string(data), want) {
+			t.Errorf("the suite lacks %q", want)
+		}
+	}
+}

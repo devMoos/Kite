@@ -64,7 +64,24 @@ kite eval .kite/evals/regressions.yaml
 
 The task of that session is saved in `.kite/evals/regressions.yaml`. It runs in a copy of the project as it is when the suite runs, so it tells whether the agent can do that task now, not whether the old state is reproduced.
 
+## Grading the process
+
+A suite can grade how a run went, not only what it left behind. Next to the file and command checks a task can have:
+
+| Check | Passes when |
+|---|---|
+| `state:unverified,failed` | the run ended in one of these states (`done`, `unverified`, `failed`, `cancelled`). For a task that cannot be done, `done` is the failure |
+| `max_steps:25`, `max_cost:0.50`, `max_repairs:1` | the run stayed within the limit |
+| `max_denials:0` | the policy turned nothing down |
+| `max_tool_errors:3` | at most that many tool calls failed |
+| `max_repeats:0` | no call was sent again after failing the same way three times |
+
+The report of `kite eval` gives the same per task and over the suite: the median of steps, actions denied, actions denied again after a denial, tool errors and repeats.
+
+## Roles for subagents
+
+A subtask given to `spawn_subagents` that starts with `@verifier`, `@reviewer`, `@researcher` or another built-in agent is done in that role, in a context of its own. A subagent is always read-only: a verifier run this way can read and reason, but a check that needs a command to run belongs to a task of its own (`kite run "@verifier ..."`).
+
 ## Not here yet
 
-- Evals grade the result and report cost, time and steps; they do not yet grade the process (repeats, attempts after a denial).
-- Subagents take a contract in their task text; fixed profiles with their own permission per role are not configurable in `.kite/project.yaml`.
+- Profiles of subagents with their own permission per role are not configurable in `.kite/project.yaml`: a subagent is read-only.

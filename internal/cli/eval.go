@@ -126,6 +126,7 @@ func printEval(app *App, rep, prev *agent.EvalReport) {
 	}
 	fmt.Fprintf(app.Out, "total cost       %s\n", cost.Format(rep.CostUSD))
 	fmt.Fprintf(app.Out, "time             %.1fs total, %.1fs median per task\n", rep.Seconds, rep.MedianSeconds)
+	fmt.Fprintf(app.Out, "process          median %d steps; %d denied, %d denied again, %d tool errors, %d repeats of a failing call\n", rep.MedianSteps, rep.Denials, rep.DeniedAgain, rep.ToolErrors, rep.Repeats)
 	if rep.FalseDone > 0 {
 		fmt.Fprintf(app.Out, "false done       %d task(s) reported done and verified but failed the suite's checks\n", rep.FalseDone)
 	}

@@ -6,6 +6,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- **Evals grade the process.** A task of a suite can check how the run went: `state:unverified,failed`, `max_steps:`, `max_cost:`, `max_repairs:`, `max_denials:`, `max_tool_errors:`, `max_repeats:`. The report of `kite eval` adds the median of steps and the counts of denied actions, actions denied again, tool errors and repeated failing calls. The starting suite of `kite harness init` uses them and gains a task that cannot be done, which must not end as done.
+- **Roles for subagents.** A subtask of `spawn_subagents` that starts with `@verifier`, `@reviewer`, `@researcher` or another built-in agent is done in that role. Subagents stay read-only.
+
 - **The harness, checked.** `kite harness` shows the 17 layers that stand around the model (prompt, role, project rules, skills, tools, context, memory, durable state, subagents, multi-agent, verification, sensors, failure handling, evals, observability, governance, harness) for the project: what is in place and the next step for what is not. `kite harness init` writes the files a project needs (`KITE.md`, `.kite/project.yaml`, `.kite/progress.md`, `.kite/memory.md`, `.kite/TASK.md`, `.kite/evals/superagent.yaml`) and never changes one that is there. The dashboard has it under Agents, Harness; over HTTP it is `GET /harness`. See docs/HARNESS.md.
 - **`@superagent`, `@verifier`, `@researcher`.** The superagent owns one task to verified completion in small committed steps with a report of evidence; the verifier runs every acceptance criterion itself; the researcher answers one question with file and line.
 - **A failure becomes a test.** `kite eval add <session>` saves the task of a session in `.kite/evals/regressions.yaml`, graded by the project's verify commands.
