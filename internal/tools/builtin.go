@@ -868,7 +868,7 @@ type spawnSubagents struct{}
 
 func (spawnSubagents) Name() string { return "spawn_subagents" }
 func (spawnSubagents) Def() llm.ToolDef {
-	return def("spawn_subagents", "Run up to 4 independent read-only research subtasks in parallel, each in its own isolated context (e.g. 'find where auth tokens are validated'). Returns one report per task. Use for investigation that can be split; subagents cannot modify files.", `{
+	return def("spawn_subagents", "Run up to 4 independent read-only research subtasks in parallel, each in its own isolated context (e.g. 'find where auth tokens are validated'). Returns one report per task. Use for investigation that can be split; subagents cannot modify files. Start a subtask with @verifier, @reviewer or @researcher to have it done in that role.", `{
  "type":"object","properties":{"tasks":{"type":"array","items":{"type":"string"},"maxItems":4}},"required":["tasks"]}`)
 }
 

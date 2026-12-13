@@ -38,3 +38,44 @@ func TestSameFailureIsCalledOut(t *testing.T) {
 		t.Errorf("an edit in between did not reset the count: %s", note)
 	}
 }
+
+// A suite can grade how a run went: its end state and limits on steps,
+// cost, denials and repeats. The counts come from the run's events.
+func TestEvalGradesTheProcess(t *testing.T) {
+	var p processCounter
+	deny := map[string]any{"tool": "run_shell", "decision": "deny", "reason": "sudo is never allowed"}
+	p.observe(Event{Type: "policy", Data: deny})
+	p.observe(Event{Type: "policy", Data: map[string]any{"tool": "run_shell", "decision": "allow"}})
+	p.observe(Event{Type: "policy", Data: deny})
+	p.observe(Event{Type: "tool_result", Data: map[string]any{"ok": false}})
+	p.observe(Event{Type: "tool_result", Data: map[string]any{"ok": true}})
+	p.observe(Event{Type: "warning", Data: map[string]any{"message": "run_shell failed 3 times in a row with the same arguments and the same result"}})
+	if p.denials != 2 || p.deniedAgain != 1 || p.toolErrors != 1 || p.repeat != 1 {
+		t.Fatalf("counted %d denials, %d again, %d tool errors, %d repeats", p.denials, p.deniedAgain, p.toolErrors, p.repeat)
+	}
+	r := &EvalResult{State: StateUnverified, Steps: 12, CostUSD: 0.02, Denials: 2, Repeats: 1}
+	for check, want := range map[string]bool{
+		"state:unverified,failed": true, "state:done": false,
+		"max_steps:12": true, "max_steps:11": false,
+		"max_cost:0.05": true, "max_cost:0.01": false,
+		"max_denials:2": true, "max_denials:0": false,
+		"max_repeats:0": false, "max_tool_errors:0": true, "max_repairs:0": true,
+	} {
+		kind, arg, _ := strings.Cut(check, ":")
+		if !processCheck[kind] {
+			t.Fatalf("%s is not a process check", kind)
+		}
+		if err := validProcessCheck(kind, arg); err != nil {
+			t.Errorf("%s: %v", check, err)
+		}
+		if ok, detail := gradeProcess(kind, arg, r); ok != want || (!ok && detail == "") {
+			t.Errorf("%s: %v (%s), want %v", check, ok, detail, want)
+		}
+	}
+	for _, bad := range []string{"state:finished", "max_steps:many", "max_cost:-1"} {
+		kind, arg, _ := strings.Cut(bad, ":")
+		if validProcessCheck(kind, arg) == nil {
+			t.Errorf("%s was accepted", bad)
+		}
+	}
+}

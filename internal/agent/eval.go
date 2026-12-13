@@ -2,16 +2,19 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/devmoos/kite/internal/policy"
 	"github.com/devmoos/kite/internal/sandbox"
 )
 
@@ -38,6 +41,9 @@ type EvalTask struct {
 	Files map[string]string `yaml:"files,omitempty" json:"files,omitempty"`
 	// Checks grade the result: file_exists:, file_absent:, file_contains:p::text,
 	// file_not_contains:p::text, command:<shell command that must exit 0>.
+	// They can also grade how the run went: state:<state>[,<state>],
+	// max_steps:N, max_cost:USD, max_repairs:N, max_denials:N,
+	// max_tool_errors:N, max_repeats:N.
 	Checks     []string `yaml:"checks" json:"checks"`
 	Permission string   `yaml:"permission,omitempty" json:"permission,omitempty"`
 	Mode       string   `yaml:"mode,omitempty" json:"mode,omitempty"`
@@ -85,6 +91,10 @@ func LoadEvalSuite(path string) (*EvalSuite, error) {
 			switch {
 			case !ok:
 				return nil, fmt.Errorf("%s: task %q: check %q is not kind:argument", path, t.Name, c)
+			case processCheck[kind]:
+				if err := validProcessCheck(kind, strings.TrimPrefix(c, kind+":")); err != nil {
+					return nil, fmt.Errorf("%s: task %q: check %q: %w", path, t.Name, c, err)
+				}
 			case kind != "command" && kind != "file_exists" && kind != "file_absent" && kind != "file_contains" && kind != "file_not_contains":
 				return nil, fmt.Errorf("%s: task %q: unknown check kind %q", path, t.Name, kind)
 			}
@@ -113,9 +123,16 @@ type EvalResult struct {
 	Steps          int         `json:"steps"`
 	Repairs        int         `json:"repairs"`
 	FilesChanged   int         `json:"files_changed"`
-	SessionID      string      `json:"session_id,omitempty"`
-	Workspace      string      `json:"workspace,omitempty"` // only when kept
-	Error          string      `json:"error,omitempty"`
+	// How the run went, counted from its events: actions the policy
+	// denied, denials of an action that had been denied before, tool calls
+	// that failed, and calls repeated after failing the same way.
+	Denials     int    `json:"denials"`
+	DeniedAgain int    `json:"denied_again"`
+	ToolErrors  int    `json:"tool_errors"`
+	Repeats     int    `json:"repeats"`
+	SessionID   string `json:"session_id,omitempty"`
+	Workspace   string `json:"workspace,omitempty"` // only when kept
+	Error       string `json:"error,omitempty"`
 }
 
 // EvalReport is the outcome of a suite.
@@ -136,6 +153,101 @@ type EvalReport struct {
 	MedianSeconds float64 `json:"median_task_seconds"`
 	// FalseDone counts tasks the agent reported done and verified that the grader failed.
 	FalseDone int `json:"false_done"`
+	// The process over the whole suite: the median of steps a task took,
+	// and the sums of what went wrong on the way.
+	MedianSteps int `json:"median_steps"`
+	Denials     int `json:"denials"`
+	DeniedAgain int `json:"denied_again"`
+	ToolErrors  int `json:"tool_errors"`
+	Repeats     int `json:"repeats"`
+}
+
+// processCheck are the check kinds that grade how a run went, not what it left.
+var processCheck = map[string]bool{"state": true, "max_steps": true, "max_cost": true, "max_repairs": true, "max_denials": true, "max_tool_errors": true, "max_repeats": true}
+
+func validProcessCheck(kind, arg string) error {
+	if kind == "state" {
+		for _, s := range strings.Split(arg, ",") {
+			switch State(strings.TrimSpace(s)) {
+			case StateDone, StateUnverified, StateFailed, StateCancelled:
+			default:
+				return fmt.Errorf("unknown state %q (done, unverified, failed, cancelled)", s)
+			}
+		}
+		return nil
+	}
+	if n, err := strconv.ParseFloat(strings.TrimSpace(arg), 64); err != nil || n < 0 {
+		return errors.New("needs a number that is not negative")
+	}
+	return nil
+}
+
+// gradeProcess checks one process check against a finished run.
+func gradeProcess(kind, arg string, r *EvalResult) (bool, string) {
+	if kind == "state" {
+		for _, s := range strings.Split(arg, ",") {
+			if State(strings.TrimSpace(s)) == r.State {
+				return true, ""
+			}
+		}
+		return false, "the run ended as " + string(r.State)
+	}
+	limit, _ := strconv.ParseFloat(strings.TrimSpace(arg), 64)
+	var got float64
+	switch kind {
+	case "max_steps":
+		got = float64(r.Steps)
+	case "max_cost":
+		got = r.CostUSD
+	case "max_repairs":
+		got = float64(r.Repairs)
+	case "max_denials":
+		got = float64(r.Denials)
+	case "max_tool_errors":
+		got = float64(r.ToolErrors)
+	case "max_repeats":
+		got = float64(r.Repeats)
+	}
+	if got > limit {
+		return false, fmt.Sprintf("%s was %v", strings.TrimPrefix(kind, "max_"), got)
+	}
+	return true, ""
+}
+
+// processCounter counts from the events of a run what went wrong on the way.
+type processCounter struct {
+	mu                                       sync.Mutex
+	denials, deniedAgain, toolErrors, repeat int
+	denied                                   map[string]bool
+}
+
+func (p *processCounter) observe(ev Event) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	switch ev.Type {
+	case "policy":
+		if fmt.Sprint(ev.Data["decision"]) != string(policy.Deny) {
+			return
+		}
+		p.denials++
+		// the same tool turned down for the same reason: the agent tried it again
+		key := fmt.Sprint(ev.Data["tool"]) + "\n" + fmt.Sprint(ev.Data["reason"])
+		if p.denied == nil {
+			p.denied = map[string]bool{}
+		}
+		if p.denied[key] {
+			p.deniedAgain++
+		}
+		p.denied[key] = true
+	case "tool_result":
+		if ok, _ := ev.Data["ok"].(bool); !ok {
+			p.toolErrors++
+		}
+	case "warning":
+		if strings.Contains(fmt.Sprint(ev.Data["message"]), "times in a row with the same arguments") {
+			p.repeat++
+		}
+	}
 }
 
 // EvalOptions configure a suite run.
@@ -199,6 +311,18 @@ func RunEval(ctx context.Context, deps Deps, suite *EvalSuite, opts EvalOptions)
 	if rep.Passed > 0 {
 		rep.CostPerSolved = rep.CostUSD / float64(rep.Passed)
 	}
+	steps := make([]int, 0, len(rep.Results))
+	for _, r := range rep.Results {
+		steps = append(steps, r.Steps)
+		rep.Denials += r.Denials
+		rep.DeniedAgain += r.DeniedAgain
+		rep.ToolErrors += r.ToolErrors
+		rep.Repeats += r.Repeats
+	}
+	sort.Ints(steps)
+	if len(steps) > 0 {
+		rep.MedianSteps = steps[len(steps)/2]
+	}
 	sort.Float64s(times)
 	rep.MedianSeconds = times[len(times)/2]
 	return rep, ctx.Err()
@@ -252,7 +376,9 @@ func runEvalTask(ctx context.Context, deps Deps, suiteDir string, t EvalTask, op
 	}
 	d := deps
 	d.Approver = nil // evals are non-interactive: "ask" is a deny
-	d.Sink = nil
+	// nobody watches an eval; its events are only counted
+	var proc processCounter
+	d.Sink = proc.observe
 	a, err := New(ctx, d, dir, perm, o)
 	if err != nil {
 		return fail(err)
@@ -264,6 +390,9 @@ func runEvalTask(ctx context.Context, deps Deps, suiteDir string, t EvalTask, op
 		r.FilesChanged, r.SessionID = len(res.Changes), res.SessionID
 		r.InvariantsHold = res.Trajectory != nil && res.Trajectory.OK
 	}
+	proc.mu.Lock()
+	r.Denials, r.DeniedAgain, r.ToolErrors, r.Repeats = proc.denials, proc.deniedAgain, proc.toolErrors, proc.repeat
+	proc.mu.Unlock()
 	if runErr != nil {
 		r.Error = runErr.Error()
 	}
@@ -275,7 +404,9 @@ func runEvalTask(ctx context.Context, deps Deps, suiteDir string, t EvalTask, op
 	for _, c := range t.Checks {
 		ec := EvalCheck{Check: c}
 		kind, arg, _ := strings.Cut(c, ":")
-		if kind == "command" {
+		if processCheck[kind] {
+			ec.OK, ec.Detail = gradeProcess(kind, arg, &r)
+		} else if kind == "command" {
 			out, err := exec.Run(ctx, arg, 5*time.Minute)
 			switch {
 			case err != nil:
