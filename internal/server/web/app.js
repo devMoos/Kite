@@ -178,9 +178,13 @@ const setFold = (f, open) => f.classList.toggle("closed", !open);
 let openMenu = null;
 function closeMenu() {
   if (!openMenu) return;
-  openMenu.remove();
+  const m = openMenu;
   openMenu = null;
   document.removeEventListener("pointerdown", onDocDown, true);
+  if (reduced) { m.remove(); return; }
+  // it leaves the way it came, and takes no more clicks meanwhile
+  m.classList.add("out");
+  setTimeout(() => m.remove(), 140);
 }
 function onDocDown(e) { if (openMenu && !openMenu.contains(e.target)) closeMenu(); }
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenu(); });
@@ -346,6 +350,13 @@ function paintTheme() {
 $("#theme").addEventListener("click", () => {
   const t = localStorage.getItem("kite_theme") || "system";
   localStorage.setItem("kite_theme", THEMES[(THEMES.indexOf(t) + 1) % THEMES.length]);
+  // colours ease over for a moment instead of snapping
+  const root = document.documentElement;
+  if (!reduced) {
+    root.classList.add("theming");
+    clearTimeout(paintTheme.t);
+    paintTheme.t = setTimeout(() => root.classList.remove("theming"), 320);
+  }
   paintTheme();
 });
 paintTheme();
@@ -396,12 +407,33 @@ async function route() {
   moveIndicator();
   paintRecent(name === "session" ? parts[1] : "");
   const views = { home: renderHome, welcome: () => renderWelcome(true), automations: renderAutomations,sessions: renderHome, new: renderHome, session: renderSession, cost: renderCost, stats: renderCost, audit: renderAudit, models: renderModels, plugins: renderPlugins, connections: renderConnections, keys: renderKeys, secrets: renderSecrets, skills: renderSkills, settings: renderSettings };
-  try {
-    await (views[name] || renderHome)(parts[1]);
-    scrollTo({ top: 0 });
-  } catch (err) {
-    if (err.message !== "unauthorized") view().replaceChildren(h("div", { class: "card rise" }, h("p", { class: "error-text" }, err.message)));
+  const paint = async () => {
+    try {
+      await (views[name] || renderHome)(parts[1]);
+      scrollTo({ top: 0 });
+    } catch (err) {
+      if (err.message !== "unauthorized") view().replaceChildren(h("div", { class: "card rise" }, h("p", { class: "error-text" }, err.message)));
+    }
+  };
+  // a page that takes a moment shows a thin bar; a quick one never does
+  const bar = $("#route-bar");
+  const slow = setTimeout(() => bar && bar.classList.add("on"), 160);
+  const settle = () => { clearTimeout(slow); if (bar) bar.classList.remove("on"); };
+  // one page fades into the next; the first paint and reduced motion skip it
+  const moved = route.last !== undefined && route.last !== name;
+  route.last = name;
+  if (moved && !reduced && document.startViewTransition) {
+    try {
+      const vt = document.startViewTransition(paint);
+      vt.finished.catch(() => {});
+      await vt.updateCallbackDone.catch(() => {});
+    } catch (_) {
+      await paint();
+    }
+  } else {
+    await paint();
   }
+  settle();
 }
 
 // ---------- prompt box ----------

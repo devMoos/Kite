@@ -107,6 +107,8 @@ func Default() *Config {
 				"pytest", "python -m pytest", "python3 -m pytest", "ruff", "mypy", "black", "python -m unittest", "python3 -m unittest",
 				"cargo build", "cargo test", "cargo check", "cargo clippy", "cargo fmt",
 				"dotnet build", "dotnet test",
+				"mvn test", "mvn -q test", "mvn compile", "mvn -q -DskipTests compile", "gradle test", "gradle classes", "./gradlew test", "./gradlew classes",
+				"sbt test", "sbt compile", "cmake -S", "cmake --build", "ctest", "shellcheck",
 			},
 			AskCommands: []string{
 				"rm", "del", "rmdir", "mv", "move", "cp", "copy", "chmod", "chown", "git reset", "git clean",
