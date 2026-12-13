@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.3.25] - 2026-12-13
+
 ### Added
 
 - **Evals grade the process.** A task of a suite can check how the run went: `state:unverified,failed`, `max_steps:`, `max_cost:`, `max_repairs:`, `max_denials:`, `max_tool_errors:`, `max_repeats:`. The report of `kite eval` adds the median of steps and the counts of denied actions, actions denied again, tool errors and repeated failing calls. The starting suite of `kite harness init` uses them and gains a task that cannot be done, which must not end as done.
@@ -291,7 +293,8 @@ The first published release.
 - **SDKs.** Go client in `pkg/client`; TypeScript SDK `@devmoos/kite-sdk`.
 - **Distribution.** Binaries for Linux, macOS and Windows (amd64, arm64); `kite.exe` with icon, version information and manifest; install scripts for shell and PowerShell; container image `ghcr.io/devmoos/kite`.
 
-[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.24...HEAD
+[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.25...HEAD
+[0.3.25]: https://github.com/devmoos/kite/compare/v0.3.24...v0.3.25
 [0.3.24]: https://github.com/devmoos/kite/compare/v0.3.23...v0.3.24
 [0.3.23]: https://github.com/devmoos/kite/compare/v0.3.22...v0.3.23
 [0.3.22]: https://github.com/devmoos/kite/compare/v0.3.21...v0.3.22
