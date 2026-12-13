@@ -4,6 +4,15 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Changed
+
+- **Agents in the dashboard.** The home page shows the agents as one line above the prompt that moves on its own and stops under the pointer, instead of a grid below it. Agents have their own page (`#/agents`, in the sidebar) with a search and two groups: in the project, and with other services. Picking one there opens a new task addressed to it.
+- **Icons draw themselves.** Every line icon draws in when it appears and again when its button or link is pointed at or focused. Off under reduced motion.
+
+### Fixed
+
+- The agent cards of 0.3.23 shared two style names with older parts of the home page, which moved the line of ready models out of place.
+
 ## [0.3.23] - 2026-12-13
 
 ### Added

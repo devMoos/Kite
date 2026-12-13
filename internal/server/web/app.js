@@ -38,13 +38,16 @@ function icon(name, cls) {
   s.setAttribute("stroke-linecap", "round");
   s.setAttribute("stroke-linejoin", "round");
   s.setAttribute("aria-hidden", "true");
-  if (cls) s.setAttribute("class", cls);
+  s.setAttribute("class", cls ? "ico " + cls : "ico");
   s.innerHTML = ICONS[name] || "";
+  // every stroke is one unit long, so the icon can draw itself in
+  for (const c of s.children) c.setAttribute("pathLength", "1");
   return s;
 }
 // a few more Lucide icons (ISC) used by the composer
 Object.assign(ICONS, {
   file: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/>',
+  bot: '<path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/>',
 });
 // Real brand logos (see kit.js); falls back to a lettered tile when none is bundled.
 const PROVIDER_LOGO = { deepseek: "deepseek", qwen: "qwen", glm: "glm", kimi: "kimi", openrouter: "openrouter", ollama: "ollama", vllm: "vllm", openai: "openai", anthropic: "anthropic", gemini: "gemini", mistral: "mistral", nvidia: "nvidia", lmstudio: "lmstudio", opencode: "opencode", "opencode-go": "opencode" };
@@ -336,7 +339,7 @@ function startNotifs() {
 }
 function stopNotifs() { if (notif.es) { notif.es.close(); notif.es = null; } notif.items = []; notif.unread = 0; paintBell(); closeNotifs(); }
 
-const NAV_ICONS = { home: "list", automations: "clock",stats: "activity", audit: "shieldCheck", models: "cpu", plugins: "box", connections: "plug", keys: "key", secrets: "shield", skills: "spark", settings: "sliders" };
+const NAV_ICONS = { home: "list", agents: "bot", automations: "clock",stats: "activity", audit: "shieldCheck", models: "cpu", plugins: "box", connections: "plug", keys: "key", secrets: "shield", skills: "spark", settings: "sliders" };
 document.querySelectorAll("#nav a").forEach(a => a.prepend(icon(NAV_ICONS[a.dataset.view] || "spark")));
 $("#new-task").append(icon("plus"), "New task");
 
@@ -406,7 +409,7 @@ async function route() {
   document.querySelectorAll("#nav a").forEach(a => a.classList.toggle("active", a.dataset.view === navName));
   moveIndicator();
   paintRecent(name === "session" ? parts[1] : "");
-  const views = { home: renderHome, welcome: () => renderWelcome(true), automations: renderAutomations,sessions: renderHome, new: renderHome, session: renderSession, cost: renderCost, stats: renderCost, audit: renderAudit, models: renderModels, plugins: renderPlugins, connections: renderConnections, keys: renderKeys, secrets: renderSecrets, skills: renderSkills, settings: renderSettings };
+  const views = { home: renderHome, welcome: () => renderWelcome(true), automations: renderAutomations, agents: renderAgents, sessions: renderHome, new: renderHome, session: renderSession, cost: renderCost, stats: renderCost, audit: renderAudit, models: renderModels, plugins: renderPlugins, connections: renderConnections, keys: renderKeys, secrets: renderSecrets, skills: renderSkills, settings: renderSettings };
   const paint = async () => {
     try {
       await (views[name] || renderHome)(parts[1]);
@@ -507,14 +510,37 @@ function spawnAgent(host, a) {
   document.body.append(el);
   setTimeout(() => el.remove(), 1200);
 }
-function agentGallery(list, onPick) {
+// one line of agents that moves on its own; it stops under the pointer
+function agentStrip(list, onPick) {
   if (!list.length) return null;
-  return h("section", { class: "agents" },
-    h("div", { class: "agents-head" }, h("h2", {}, "Agents"), h("span", { class: "faint" }, `${list.length} ready · type @ and a name, or pick one`)),
-    h("div", { class: "agents-grid" }, ...list.map((a, i) => h("button", { type: "button", class: "agent-card", style: `--i:${i}`, title: a.description, onclick: () => onPick(a) },
+  const chips = (hidden) => list.map(a => h("button", { type: "button", class: "agent-chip", title: a.description, tabindex: hidden ? "-1" : null, "aria-hidden": hidden ? "true" : null, onclick: () => onPick(a) },
+    agentIcon(a.name, 18), h("b", {}, "@" + a.name), h("span", {}, a.title)));
+  // the line is there twice, so the end runs into the start
+  const track = h("div", { class: "agent-track", style: `--n:${list.length}` }, ...chips(false), ...(reduced ? [] : chips(true)));
+  return h("div", { class: "agent-strip" + (reduced ? " still" : ""), role: "group", "aria-label": "Agents" }, h("div", { class: "agent-run" }, track),
+    h("a", { class: "agent-all", href: "#/agents", title: "All agents" }, "All", icon("chevron")));
+}
+async function renderAgents() {
+  const list = await ensureAgents();
+  const grid = h("div", { class: "agents-grid" });
+  const search = h("input", { class: "agents-search", type: "search", placeholder: "Find an agent", "aria-label": "Find an agent" });
+  const groups = [["In the project", a => !a.apps.length], ["With other services, through Composio", a => a.apps.length]];
+  const paint = () => {
+    const q = search.value.trim().toLowerCase();
+    const hit = a => !q || [a.name, a.title, a.description, ...a.apps].some(t => t.toLowerCase().includes(q));
+    const parts = groups.map(([label, f]) => [label, list.filter(a => f(a) && hit(a))]).filter(([, l]) => l.length);
+    grid.replaceChildren(...(parts.length ? parts.flatMap(([label, l]) => [h("h2", { class: "agents-group" }, label, h("span", { class: "faint" }, " " + l.length)),
+      agentCards(l, (a) => { state.callAgent = a.name; location.hash = "#/"; })]) : [h("p", { class: "muted" }, "No agent matches.")]));
+  };
+  search.addEventListener("input", paint);
+  paint();
+  view().replaceChildren(pageHead("Agents", "Start a task with @ and a name, and it runs under that agent's brief. The permission of the task stays as you set it.", search), grid);
+}
+function agentCards(list, onPick) {
+  return h("div", { class: "agents-cards" }, ...list.map((a, i) => h("button", { type: "button", class: "agent-card", style: `--i:${i}`, title: a.description, onclick: () => onPick(a) },
       agentIcon(a.name, 26),
       h("span", { class: "agent-t" }, h("b", {}, "@" + a.name), h("small", {}, a.description)),
-      a.apps.length ? h("span", { class: "agent-apps", title: "Works with " + a.apps.join(", ") + " through Composio" }, a.apps.join(" · ")) : null))));
+      a.apps.length ? h("span", { class: "agent-svc", title: "Works with " + a.apps.join(", ") + " through Composio" }, a.apps.join(" · ")) : null)));
 }
 
 // slash commands: type "/" in the composer
@@ -1138,18 +1164,24 @@ async function renderHome() {
   scanLocal().then(l => { apps.replaceChildren(...[agentApps(setup, l)].filter(Boolean)); offer.replaceChildren(...[localOffer(l)].filter(Boolean)); });
   if (sessions.length) api("/stats?days=30").then(r => stats.replaceChildren(...[homeStats(r.stats)].filter(Boolean))).catch(() => {});
   const gallery = h("div", { class: "agents-wrap" });
-  ensureAgents().then(list => gallery.replaceChildren(...[agentGallery(list, (a) => pb.call(a))].filter(Boolean)));
+  ensureAgents().then(list => {
+    gallery.replaceChildren(...[agentStrip(list, (a) => pb.call(a))].filter(Boolean));
+    // picked on the Agents page
+    const a = list.find(x => x.name === state.callAgent);
+    state.callAgent = "";
+    if (a) pb.call(a);
+  });
   view().replaceChildren(
     h("div", { class: "hero clean stagger" },
       h("div", { class: "agent-av" }, ...(sessions.length > 1 ? sessions.slice(0, 4).map((s, i) => h("a", { href: "#/session/" + s.id, title: s.title || "Untitled task", style: `--i:${i}` }, agentIcon(s.id, i === 1 ? 34 : i === 2 ? 30 : 22))) : [mark(40)])),
       h("h1", {}, sessions.length ? "What should Kite do?" : "Your first task"),
+      gallery,
       apps,
       note,
       pb.el,
       offer,
       sessions.length ? h("div", { class: "home-bar" }, moreBtn) : null,
-      stats,
-      gallery),
+      stats),
     ...(sessions.length ? [more] : []));
   pb.focus();
 }
@@ -3342,7 +3374,7 @@ async function deleteTask(id) {
 
 // ---------- command palette (Ctrl+K) and keyboard shortcuts ----------
 const PAGES = [
-  ["#/", "Tasks", "list"], ["#/automations", "Automations", "clock"], ["#/connections", "Integrations: services", "plug"], ["#/plugins", "Integrations: MCP apps", "box"],
+  ["#/", "Tasks", "list"], ["#/agents", "Agents", "bot"], ["#/automations", "Automations", "clock"], ["#/connections", "Integrations: services", "plug"], ["#/plugins", "Integrations: MCP apps", "box"],
   ["#/stats", "Stats", "activity"], ["#/audit", "Activity", "shieldCheck"], ["#/settings", "Settings", "sliders"], ["#/models", "Settings: models", "cpu"],
   ["#/secrets", "Settings: secrets", "shield"], ["#/skills", "Settings: skills", "spark"], ["#/keys", "Settings: access keys", "key"],
 ];
