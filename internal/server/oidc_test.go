@@ -224,6 +224,35 @@ func TestSignInWithOIDC(t *testing.T) {
 	if rec := signIn(); rec.Code != 403 || !strings.Contains(rec.Body.String(), "blocked") {
 		t.Errorf("a blocked account signs in: %d %s", rec.Code, rec.Body)
 	}
+	// each of those is in the audit log: two sign-ins, a sign-out, a refusal
+	recs, err := st.ListAudit(ctx, "", 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var trail []string
+	for i := len(recs) - 1; i >= 0; i-- {
+		r := recs[i]
+		if r.Tool != "sign_in" || r.Kind != "account" || r.SessionID != "" || !strings.HasPrefix(r.Summary, "alice@example.com from ") {
+			t.Errorf("a sign-in record: %+v", r)
+		}
+		trail = append(trail, r.Decision+": "+r.Reason)
+	}
+	want := []string{"allow: signed in as operator", "allow: signed in as operator", "allow: signed out", "deny: the account of alice@example.com is blocked"}
+	if strings.Join(trail, "|") != strings.Join(want, "|") {
+		t.Errorf("the sign-in trail: got %q, want %q", trail, want)
+	}
+	if v, err := st.VerifyAudit(ctx); err != nil || v.Records != 4 {
+		t.Errorf("the audit chain with sign-ins in it: %+v %v", v, err)
+	}
+	// an administrator of the whole server reads them; nobody else does
+	_, adminTok, _ := st.CreateAPIKeyWith(ctx, "root", "", store.RoleAdmin)
+	_, opTok, _ := st.CreateAPIKeyWith(ctx, "op", "", store.RoleOperator)
+	if b := get("/audit", adminTok).Body.String(); strings.Count(b, `"sign_in"`) != 4 {
+		t.Errorf("an administrator sees the sign-ins: %s", b)
+	}
+	if b := get("/audit", opTok).Body.String(); strings.Contains(b, "sign_in") {
+		t.Errorf("an operator sees who signed in: %s", b)
+	}
 	// the account's own key is nobody's to use, and a made-up token is nothing
 	if get("/sessions", "kses_"+strings.Repeat("0", 64)).Code != 401 {
 		t.Error("a made-up sign-in token works")

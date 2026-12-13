@@ -239,7 +239,13 @@ func (s *Server) oidcCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	key, err := s.oidcAccount(r.Context(), email)
 	if err != nil {
+		// the provider vouched for the address, so the refusal is worth a record
+		s.oidcAudit(r, email, "deny", err.Error())
 		writeErr(w, 403, "sign-in refused: "+err.Error())
+		return
+	}
+	if !s.oidcAudit(r, email, "allow", "signed in as "+key.Role) {
+		writeErr(w, 500, "the sign-in could not be written to the audit log")
 		return
 	}
 	hours := cfg.SessionHours
@@ -513,9 +519,20 @@ func (s *Server) signedIn(ctx context.Context, tok string) *store.APIKey {
 	return nil
 }
 
+// oidcAudit writes a sign-in, a refused one or a sign-out to the audit log.
+// The record belongs to no session; administrators of the whole server see it.
+func (s *Server) oidcAudit(r *http.Request, account, decision, reason string) bool {
+	_, err := s.deps.Store.Audit(r.Context(), store.AuditRecord{Tool: "sign_in", Kind: "account",
+		Summary: account + " from " + s.clientIP(r), Decision: decision, Reason: reason, DecidedBy: oidcOwner})
+	return err == nil
+}
+
 // oidcSignout forgets a sign-in token.
 func (s *Server) oidcSignout(w http.ResponseWriter, r *http.Request) {
 	tok := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if k := s.signedIn(r.Context(), tok); k != nil {
+		s.oidcAudit(r, strings.TrimPrefix(k.Name, "user:"), "allow", "signed out")
+	}
 	s.oidc.mu.Lock()
 	delete(s.oidc.signins, tok)
 	s.oidc.mu.Unlock()

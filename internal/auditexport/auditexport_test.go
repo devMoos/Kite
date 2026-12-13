@@ -8,10 +8,12 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -124,5 +126,134 @@ func TestSendToADirectoryAndAnAddress(t *testing.T) {
 	}
 	if _, err := Headers(map[string]string{"Authorization": "secret:missing"}, func(string) (string, bool) { return "", false }); err == nil {
 		t.Error("a header whose secret is missing was accepted")
+	}
+}
+
+// syslogFrames splits what a collector received into its messages
+// (octet counting: "<length> <message>").
+func syslogFrames(t *testing.T, raw []byte) []string {
+	t.Helper()
+	var out []string
+	for len(raw) > 0 {
+		sp := bytes.IndexByte(raw, ' ')
+		if sp < 1 {
+			t.Fatalf("no length before a message: %q", raw)
+		}
+		n, err := strconv.Atoi(string(raw[:sp]))
+		if err != nil || n <= 0 || sp+1+n > len(raw) {
+			t.Fatalf("a bad message length %q", raw[:sp])
+		}
+		out = append(out, string(raw[sp+1:sp+1+n]))
+		raw = raw[sp+1+n:]
+	}
+	return out
+}
+
+// A syslog collector gets one RFC 5424 message per chain entry and one for
+// the signed head, and after the first copy only what is new. Plain syslog
+// to another machine is refused.
+func TestSendToSyslog(t *testing.T) {
+	ctx := context.Background()
+	kiteDir := t.TempDir()
+	st, err := store.Open(filepath.Join(kiteDir, "kite.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	add := func(n int) {
+		for i := 0; i < n; i++ {
+			if _, err := st.Audit(ctx, store.AuditRecord{SessionID: "ses_1", Time: time.Now(), Tool: "run_shell", Decision: "allow", Reason: "test"}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	got := make(chan []byte, 4)
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			raw, _ := io.ReadAll(c)
+			_ = c.Close()
+			got <- raw
+		}
+	}()
+	to := "syslog://ignored:pw@" + ln.Addr().String()
+	// send returns the entries and the head the collector was given
+	send := func() ([]store.ChainEntry, *Head) {
+		t.Helper()
+		if _, _, err := Send(ctx, st, kiteDir, to, nil); err != nil {
+			t.Fatal(err)
+		}
+		var entries []store.ChainEntry
+		var head *Head
+		for _, m := range syslogFrames(t, <-got) {
+			// <PRI>VERSION TIMESTAMP HOSTNAME APP-NAME PROCID MSGID STRUCTURED-DATA MSG
+			f := strings.SplitN(m, " ", 8)
+			if len(f) != 8 || f[0] != "<110>1" || f[3] != "kite" || f[5] != "audit" || f[6] != "-" {
+				t.Fatalf("not an RFC 5424 audit message: %q", m)
+			}
+			if _, err := time.Parse(time.RFC3339, f[1]); err != nil {
+				t.Fatalf("the timestamp of %q: %v", m, err)
+			}
+			var l Line
+			if err := json.Unmarshal([]byte(f[7]), &l); err != nil {
+				t.Fatalf("the message of %q: %v", m, err)
+			}
+			if l.Entry != nil {
+				entries = append(entries, *l.Entry)
+			}
+			if l.Head != nil {
+				head = l.Head
+			}
+		}
+		if head == nil {
+			t.Fatal("no head was sent")
+		}
+		pub, _ := hex.DecodeString(head.PublicKey)
+		sig, _ := hex.DecodeString(head.Signature)
+		if !ed25519.Verify(pub, head.SignedBytes(), sig) {
+			t.Fatal("the head's signature does not verify")
+		}
+		return entries, head
+	}
+
+	add(3)
+	first, head := send()
+	if len(first) == 0 || first[0].Seq != 1 || first[len(first)-1].Seq != head.Seq || head.Records != 3 {
+		t.Fatalf("the first copy: %d entries, head %+v", len(first), head)
+	}
+	if last := ReadLast(kiteDir); last == nil || last.Seq != head.Seq || strings.Contains(last.To, "pw") {
+		t.Fatalf("the copy was not recorded, or with the password: %+v", last)
+	}
+	// only what is new, and a fresh head
+	add(2)
+	second, head2 := send()
+	if len(second) == 0 || second[0].Seq != head.Seq+1 || second[len(second)-1].Seq != head2.Seq || head2.Records != 5 {
+		t.Fatalf("the second copy starts at %d after head %d: %d entries, head %+v", second[0].Seq, head.Seq, len(second), head2)
+	}
+	// nothing new: the head alone
+	if third, head3 := send(); len(third) != 0 || head3.Hash != head2.Hash {
+		t.Fatalf("with nothing new: %d entries, head %+v", len(third), head3)
+	}
+
+	// a collector that is not there: an error, and the next copy still
+	// starts where the last good one ended
+	_ = ln.Close()
+	if _, _, err := Send(ctx, st, kiteDir, to, nil); err == nil {
+		t.Fatal("a copy to a closed collector succeeded")
+	}
+	if last := ReadLast(kiteDir); last == nil || last.Error == "" || last.Seq != head2.Seq {
+		t.Fatalf("after a failed copy: %+v", last)
+	}
+	// plain syslog leaves this machine only inside TLS
+	if _, _, err := Send(ctx, st, kiteDir, "syslog://collector.example:514", nil); err == nil || !strings.Contains(err.Error(), "syslog+tls") {
+		t.Fatalf("plain syslog to another machine: %v", err)
 	}
 }

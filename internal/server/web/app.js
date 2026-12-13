@@ -2394,7 +2394,7 @@ async function renderAudit() {
   const paint = (f) => {
     const list = f === "all" ? recs : recs.filter(r => kind(r) === f);
     body.replaceChildren(list.length ? tableOf(["When", "Task", "Tool", "Action", "Decision", "By", "Reason", "Outcome"],
-      list.map(r => h("tr", { class: "click", onclick: () => { location.hash = "#/session/" + r.session_id; } },
+      list.map(r => h("tr", r.session_id ? { class: "click", onclick: () => { location.hash = "#/session/" + r.session_id; } } : {},
         h("td", { class: "muted", style: "white-space:nowrap" }, rel(r.time)), h("td", { class: "muted" }, r.session_id.slice(0, 10)),
         h("td", {}, r.tool), h("td", {}, h("code", {}, r.summary)), h("td", {}, tag(r.decision)), h("td", { class: "muted" }, r.decided_by),
         h("td", { class: "muted" }, r.reason), h("td", { class: "muted" }, r.outcome))))

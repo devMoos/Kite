@@ -638,7 +638,9 @@ func (s *Server) globalAudit(w http.ResponseWriter, r *http.Request) {
 		limit = 500
 	}
 	before, _ := strconv.ParseInt(r.URL.Query().Get("before"), 10, 64)
-	recs, next, err := s.deps.Store.ListAuditVisiblePage(r.Context(), apiKey(r).ID, limit, before)
+	// who signed in is for the administrators of the whole server
+	k := apiKey(r)
+	recs, next, err := s.deps.Store.ListAuditPageWith(r.Context(), k.ID, (k.Role == "" || k.Role == store.RoleAdmin) && k.Tenant == "", limit, before)
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return

@@ -61,10 +61,20 @@ func (s *Store) ListSessionsPage(ctx context.Context, limit int, apiKeyID, befor
 // before is the id the previous page ended at (0 for the first), next the one
 // to pass for the following page (0 when this was the last).
 func (s *Store) ListAuditVisiblePage(ctx context.Context, apiKeyID string, limit int, before int64) (page []AuditRecord, next int64, err error) {
+	return s.ListAuditPageWith(ctx, apiKeyID, false, limit, before)
+}
+
+// ListAuditPageWith is ListAuditVisiblePage which, when accounts is set, also
+// returns the records that belong to no session: sign-ins and sign-outs.
+func (s *Store) ListAuditPageWith(ctx context.Context, apiKeyID string, accounts bool, limit int, before int64) (page []AuditRecord, next int64, err error) {
 	if limit <= 0 {
 		limit = 100
 	}
-	where, args := ` WHERE session_id IN (`+visibleSessions+`)`, []any{apiKeyID}
+	where, args := ` WHERE (session_id IN (`+visibleSessions+`)`, []any{apiKeyID}
+	if accounts {
+		where += ` OR session_id = ''`
+	}
+	where += `)`
 	if before > 0 {
 		where += ` AND id < ?`
 		args = append(args, before)
