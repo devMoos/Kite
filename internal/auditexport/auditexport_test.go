@@ -5,6 +5,8 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
 	"io"
@@ -255,5 +257,76 @@ func TestSendToSyslog(t *testing.T) {
 	// plain syslog leaves this machine only inside TLS
 	if _, _, err := Send(ctx, st, kiteDir, "syslog://collector.example:514", nil); err == nil || !strings.Contains(err.Error(), "syslog+tls") {
 		t.Fatalf("plain syslog to another machine: %v", err)
+	}
+}
+
+// Over TLS the collector's certificate is checked: a collector with a
+// certificate the machine trusts gets the copy, one it does not trust gets
+// nothing.
+func TestSendToSyslogOverTLS(t *testing.T) {
+	ctx := context.Background()
+	kiteDir := t.TempDir()
+	st, err := store.Open(filepath.Join(kiteDir, "kite.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if _, err := st.Audit(ctx, store.AuditRecord{SessionID: "ses_1", Time: time.Now(), Tool: "run_shell", Decision: "allow", Reason: "test"}); err != nil {
+		t.Fatal(err)
+	}
+	// a certificate for 127.0.0.1, and the pool that trusts it
+	web := httptest.NewUnstartedServer(nil)
+	web.StartTLS()
+	defer web.Close()
+	pool := x509.NewCertPool()
+	pool.AddCert(web.Certificate())
+	ln, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{Certificates: web.TLS.Certificates})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	got := make(chan []byte, 4)
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			raw, _ := io.ReadAll(c) // a failed handshake reads nothing
+			_ = c.Close()
+			got <- raw
+		}
+	}()
+	to := "syslog+tls://" + ln.Addr().String()
+
+	// not trusted: refused, and no message leaves
+	if _, _, err := Send(ctx, st, kiteDir, to, nil); err == nil {
+		t.Fatal("a collector with an unknown certificate got the copy")
+	}
+	if raw := <-got; len(raw) != 0 {
+		t.Fatalf("an untrusted collector received %q", raw)
+	}
+	if last := ReadLast(kiteDir); last == nil || last.Error == "" || last.Seq != 0 {
+		t.Fatalf("after a refused collector: %+v", last)
+	}
+
+	// trusted: the whole chain and the head arrive
+	old := syslogTLS
+	syslogTLS = func(host string) *tls.Config {
+		c := old(host)
+		c.RootCAs = pool
+		return c
+	}
+	defer func() { syslogTLS = old }()
+	_, head, err := Send(ctx, st, kiteDir, to, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	msgs := syslogFrames(t, <-got)
+	if len(msgs) < 2 || !strings.Contains(msgs[len(msgs)-1], head.Hash) || !strings.HasPrefix(msgs[0], "<110>1 ") {
+		t.Fatalf("over TLS: %d messages, head %s: %q", len(msgs), head.Hash, msgs)
+	}
+	if last := ReadLast(kiteDir); last == nil || last.Error != "" || last.Seq != head.Seq {
+		t.Fatalf("the copy was not recorded: %+v", last)
 	}
 }
