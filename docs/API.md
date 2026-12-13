@@ -48,6 +48,18 @@ The ID token is checked before anything in it is believed: RS256 signature again
 
 **OpenAPI.** `GET /openapi.json` (no key needed) is an OpenAPI 3.0 description of every route, built from the routes the server registers, with the least role each one needs (`x-kite-role`). Request and answer shapes are given for sessions, approvals, keys and audit; the other routes are listed with their parameters and described on this page.
 
+**Traces.** With a collector in the configuration, every run is sent as an OpenTelemetry trace, from `kite serve` and from `kite run` alike:
+
+```yaml
+telemetry:
+  traces_to: https://collector.example:4318/v1/traces   # OTLP over HTTP, JSON
+  headers:
+    Authorization: secret:otel_token                    # read from the vault
+  service_name: kite
+```
+
+A run is one trace: a root span `kite run` and below it `model <alias>` (tokens, cost, latency), `tool <name>` (ok, denied, exit code), `subagent <role>` and `verify`. Spans carry names, ids, counts, costs and outcomes, and never the task, a prompt, an answer, a command line, a path or tool output. Spans are sent when a run ends and every few seconds; while the collector does not answer, up to 4096 wait and the rest is given up. Plain `http` is accepted for this machine only. Only OTLP/HTTP with JSON is spoken (port 4318 of a collector), not gRPC.
+
 A Go client is in [`pkg/client`](../pkg/client).
 
 ## Sessions

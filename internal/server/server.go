@@ -23,6 +23,7 @@ import (
 	"github.com/devmoos/kite/internal/config"
 	"github.com/devmoos/kite/internal/cost"
 	"github.com/devmoos/kite/internal/mcp"
+	"github.com/devmoos/kite/internal/otlp"
 	"github.com/devmoos/kite/internal/router"
 	"github.com/devmoos/kite/internal/store"
 	"github.com/devmoos/kite/internal/vault"
@@ -39,8 +40,10 @@ type Server struct {
 	// apiRoutes are the patterns registered behind the key check, in order
 	apiRoutes []string
 	runs      map[string]*run
-	broker    *broker
-	limiter   *limiter
+	// tracer sends traces of runs to a collector; nil when none is configured
+	tracer  *otlp.Exporter
+	broker  *broker
+	limiter *limiter
 	// failed counts requests without a valid key, per client address
 	failed  *limiter
 	streams streamTokens
@@ -77,6 +80,16 @@ func New(deps agent.Deps) *Server {
 	}
 	s := &Server{deps: deps, runs: map[string]*run{}, broker: newBroker(), limiter: newLimiter(deps.Config.Server.RatePerMinute), failed: newLimiter(30)}
 	s.proxies, _ = deps.Config.Server.ProxyNets() // a bad entry is reported by config validation
+	if deps.Config.Telemetry.TracesTo != "" {
+		// a bad address is reported by config validation
+		s.tracer, _ = otlp.New(deps.Config.Telemetry, func(name string) (string, bool) {
+			if deps.Vault == nil {
+				return "", false
+			}
+			v, ok, err := deps.Vault.Get(name)
+			return v, ok && err == nil
+		}, version.Version)
+	}
 	s.routes()
 	return s
 }
@@ -1118,6 +1131,12 @@ func nonNil[T any](s []T) []T {
 
 // Shutdown cancels all running tasks and stops plugins.
 func (s *Server) Shutdown() {
+	defer func() {
+		// what the collector has not been sent yet, with a few seconds to take it
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		s.tracer.Close(ctx)
+	}()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, rn := range s.runs {

@@ -88,6 +88,7 @@ func (s *Server) extraRoutes(api func(string, http.HandlerFunc)) {
 // notification log when the event is one a person should hear about.
 func (s *Server) sink(ev agent.Event) {
 	s.broker.publish(ev)
+	s.tracer.Observe(ev)
 	switch ev.Type {
 	case "approval_request", "done", "trajectory", "deferred":
 		s.notifyEvent(ev)
