@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.3.20] - 2026-12-13
+
 ### Added
 
 - **Sign-ins in the audit log.** Every sign-in with the identity provider, every sign-out and every sign-in refused for an address the provider vouched for (not allowed, blocked) is an audit record in the hash chain: tool `sign_in`, kind `account`, the address and where it came from. They belong to no session; `kite audit` shows them, and `GET /audit` shows them to administrators outside tenants only. A sign-in that cannot be written to the audit log is refused.
@@ -245,7 +247,8 @@ The first published release.
 - **SDKs.** Go client in `pkg/client`; TypeScript SDK `@devmoos/kite-sdk`.
 - **Distribution.** Binaries for Linux, macOS and Windows (amd64, arm64); `kite.exe` with icon, version information and manifest; install scripts for shell and PowerShell; container image `ghcr.io/devmoos/kite`.
 
-[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.19...HEAD
+[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.20...HEAD
+[0.3.20]: https://github.com/devmoos/kite/compare/v0.3.19...v0.3.20
 [0.3.19]: https://github.com/devmoos/kite/compare/v0.3.18...v0.3.19
 [0.3.18]: https://github.com/devmoos/kite/compare/v0.3.17...v0.3.18
 [0.3.17]: https://github.com/devmoos/kite/compare/v0.3.16...v0.3.17
