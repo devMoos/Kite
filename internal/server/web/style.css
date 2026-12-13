@@ -1612,11 +1612,7 @@ input:not([type]), input[type="text"], input[type="search"], input[type="passwor
 
 /* ---------- agents ---------- */
 .agents-wrap:empty { display: none; }
-.agents { margin-top: 22px; padding-top: 14px; border-top: 1px solid var(--line); }
-.agents-head { display: flex; align-items: baseline; gap: 10px; margin: 0 2px 8px; }
-.agents-head h2 { margin: 0; font-size: 13px; font-weight: 500; }
-.agents-head .faint { font-size: 12px; }
-.agents-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 6px; }
+.agents-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 6px; }
 .agent-card { position: relative; display: flex; align-items: flex-start; gap: 9px; min-width: 0; padding: 8px 10px; border: 0; border-radius: 8px; background: var(--surface); box-shadow: 0 0 0 1px var(--line); color: var(--text); font: inherit; text-align: left; cursor: pointer; animation: rise .4s var(--ease-out) both; animation-delay: calc(min(var(--i, 0), 12) * 18ms); transition: background .18s ease, box-shadow .18s ease, transform .25s var(--spring); }
 .agent-card:hover { background: var(--surface-2); box-shadow: 0 0 0 1px var(--line-strong); transform: translateY(-1px); }
 .agent-card:active { transform: scale(.98); }
@@ -1625,8 +1621,8 @@ input:not([type]), input[type="text"], input[type="search"], input[type="passwor
 .agent-t { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .agent-t b { font-family: var(--mono); font-size: 12px; font-weight: 500; }
 .agent-t small { color: var(--muted); font-size: 12px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.agent-apps { position: absolute; top: 7px; right: 8px; max-width: 46%; padding: 1px 6px; border-radius: 6px; background: var(--blue-soft); color: var(--blue); font-size: 10px; line-height: 1.5; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.agent-card:has(.agent-apps) .agent-t b { padding-right: 48%; }
+.agent-svc { position: absolute; top: 7px; right: 8px; max-width: 46%; padding: 1px 6px; border-radius: 6px; background: var(--blue-soft); color: var(--blue); font-size: 10px; line-height: 1.5; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-card:has(.agent-svc) .agent-t b { padding-right: 48%; }
 /* an agent arrives */
 .spawn { position: fixed; z-index: 90; width: 0; height: 0; pointer-events: none; }
 .spawn > * { position: absolute; left: 0; top: 0; }
@@ -1646,3 +1642,38 @@ input:not([type]), input[type="text"], input[type="search"], input[type="passwor
 /* the chosen row is not a select box: keep its own size */
 .slash-item.sel, .picker-item.sel { max-width: none; height: auto; box-shadow: none; border-radius: 10px; }
 .slash-item.sel { padding: 8px 10px; }
+
+/* ---------- agents: one moving line on home, and their own page ---------- */
+.agent-strip { display: flex; align-items: center; gap: 8px; min-width: 0; margin: 0 0 10px; }
+.agent-strip .agent-track { display: flex; gap: 6px; width: max-content; animation: agentRun calc(var(--n, 24) * 2.6s) linear infinite; }
+.agent-run { flex: 1; min-width: 0; overflow: hidden; border-radius: 8px; padding: 2px 1px; }
+.agent-strip:hover .agent-track, .agent-strip:focus-within .agent-track { animation-play-state: paused; }
+.agent-strip.still .agent-run { overflow-x: auto; scrollbar-width: none; }
+.agent-strip.still .agent-track { animation: none; }
+@keyframes agentRun { to { transform: translateX(calc(-50% - 3px)); } }
+.agent-chip { display: inline-flex; align-items: center; gap: 6px; flex: none; height: 28px; padding: 0 10px 0 6px; border: 0; border-radius: 8px; background: var(--surface); box-shadow: 0 0 0 1px var(--line); color: var(--text); font: inherit; font-size: 12px; white-space: nowrap; cursor: pointer; transition: background .18s ease, box-shadow .18s ease, transform .25s var(--spring); }
+.agent-chip b { font-family: var(--mono); font-weight: 500; }
+.agent-chip span:last-child { color: var(--muted); }
+.agent-chip:hover { background: var(--surface-2); box-shadow: 0 0 0 1px var(--line-strong); transform: translateY(-1px); }
+.agent-chip:active { transform: scale(.97); }
+.agent-chip .agent-ico { transition: transform .35s var(--spring); }
+.agent-chip:hover .agent-ico { transform: scale(1.15) rotate(-8deg); }
+.agent-all { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 2px; flex: none; height: 28px; padding: 0 6px 0 10px; border-radius: 8px; background: var(--bg); box-shadow: 0 0 0 1px var(--line); color: var(--muted); font-size: 12px; text-decoration: none; }
+.agent-all:hover { color: var(--text); box-shadow: 0 0 0 1px var(--line-strong); }
+.agent-all svg { width: 13px; height: 13px; }
+.agents-search { width: 220px; height: 30px; padding: 0 10px; border: 0; border-radius: 8px; background: var(--surface); box-shadow: 0 0 0 1px var(--line-strong); color: var(--text); font: inherit; outline: none; }
+.agents-search:focus-visible { box-shadow: 0 0 0 2px var(--ink); }
+.agents-group { margin: 16px 2px 8px; font-size: 13px; font-weight: 500; }
+.agents-group:first-child { margin-top: 0; }
+
+/* ---------- icons draw themselves ---------- */
+.ico > * { stroke-dasharray: 1; stroke-dashoffset: 0; animation: icoDraw .55s var(--ease-out) both; }
+.ico > :nth-child(2) { animation-delay: .06s; }
+.ico > :nth-child(3) { animation-delay: .12s; }
+.ico > :nth-child(n+4) { animation-delay: .18s; }
+/* again when the control they sit in is pointed at or focused */
+:is(a, button, summary, [role="button"], [role="option"], [role="switch"]):is(:hover, :focus-visible) .ico > * { animation-name: icoRedraw; }
+@keyframes icoDraw { from { stroke-dashoffset: 1; } }
+@keyframes icoRedraw { from { stroke-dashoffset: 1; } }
+.ico { transition: transform .3s var(--spring); }
+:is(a, button, summary):active .ico { transform: scale(.86); }
