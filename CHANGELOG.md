@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.3.24] - 2026-12-13
+
 ### Changed
 
 - **Agents in the dashboard.** The home page shows the agents as one line above the prompt that moves on its own and stops under the pointer, instead of a grid below it. Agents have their own page (`#/agents`, in the sidebar) with a search and two groups: in the project, and with other services. Picking one there opens a new task addressed to it.
@@ -278,7 +280,8 @@ The first published release.
 - **SDKs.** Go client in `pkg/client`; TypeScript SDK `@devmoos/kite-sdk`.
 - **Distribution.** Binaries for Linux, macOS and Windows (amd64, arm64); `kite.exe` with icon, version information and manifest; install scripts for shell and PowerShell; container image `ghcr.io/devmoos/kite`.
 
-[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.23...HEAD
+[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.24...HEAD
+[0.3.24]: https://github.com/devmoos/kite/compare/v0.3.23...v0.3.24
 [0.3.23]: https://github.com/devmoos/kite/compare/v0.3.22...v0.3.23
 [0.3.22]: https://github.com/devmoos/kite/compare/v0.3.21...v0.3.22
 [0.3.21]: https://github.com/devmoos/kite/compare/v0.3.20...v0.3.21
