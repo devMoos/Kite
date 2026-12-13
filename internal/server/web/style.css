@@ -1527,3 +1527,85 @@ tr.click:active td { background: var(--surface-3); }
 /* a menu leaves the way it came */
 .menu.out { pointer-events: none; animation: menuOut .14s ease-in both; }
 @keyframes menuOut { to { opacity: 0; transform: scale(.97); } }
+
+/* ---------- density: a working tool, more on the screen ---------- */
+:root { font-size: 13px; line-height: 1.4; }
+@media (min-width: 861px) { .shell { grid-template-columns: 212px minmax(0, 1fr); } }
+main { max-width: 1480px; padding: 18px 24px 56px; }
+/* sidebar */
+.sidebar { padding: 10px 8px; font-size: 13px; }
+.sidebar .brand { padding: 2px 6px 10px; }
+.new-task { height: 30px; margin-bottom: 4px; }
+.side-search { height: 28px; margin-bottom: 8px; }
+.side-nav a { height: 27px; }
+.side-item { height: 26px; }
+.side-group { margin-top: 14px; }
+.side-label { padding-bottom: 3px; }
+/* page heads */
+.page-head { margin: 2px 0 12px; align-items: center; }
+.page-head h1, .subnav-title { font-size: 20px; font-weight: 500; letter-spacing: -.02em; line-height: 1.2; margin: 0 0 2px; }
+.page-head p { font-size: 13px; line-height: 1.4; max-width: 90ch; }
+.subnav { margin: 2px 0 12px; }
+.subnav-tabs { margin-top: 8px; }
+.subnav a { padding: 3px 10px; }
+.subnav:not([hidden]) + #view .page-head h1 { font-size: 15px; }
+.section-head { margin: 20px 2px 8px; }
+.section-head h2 { font-size: 15px; }
+h1 { font-size: 24px; }
+/* cards */
+.card { padding: 14px; border-radius: 10px; }
+.card + .card { margin-top: 10px; }
+.card-head { margin-bottom: 10px; }
+.card > .card-head:first-child { margin: -14px -14px 12px; padding: 6px 8px 6px 14px; min-height: 38px; }
+.card > .card-head:first-child:last-child { margin-bottom: -14px; }
+.card-head h3 { font-size: 13px; }
+.card .empty, .card .empty-scene { padding: 16px 12px; }
+.cards, .grid3, .conn-grid, .stats { gap: 8px; }
+.band { margin-top: 10px; padding: 14px; border-radius: 10px; }
+.band-head { margin-bottom: 10px; }
+.band-grid { gap: 20px; margin-top: 12px; padding-top: 12px; }
+.band-chart { margin-top: 10px; padding-top: 10px; }
+.barlist { gap: 7px; }
+.barlist-top { margin-bottom: 3px; }
+/* numbers: readable, not posters */
+.kpis { margin-bottom: 10px; border-radius: 10px; }
+.kpi { padding: 10px 14px; gap: 1px; }
+.kpi-v { font-size: 24px; font-weight: 400; letter-spacing: -.03em; }
+.stat { padding: 10px 12px; border-radius: 10px; }
+.stat .v, .band .stat .v, .gauge-center .v, .sc-n b { font-size: 22px; font-weight: 500; }
+.band .stat.dark { padding: 0 14px; }
+.home-stats { gap: 6px 32px; padding-top: 14px; }
+.hs b { font-size: 22px; font-weight: 400; letter-spacing: -.03em; }
+/* tables */
+table { font-size: 13px; }
+th { padding: 5px 8px; font-size: 11px; }
+td { padding: 5px 8px; vertical-align: middle; }
+td code { font-size: 12px; }
+/* controls */
+.btn { height: 28px; padding: 0 10px; font-size: 13px; }
+.btn.small { height: 24px; padding: 0 8px; }
+.chip, .starter { height: 26px; }
+.conn-field input, .login-form input, .sel { height: 30px; }
+.conn-search { height: 28px; }
+input:not([type]), input[type="text"], input[type="search"], input[type="password"], input[type="number"], select { min-height: 0; }
+.kv { gap: 4px 12px; }
+/* home: the prompt sits high, the title is a label */
+.hero, .hero.clean { max-width: 900px; margin-top: 28px; }
+.hero h1, .hero.clean h1 { font-size: 22px; font-weight: 500; letter-spacing: -.02em; line-height: 1.2; margin-bottom: 10px; }
+.hero-agents, .hero.clean .hero-agents { margin-bottom: 10px; }
+.home-bar { margin: 10px 0 16px; }
+.prompt textarea { padding: 10px 14px 6px; font-size: 13px; }
+/* a task */
+.s-head { margin: 2px 0 10px; }
+.s-head h1 { font-size: 20px; font-weight: 500; letter-spacing: -.02em; }
+.s-head .agent-ico { margin-top: 2px; }
+.ev { padding: 4px 8px; gap: 8px; }
+.ev-main { font-size: 13px; }
+.approval { padding: 10px 12px; margin-bottom: 8px; }
+.pipe { margin: -2px 0 10px; padding: 6px 10px; }
+/* overlays */
+.menu { padding: 4px; border-radius: 10px; }
+.pal-in input { height: 40px; font-size: 14px; }
+.pal-item { height: 30px; }
+.toast { padding: 6px 12px; font-size: 13px; }
+@media (max-width: 600px) { main { padding: 12px 12px 48px; } }
