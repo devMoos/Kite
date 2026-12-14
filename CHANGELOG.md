@@ -4,6 +4,19 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Fixed
+
+- **A project whose `.kite` is a link works again.** Since 0.3.26 a `.kite` folder or `project.yaml` that was a link made every task in that project fail. A link that stays inside the workspace is followed, relative or absolute; one that leaves it is refused with an error that says so.
+- `POST /harness/init` answers 400 for a workspace that is a file, and never writes over a file that appeared in the meantime.
+
+### Security
+
+- **Project notes cannot pull a file of the machine into a prompt.** `KITE.md`, `AGENTS.md`, `CLAUDE.md`, `.kite/memory.md` and `.kite/progress.md` are read inside the workspace only: a link to a file elsewhere (a private key, say) is not followed. A protected path is left out, and secrets Kite knows are taken out of the notes.
+- **A read-only agent cannot change files.** A task addressed to `@verifier`, `@reviewer` or another agent marked read-only is refused every file write by the policy, whatever permission the run has. Commands still pass the gate as in the run's mode.
+- **The project's checks are not changed without a person.** A write to `.kite/project.yaml`, by a tool or by a command, always asks; a task that ends with that file changed says so.
+- The harness routes check a workspace against the folders of the key's tenant.
+
+
 ## [0.3.26] - 2026-12-14
 
 ### Added

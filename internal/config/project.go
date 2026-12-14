@@ -41,17 +41,9 @@ func ProjectDir(workspace string) string { return filepath.Join(workspace, ".kit
 // LoadProject reads .kite/project.yaml, returning an empty project if absent.
 func LoadProject(workspace string) (*Project, error) {
 	p := &Project{}
-	// the workspace is opened as a root: the file is read inside it, whatever
-	// the name of the workspace was
-	root, err := openWorkspace(workspace)
-	if errors.Is(err, os.ErrNotExist) {
-		return p, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	defer root.Close()
-	data, err := root.ReadFile(filepath.Join(".kite", "project.yaml"))
+	// the file is read inside the workspace opened as a root; a link is
+	// followed when it stays inside the workspace
+	data, err := ReadWorkspaceFile(workspace, filepath.Join(".kite", "project.yaml"))
 	if errors.Is(err, os.ErrNotExist) {
 		return p, nil
 	}
@@ -75,15 +67,6 @@ func SaveProject(workspace string, p *Project) error {
 		return err
 	}
 	return os.WriteFile(filepath.Join(dir, "project.yaml"), data, 0o644)
-}
-
-// openWorkspace opens a workspace as a root, so that a name is only ever
-// looked up inside it.
-func openWorkspace(workspace string) (*os.Root, error) {
-	if workspace == "" {
-		workspace = "."
-	}
-	return os.OpenRoot(workspace)
 }
 
 // DetectVerify guesses verification commands from files in the workspace.

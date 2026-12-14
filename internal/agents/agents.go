@@ -27,9 +27,9 @@ type Agent struct {
 	// Apps are the Composio toolkits the agent works with; empty for an
 	// agent that only works in the workspace.
 	Apps []string `json:"apps"`
-	// Permission is the permission the agent is meant to run with. It is a
-	// suggestion for the person starting the task: an agent never raises
-	// the permission of a run.
+	// Permission is the permission the agent is meant to run with. An
+	// agent never raises the permission of a run; one marked read-only
+	// narrows it: while a task is its, no file is changed.
 	Permission string `json:"permission"`
 	// Instructions are the agent's brief.
 	Instructions string `json:"-"`

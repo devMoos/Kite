@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/devmoos/kite/internal/config"
@@ -395,5 +396,47 @@ func TestFlagsThatRunProgramsAsk(t *testing.T) {
 		if v := e.Evaluate(Action{Kind: KindExec, Command: cmd}); v.Decision != Allow {
 			t.Errorf("%q: got %s (%s), want allow", cmd, v.Decision, v.Reason)
 		}
+	}
+}
+
+// The file that says how a project's work is checked is not changed without
+// a person, by a tool or by a command; reading it is as free as any file.
+// An engine narrowed for a read-only agent refuses every write.
+func TestProjectFileAndReadOnlyAgents(t *testing.T) {
+	e, ws := newEngine(t, WorkspaceWrite)
+	file := filepath.Join(ws, ".kite", "project.yaml")
+	if v := e.Evaluate(Action{Kind: KindWrite, Paths: []string{file}}); v.Decision != Ask {
+		t.Errorf("a write to the project file: %+v", v)
+	}
+	if v := e.Evaluate(Action{Kind: KindRead, Paths: []string{file}}); v.Decision != Allow {
+		t.Errorf("a read of the project file: %+v", v)
+	}
+	if v := e.Evaluate(Action{Kind: KindWrite, Paths: []string{filepath.Join(ws, ".kite", "progress.md")}}); v.Decision != Allow {
+		t.Errorf("a write to another file of the project: %+v", v)
+	}
+	for cmd, want := range map[string]Decision{
+		"cat .kite/project.yaml":                 Allow,
+		"grep verify .kite/project.yaml":         Allow,
+		"echo verify: > .kite/project.yaml":      Ask,
+		"git add .kite/project.yaml":             Ask,
+		"gofmt -w .kite/project.yaml":            Ask,
+		"echo done >> .kite/progress.md":         Allow,
+		"git checkout -b x ./.kite/project.yaml": Ask,
+	} {
+		if v := e.Evaluate(Action{Kind: KindExec, Command: cmd}); v.Decision != want {
+			t.Errorf("%s: %s (%s), want %s", cmd, v.Decision, v.Reason, want)
+		}
+	}
+	e.NoWrites("@reviewer")
+	v := e.Evaluate(Action{Kind: KindWrite, Paths: []string{filepath.Join(ws, "a.go")}})
+	if v.Decision != Deny || !strings.Contains(v.Reason, "@reviewer works read-only") {
+		t.Errorf("a write for a read-only agent: %+v", v)
+	}
+	if v := e.Evaluate(Action{Kind: KindRead, Paths: []string{filepath.Join(ws, "a.go")}}); v.Decision != Allow {
+		t.Errorf("a read for a read-only agent: %+v", v)
+	}
+	e.NoWrites("")
+	if v := e.Evaluate(Action{Kind: KindWrite, Paths: []string{filepath.Join(ws, "a.go")}}); v.Decision != Allow {
+		t.Errorf("a write after the limit is lifted: %+v", v)
 	}
 }

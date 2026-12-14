@@ -1,6 +1,7 @@
 package harness
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -136,5 +137,57 @@ func TestKitSuiteParses(t *testing.T) {
 		if !strings.Contains(string(data), want) {
 			t.Errorf("the suite lacks %q", want)
 		}
+	}
+}
+
+// Setup refuses a workspace that is a file, keeps a file that is there, and
+// writes through a link only when it stays inside the workspace.
+func TestSetupStaysInTheWorkspace(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "a-file")
+	if err := os.WriteFile(file, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Setup(file); !errors.Is(err, ErrNotFolder) {
+		t.Errorf("a file as the workspace: %v", err)
+	}
+	if _, err := Setup(filepath.Join(t.TempDir(), "nothing")); !errors.Is(err, ErrNotFolder) {
+		t.Errorf("a missing workspace: %v", err)
+	}
+
+	ws := t.TempDir()
+	if err := os.WriteFile(filepath.Join(ws, "KITE.md"), []byte("mine"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Setup(ws); err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(filepath.Join(ws, "KITE.md")); string(data) != "mine" {
+		t.Errorf("a file that was there was changed: %q", data)
+	}
+
+	// .kite as a link to a folder inside the workspace: written through
+	inside := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(inside, "shared"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(inside, "shared"), filepath.Join(inside, ".kite")); err != nil {
+		t.Skipf("no symbolic links here: %v", err)
+	}
+	if _, err := Setup(inside); err != nil {
+		t.Fatalf("a .kite linked inside the workspace: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(inside, "shared", "progress.md")); err != nil {
+		t.Error(err)
+	}
+	// .kite as a link out of the workspace: refused, nothing written there
+	out, elsewhere := t.TempDir(), t.TempDir()
+	if err := os.Symlink(elsewhere, filepath.Join(out, ".kite")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Setup(out); !errors.Is(err, config.ErrOutsideWorkspace) {
+		t.Errorf("a .kite linked out of the workspace: %v", err)
+	}
+	if left, _ := os.ReadDir(elsewhere); len(left) != 0 {
+		t.Errorf("%d files were written outside the workspace", len(left))
 	}
 }

@@ -2,6 +2,7 @@ package harness
 
 import (
 	"embed"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -46,6 +47,9 @@ func rules(verify []string, tc *config.Toolchain, hasTC bool) string {
 	return sb.String()
 }
 
+// ErrNotFolder is returned when the workspace cannot be opened as a folder.
+var ErrNotFolder = errors.New("the workspace is not a folder Kite can open")
+
 // Setup puts the superagent's files into a project: its rules, the checks,
 // a progress file, a memory file, a task template and a starting eval
 // suite. A file that is already there is never changed.
@@ -54,24 +58,40 @@ func Setup(workspace string) ([]Written, error) {
 	// written inside it: no name, however it was spelled, reaches outside.
 	root, err := os.OpenRoot(workspace)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: %v", ErrNotFolder, err)
 	}
 	defer root.Close()
 	var out []Written
-	put := func(rel, what string, content []byte) error {
-		if _, err := root.Stat(rel); err == nil {
-			out = append(out, Written{Path: filepath.ToSlash(rel), What: what})
-			return nil
+	put := func(name, what string, content []byte) error {
+		// a link on the way (a shared .kite, say) is followed when it stays
+		// inside the workspace, and refused when it does not
+		rel, err := config.ResolveInWorkspace(root, workspace, name)
+		if err != nil {
+			return err
 		}
 		if dir := filepath.Dir(rel); dir != "." {
 			if err := root.MkdirAll(dir, 0o755); err != nil {
 				return err
 			}
 		}
-		if err := root.WriteFile(rel, content, 0o644); err != nil {
+		// created only if it is not there: a file that appeared in the
+		// meantime is kept, like one that was there all along
+		f, err := root.OpenFile(rel, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+		if errors.Is(err, os.ErrExist) {
+			out = append(out, Written{Path: filepath.ToSlash(name), What: what})
+			return nil
+		}
+		if err != nil {
 			return err
 		}
-		out = append(out, Written{Path: filepath.ToSlash(rel), Created: true, What: what})
+		_, werr := f.Write(content)
+		if cerr := f.Close(); werr == nil {
+			werr = cerr
+		}
+		if werr != nil {
+			return werr
+		}
+		out = append(out, Written{Path: filepath.ToSlash(name), Created: true, What: what})
 		return nil
 	}
 	project, err := config.LoadProject(workspace)
