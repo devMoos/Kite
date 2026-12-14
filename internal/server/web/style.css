@@ -1865,6 +1865,38 @@ a.card:hover, .scard:hover { transform: translateY(-2px); }
 .td-cur { position: absolute; left: 0; top: 0; z-index: 5; opacity: 0; pointer-events: none; }
 .td-cur svg { display: block; }
 #help { font: 600 14px var(--mono); }
+.tour-side .tour-play { align-self: flex-start; margin: 12px 8px 0; display: inline-flex; align-items: center; gap: 6px; }
+.tour-play svg { width: 13px; height: 13px; }
+.td-time { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; }
+.td-time i { display: block; height: 100%; background: var(--blue); transform-origin: 0 50%; transform: scaleX(0); }
+.td-sw { flex: none; width: 34px; height: 20px; margin-left: 10px; padding: 2px; box-sizing: border-box; border-radius: 10px; background: var(--surface-3); transition: background .25s; }
+.td-sw i { display: block; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .3s var(--spring); }
+.td-sw.on { background: var(--green); }
+.td-sw.on i { transform: translateX(14px); }
+.td-bell { position: absolute; width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: var(--surface); box-shadow: var(--shadow); color: var(--muted); }
+.td-bell svg { width: 16px; height: 16px; transform-origin: 50% 10%; }
+.td-bell b { position: absolute; right: -5px; top: -5px; width: 16px; height: 16px; border-radius: 50%; display: grid; place-items: center; background: var(--red); color: #fff; font-size: 10px; transform: scale(0); }
+.td-big { display: block; margin-top: 2px; font-size: 54px; font-weight: 400; line-height: 1.05; letter-spacing: -.05em; font-variant-numeric: tabular-nums; }
+.td-mrow { display: flex; align-items: center; gap: 10px; margin-top: 10px; font-size: 12.5px; }
+.td-mrow span { width: 104px; }
+.td-mrow i { display: block; width: 0; height: 7px; border-radius: 3px; }
+.td-mrow em { margin-left: auto; color: var(--muted); font-style: normal; }
+.td-days { display: flex; align-items: flex-end; gap: 6px; height: 46px; margin-top: 14px; }
+.td-days i { flex: 1; border-radius: 4px 4px 2px 2px; background: var(--blue-soft); }
+.td-days i.hi { background: var(--blue); }
+/* the home page's start row */
+.start-row { width: 100%; max-width: 900px; margin: 28px auto 0; text-align: left; }
+.start-head { display: flex; align-items: center; justify-content: space-between; color: var(--faint); font-size: 12px; }
+.start-head .icon-btn { width: 24px; height: 24px; }
+.start-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px; margin-top: 4px; }
+.start-card { display: grid; grid-template-columns: 30px 1fr; column-gap: 10px; align-items: center; padding: 12px; border: 0; border-radius: 12px; background: var(--surface); box-shadow: var(--shadow); color: var(--text); font: inherit; text-align: left; text-decoration: none; cursor: pointer; transition: transform .35s var(--spring), box-shadow .25s var(--ease-out); }
+.start-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-lg); }
+.start-card:active { transform: scale(.985); }
+.start-ico { grid-row: span 2; width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; background: var(--surface-2); color: var(--muted); transition: background .25s, color .25s, transform .35s var(--spring); }
+.start-ico svg { width: 16px; height: 16px; }
+.start-card:hover .start-ico { background: var(--ink); color: var(--ink-text); transform: rotate(-6deg) scale(1.06); }
+.start-card b { font-weight: 500; }
+.start-card > span:last-child { color: var(--muted); font-size: 12.5px; line-height: 1.35; }
 @media (max-width: 760px) {
   .tour { grid-template-columns: minmax(0, 1fr); }
   .tour-side { display: none; }

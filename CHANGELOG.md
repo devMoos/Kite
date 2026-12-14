@@ -4,6 +4,22 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.3.31] - 2026-12-14
+
+### Added
+
+- **Two more lessons in the tutorial, and Play all.** *Let it work while you are away* (automations) and *Know what it costs* (stats and budgets) bring it to eight lessons. *Play all* goes through them like a film, a line under the demo shows where it is, and any step taken by hand stops it.
+- **Start here on the home page.** Four cards under the prompt open the tutorial, the Agents page, the Harness page and the trailer. One click hides them for good.
+- **The README shows the agents, the harness and the tutorial**, with pictures of each in light and dark.
+
+### Changed
+
+- **The trailer's verify scene has a second character.** A violet verifier arrives for the Verify step, looks the work over and hops when it holds. The poster in the README now shows an agent being picked by name.
+
+### Fixed
+
+- **The tutorial's Activity button opens Activity.** It pointed at a page that does not exist. The lesson about agents no longer says you can write your own; the agents are the 27 built in.
+
 ## [0.3.30] - 2026-12-14
 
 ### Fixed
@@ -358,7 +374,8 @@ The first published release.
 - **SDKs.** Go client in `pkg/client`; TypeScript SDK `@devmoos/kite-sdk`.
 - **Distribution.** Binaries for Linux, macOS and Windows (amd64, arm64); `kite.exe` with icon, version information and manifest; install scripts for shell and PowerShell; container image `ghcr.io/devmoos/kite`.
 
-[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.30...HEAD
+[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.31...HEAD
+[0.3.31]: https://github.com/devmoos/kite/compare/v0.3.30...v0.3.31
 [0.3.30]: https://github.com/devmoos/kite/compare/v0.3.29...v0.3.30
 [0.3.29]: https://github.com/devmoos/kite/compare/v0.3.28...v0.3.29
 [0.3.28]: https://github.com/devmoos/kite/compare/v0.3.27...v0.3.28

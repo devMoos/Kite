@@ -63,12 +63,37 @@ kite                              # interactive session (/diff /undo /cost /mode
 
 In **Settings**, paste an API key from any provider: Kite works out whose key it is, lists every model the key opens with its context, price and strengths, and picks a model for each tier. A model on your own server is added by its address, and so is a provider Kite does not recognize: give its address and Kite scans the models the key can use.
 
+New to Kite? The **?** at the bottom of the sidebar opens a tutorial: eight short lessons, each with an animated demo, and a button that takes you to the real place.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/tutorial-dark.png">
+  <img alt="The tutorial: a lesson about calling an agent by name, with an animated demo" src="docs/img/tutorial-light.png">
+</picture>
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/settings-dark.png">
   <img alt="Settings: paste any API key and Kite sets up its models" src="docs/img/settings-light.png">
 </picture>
 
 Other providers from the command line: `kite auth set openai|anthropic|gemini|openrouter|kimi|qwen|glm|…`. Environment variables such as `DEEPSEEK_API_KEY` and `OPENROUTER_API_KEY` work too.
+
+## Agents
+
+Kite comes with 27 agents, each a brief for one kind of work: `@debugger` reproduces a bug and fixes its cause, `@reviewer` reviews a change, `@tester` writes the missing tests, `@security` audits, `@pr` and `@issues` work with GitHub. Start a task with `@` and a name and it runs under that brief; the permission of the task stays as you set it. `@superagent` owns one task from understanding it to verified completion, in small committed steps with evidence for every claim. A project can make one of them its default with `agent:` in `.kite/project.yaml`.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/agents-dark.png">
+  <img alt="The Agents page: the superagent form and the built-in agents" src="docs/img/agents-light.png">
+</picture>
+
+A task does not end as done on the agent's word. Acceptance criteria written as commands are run by Kite itself, a `@verifier` judges the result without the author's account, and a denial is final for the rest of the run.
+
+**The harness.** What a project gives its agents decides how well they work: rules (`KITE.md`), checks, skills, memory, evals and limits. The Harness page checks all 17 layers and writes the missing files with one button; `kite eval` runs the project's own tasks and keeps a baseline. [docs/HARNESS.md](docs/HARNESS.md)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/harness-dark.png">
+  <img alt="The Harness page: every layer of a project checked" src="docs/img/harness-light.png">
+</picture>
 
 ## What it can do
 

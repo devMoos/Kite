@@ -1,4 +1,4 @@
-// The tutorial: six short lessons, each with an animated demo drawn from the
+// The tutorial: eight short lessons, each with an animated demo drawn from the
 // page's own parts (no video, works offline). A demo is a function of time, so
 // it loops, can be stopped, and stands still under reduced motion.
 "use strict";
@@ -89,7 +89,7 @@ const TOUR = [
   },
   {
     title: "Call an agent by name",
-    text: "Type @ and a name, and the task runs under that agent's brief: @debugger finds a cause, @reviewer reviews a change, @superagent owns a task until it is verified. The Agents page lists all of them, and you can write your own.",
+    text: "Type @ and a name, and the task runs under that agent's brief: @debugger finds a cause, @reviewer reviews a change, @superagent owns a task until it is verified. The Agents page lists all 27 of them.",
     go: ["Open Agents", "#/agents"], secs: 8,
     build(stage) {
       const REST = "fix the failing signup test";
@@ -120,7 +120,7 @@ const TOUR = [
   {
     title: "It asks before it goes too far",
     text: "Anything outside the permission you set stops and waits for you: a command that is not on the allow list, a push, a file outside the project. Allow it once, always, or deny it. Every decision is written to Activity.",
-    go: ["Open Activity", "#/activity"], secs: 7,
+    go: ["Open Activity", "#/audit"], secs: 7,
     build(stage) {
       const allow = tBox("td-btn", "", "Allow once");
       const ok = tBox("td-line", "", h("span", { class: "td-dot" }, tCheck()), h("span", {}, "Allowed once · written to ", h("b", {}, "Activity")));
@@ -165,6 +165,55 @@ const TOUR = [
     },
   },
   {
+    title: "Let it work while you are away",
+    text: "An automation runs a task on a schedule or when a webhook arrives: the tests every night, a summary every morning, a fix when CI fails. It runs with its own budget and never above the permission you gave it, and the result waits in your notifications.",
+    go: ["Open Automations", "#/automations"], secs: 7,
+    build(stage) {
+      const sw = h("span", { class: "td-sw" }, h("i", {}));
+      const state = h("span", { class: "td-sub", style: "margin:0" }, "Off");
+      const next = tBox("td-line", "", h("span", { class: "td-dot" }, tCheck()), h("span", {}, "Next run tonight at ", h("b", {}, "02:00"), " · budget $1.00"));
+      const bell = tBox("td-bell", "left:478px;top:22px", icon("bell"), h("b", {}, "1"));
+      const note = tBox("td-pill", "left:250px;top:262px", h("i", { class: "td-live", style: "background:var(--green)" }), "nightly-tests finished · 42 passed");
+      stage.append(tBox("td-card", "left:70px;top:58px;width:460px",
+        tBox("td-row", "gap:12px", h("span", { class: "td-shield", style: "margin:0;background:var(--blue-soft);color:var(--blue)" }, icon("clock")),
+          h("div", { style: "flex:1" }, h("b", { class: "td-h" }, "nightly-tests"), h("div", { class: "td-sub" }, "Weekdays at 02:00 · signup")), state, sw),
+        tBox("td-term", "", h("span", {}, "task "), "Run the tests. If any fail, find the cause."), next), bell, note);
+      const cur = tPointer(stage, [[1.2, 520, 310], [2.0, 492, 96], [3.2, 540, 180]], [2.2]);
+      return (t) => {
+        const on = t > 2.22; sw.classList.toggle("on", on); state.textContent = on ? "On" : "Off";
+        tShow(next, t, 2.5);
+        tShow(note, t, 4.3, 10);
+        const k = tPop((t - 4.3) / .6); bell.lastChild.style.transform = `scale(${t > 4.3 ? k.toFixed(3) : 0})`;
+        bell.firstChild.style.transform = `rotate(${(t > 4.3 ? Math.sin((t - 4.3) * 18) * 14 * Math.exp(-3 * (t - 4.3)) : 0).toFixed(1)}deg)`;
+        cur(t);
+      };
+    },
+  },
+  {
+    title: "Know what it costs",
+    text: "Kite routes each step to the cheapest model that can do it and counts every token. Stats shows what you spent, how many tasks were verified and which model did the work; a daily and a per-task budget stop a run before it gets expensive.",
+    go: ["Open Stats", "#/stats"], secs: 7,
+    build(stage) {
+      const big = h("b", { class: "td-big" }, "$0.000"), kv = h("div", { class: "td-sub" });
+      const b1 = h("i", { style: "background:var(--blue)" }), b2 = h("i", { style: "background:var(--green)" });
+      const DAYS = [.3, .55, .2, .8, .45, 1, .6];
+      const bars = DAYS.map((v, i) => h("i", { class: i === 5 ? "hi" : "" }));
+      stage.append(tBox("td-card", "left:70px;top:30px;width:460px",
+        h("div", { class: "td-sub", style: "margin:0" }, "This week"), big, kv,
+        tBox("td-mrow", "", h("span", {}, "deepseek-flash"), b1, h("em", {}, "7 tasks · $0.012")),
+        tBox("td-mrow", "", h("span", {}, "deepseek-pro"), b2, h("em", {}, "2 tasks · $0.042")),
+        tBox("td-days", "", ...bars)));
+      return (t) => {
+        const k = tOut((t - .5) / 1.8);
+        big.textContent = "$" + (0.054 * k).toFixed(3);
+        kv.textContent = `${Math.round(9 * k)} tasks · ${Math.round(89 * k)}% verified · 4m 10s of work`;
+        b1.style.width = (150 * tOut((t - 1.2) / 1)).toFixed(1) + "px";
+        b2.style.width = (44 * tOut((t - 1.4) / 1)).toFixed(1) + "px";
+        bars.forEach((b, i) => { b.style.height = (DAYS[i] * 44 * tPop((t - 1.6 - i * .07) / .9)).toFixed(1) + "px"; });
+      };
+    },
+  },
+  {
     title: "Set the project up once",
     text: "The Harness page checks what a project gives its agents: rules, tools, memory, checks, evals and limits. One button writes the missing files (KITE.md, .kite/project.yaml) so every later task starts from the same ground.",
     go: ["Open Harness", "#/harness"], secs: 7.5,
@@ -193,20 +242,32 @@ const TOUR = [
 function openTour(first = 0) {
   if (document.querySelector(".tour-back")) return;
   localStorage.setItem("kite_tour", "1");
-  let at = tClamp(first, 0, TOUR.length - 1), raf = 0, frame = null, t0 = 0;
+  let at = tClamp(first, 0, TOUR.length - 1), raf = 0, frame = null, t0 = 0, last = 0, auto = false;
   const stage = h("div", { class: "td-stage", "aria-hidden": "true" });
   const fit = h("div", { class: "td-fit" }, stage);
   const title = h("h3", {}), text = h("p", {}), count = h("span", { class: "tour-n" });
   const nav = h("div", { class: "tour-nav", role: "tablist", "aria-label": "Lessons" });
-  const back = h("button", { type: "button", class: "btn", onclick: () => show(at - 1) }, "Back");
-  const next = h("button", { type: "button", class: "btn primary", onclick: () => (at === TOUR.length - 1 ? close() : show(at + 1)) });
+  const back = h("button", { type: "button", class: "btn", onclick: () => { setAuto(false); show(at - 1); } }, "Back");
+  const next = h("button", { type: "button", class: "btn primary", onclick: () => { setAuto(false); if (at === TOUR.length - 1) close(); else show(at + 1); } });
   const go = h("button", { type: "button", class: "btn", onclick: () => { const [, href] = TOUR[at].go; close(); location.hash = href; if (href === "#/") setTimeout(() => document.querySelector(".prompt textarea")?.focus(), 120); } });
   const replay = h("button", { type: "button", class: "icon-btn td-replay", title: "Play again", "aria-label": "Play the demo again", onclick: () => { t0 = performance.now(); if (reduced) draw(TOUR[at].secs - .01); } }, icon("undo"));
 
-  const draw = (t) => { if (frame) frame(t); };
+  const bar = h("i", {});
+  const play = h("button", { type: "button", class: "btn small tour-play", "aria-pressed": "false", onclick: () => setAuto(!auto, true) });
+  // "Play all" goes through the lessons like a film; any step taken by hand stops it
+  function setAuto(on, restart) {
+    auto = on && !reduced;
+    play.replaceChildren(icon(auto ? "stop" : "window"), auto ? "Stop" : "Play all");
+    play.setAttribute("aria-pressed", String(auto));
+    if (auto && restart) show(at === TOUR.length - 1 ? 0 : at);
+  }
+  const draw = (t) => { if (frame) frame(t); bar.style.transform = `scaleX(${tClamp(t / TOUR[at].secs).toFixed(4)})`; };
   const tick = (now) => {
     const d = TOUR[at], t = ((now - t0) / 1000) % (d.secs + 1.2); // a short hold before the loop starts again
-    draw(Math.min(t, d.secs));
+    if (auto && t < last) { // the demo ended: on to the next lesson
+      last = 0;
+      if (at < TOUR.length - 1) show(at + 1); else setAuto(false);
+    } else { last = t; draw(Math.min(t, d.secs)); }
     raf = requestAnimationFrame(tick);
   };
   function show(i) {
@@ -220,30 +281,31 @@ function openTour(first = 0) {
     next.textContent = at === TOUR.length - 1 ? "Finish" : "Next";
     go.replaceChildren(d.go[0]);
     [...nav.children].forEach((b, n) => { b.classList.toggle("on", n === at); b.classList.toggle("seen", n < at); b.setAttribute("aria-selected", n === at ? "true" : "false"); });
-    t0 = performance.now();
+    t0 = performance.now(); last = 0;
     draw(reduced ? d.secs - .01 : 0);
   }
-  TOUR.forEach((d, n) => nav.append(h("button", { type: "button", role: "tab", class: "tour-step", onclick: () => show(n) }, h("i", {}, String(n + 1)), h("span", {}, d.title))));
+  TOUR.forEach((d, n) => nav.append(h("button", { type: "button", role: "tab", class: "tour-step", onclick: () => { setAuto(false); show(n); } }, h("i", {}, String(n + 1)), h("span", {}, d.title))));
 
   const size = () => { const k = fit.clientWidth / TOUR_W; stage.style.transform = `scale(${k.toFixed(4)})`; fit.style.height = (TOUR_H * k).toFixed(1) + "px"; };
   const ro = new ResizeObserver(size);
   const key = (e) => {
     if (e.key === "Escape") close();
-    else if (e.key === "ArrowRight") show(at + 1);
-    else if (e.key === "ArrowLeft") show(at - 1);
+    else if (e.key === "ArrowRight") { setAuto(false); show(at + 1); }
+    else if (e.key === "ArrowLeft") { setAuto(false); show(at - 1); }
   };
   function close() { cancelAnimationFrame(raf); ro.disconnect(); document.removeEventListener("keydown", key); wrap.remove(); }
   const wrap = h("div", { class: "tour-back", onmousedown: (e) => { if (e.target === wrap) close(); } },
     h("div", { class: "tour", role: "dialog", "aria-label": "Kite tutorial" },
-      h("div", { class: "tour-side" }, h("b", { class: "tour-h" }, "Learn Kite"), h("span", { class: "tour-sub" }, "Six short lessons, about a minute."), nav),
+      h("div", { class: "tour-side" }, h("b", { class: "tour-h" }, "Learn Kite"), h("span", { class: "tour-sub" }, "Eight short lessons, about a minute."), nav, h("span", { style: "flex:1" }), reduced ? null : play),
       h("div", { class: "tour-main" },
-        h("div", { class: "td-wrap" }, fit, replay),
+        h("div", { class: "td-wrap" }, fit, replay, h("div", { class: "td-time" }, bar)),
         h("div", { class: "tour-body" }, title, text),
         h("div", { class: "tour-foot" }, count, go, h("span", { style: "flex:1" }), back, next)),
       h("button", { type: "button", class: "icon-btn tour-x", title: "Close", "aria-label": "Close the tutorial", onclick: close }, icon("x"))));
   document.body.append(wrap);
   ro.observe(fit); size();
   document.addEventListener("keydown", key);
+  setAuto(false);
   show(at);
   next.focus();
   if (!reduced) raf = requestAnimationFrame(tick);
