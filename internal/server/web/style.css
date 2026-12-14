@@ -1865,6 +1865,11 @@ a.card:hover, .scard:hover { transform: translateY(-2px); }
 .td-cur { position: absolute; left: 0; top: 0; z-index: 5; opacity: 0; pointer-events: none; }
 .td-cur svg { display: block; }
 #help { font: 600 14px var(--mono); }
+.glass-mark { display: block; flex: none; user-select: none; filter: drop-shadow(0 10px 12px rgba(20, 60, 140, .22)); animation: glassFloat 5s ease-in-out infinite; }
+.tour-side .glass-mark { margin: -6px 0 6px 2px; }
+.onb-top .glass-mark { margin: -10px -6px -10px -10px; }
+@keyframes glassFloat { 0%, 100% { transform: translateY(0) rotate(-2deg); } 50% { transform: translateY(-4px) rotate(2deg); } }
+@media (prefers-reduced-motion: reduce) { .glass-mark { animation: none; } }
 .tour-side .tour-play { align-self: flex-start; margin: 12px 8px 0; display: inline-flex; align-items: center; gap: 6px; }
 .tour-play svg { width: 13px; height: 13px; }
 .td-time { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; }

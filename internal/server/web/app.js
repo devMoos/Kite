@@ -397,7 +397,7 @@ async function paintRecent(activeId) {
 
 window.addEventListener("hashchange", route);
 $("#brand-word").replaceChildren(mark(22), wordmark());
-$("#login-mark").replaceChildren(mark(44));
+$("#login-mark").replaceChildren(glassMark(84));
 fetch("/api/health").then(r => r.json()).then(j => { $("#version").textContent = "v" + String(j.version).replace(/^v/, ""); }).catch(() => {});
 
 async function route() {
@@ -1396,7 +1396,7 @@ const TRAILER_CUT = "8";
 function openTrailer() {
   if (document.querySelector(".trailer-back")) return;
   localStorage.setItem("kite_trailer", TRAILER_CUT);
-  const v = h("video", { src: "trailer.mp4?v=9", playsinline: true, controls: true, preload: "auto", "aria-label": "Kite trailer" });
+  const v = h("video", { src: "trailer.mp4?v=10", playsinline: true, controls: true, preload: "auto", "aria-label": "Kite trailer" });
   v.muted = true;
   if (!reduced) v.play().catch(() => {});
   const soundLabel = h("span", {}, "Sound on");
@@ -1425,7 +1425,7 @@ async function renderWelcome(needKey) {
   const n = needKey ? 1 : 2;
   const STEPS = ["Model", "Project", "First task"];
   const head = (title, sub) => [
-    h("div", { class: "onb-top" }, mark(40),
+    h("div", { class: "onb-top" }, glassMark(64),
       h("ol", { class: "onb-steps", "aria-label": `Step ${n} of ${total}` }, ...STEPS.map((s, i) =>
         h("li", { class: i + 1 < n ? "done" : i + 1 === n ? "on" : "" }, h("i", {}, i + 1 < n ? icon("check") : String(i + 1)), s)))),
     h("h1", {}, title),

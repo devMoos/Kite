@@ -4,6 +4,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.3.32] - 2026-12-14
+
+### Changed
+
+- **The mascot in glass.** In the trailer the Kite mascot is now frosted glass with a blue glow inside, a milky rim and dark eyes, rendered in 3D with real refraction and lit by photographed studios (CC0 lighting maps from Poly Haven). The same render, as a still, is the mark on the sign-in screen, the welcome steps and the tutorial, and sits at the top of the README. The small mark in the sidebar and the agents' faces stay flat.
+
 ## [0.3.31] - 2026-12-14
 
 ### Added
@@ -374,7 +380,8 @@ The first published release.
 - **SDKs.** Go client in `pkg/client`; TypeScript SDK `@devmoos/kite-sdk`.
 - **Distribution.** Binaries for Linux, macOS and Windows (amd64, arm64); `kite.exe` with icon, version information and manifest; install scripts for shell and PowerShell; container image `ghcr.io/devmoos/kite`.
 
-[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.31...HEAD
+[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.32...HEAD
+[0.3.32]: https://github.com/devmoos/kite/compare/v0.3.31...v0.3.32
 [0.3.31]: https://github.com/devmoos/kite/compare/v0.3.30...v0.3.31
 [0.3.30]: https://github.com/devmoos/kite/compare/v0.3.29...v0.3.30
 [0.3.29]: https://github.com/devmoos/kite/compare/v0.3.28...v0.3.29

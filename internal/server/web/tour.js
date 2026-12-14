@@ -296,7 +296,7 @@ function openTour(first = 0) {
   function close() { cancelAnimationFrame(raf); ro.disconnect(); document.removeEventListener("keydown", key); wrap.remove(); }
   const wrap = h("div", { class: "tour-back", onmousedown: (e) => { if (e.target === wrap) close(); } },
     h("div", { class: "tour", role: "dialog", "aria-label": "Kite tutorial" },
-      h("div", { class: "tour-side" }, h("b", { class: "tour-h" }, "Learn Kite"), h("span", { class: "tour-sub" }, "Eight short lessons, about a minute."), nav, h("span", { style: "flex:1" }), reduced ? null : play),
+      h("div", { class: "tour-side" }, glassMark(72), h("b", { class: "tour-h" }, "Learn Kite"), h("span", { class: "tour-sub" }, "Eight short lessons, about a minute."), nav, h("span", { style: "flex:1" }), reduced ? null : play),
       h("div", { class: "tour-main" },
         h("div", { class: "td-wrap" }, fit, replay, h("div", { class: "td-time" }, bar)),
         h("div", { class: "tour-body" }, title, text),

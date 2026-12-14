@@ -1,3 +1,5 @@
+<img src="docs/img/mascot-glass.png" alt="" width="96" align="right">
+
 # Kite
 
 [![CI](https://github.com/devmoos/kite/actions/workflows/ci.yml/badge.svg)](https://github.com/devmoos/kite/actions/workflows/ci.yml)
