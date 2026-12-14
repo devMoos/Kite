@@ -1701,3 +1701,84 @@ input:not([type]), input[type="text"], input[type="search"], input[type="passwor
 .hz-next { display: flex; gap: 4px; margin-top: 3px; font-size: 12px; }
 .hz-next svg { flex: none; width: 13px; height: 13px; margin-top: 2px; color: var(--muted); }
 .hz-foot { margin-top: 12px; font-size: 12px; }
+
+/* ---------- superagent: the task as a contract ---------- */
+.sf { margin: 0 0 18px; padding: 14px; border-radius: 12px; background: var(--surface); box-shadow: 0 0 0 1px var(--line); animation: rise .45s var(--ease-out) both; }
+.sf-head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.sf-head > div { flex: 1; min-width: 0; }
+.sf-head b { font-weight: 500; }
+.sf-head .muted { font-size: 12px; }
+.sf-face { position: relative; flex: none; width: 34px; height: 34px; }
+.sf-face i { position: absolute; inset: 0; border-radius: 12px; box-shadow: 0 0 0 1.5px var(--blue); opacity: 0; animation: sfPulse 3.2s var(--ease-out) infinite; }
+.sf-face i + i { animation-delay: 1.6s; }
+@keyframes sfPulse { 0% { opacity: .7; transform: scale(.8); } 60%, 100% { opacity: 0; transform: scale(1.7); } }
+.sf-grid, .sf-more { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }
+.sf-more { padding-top: 8px; }
+.sf-row { display: flex; flex-direction: column; gap: 4px; min-width: 0; animation: rise .4s var(--ease-out) both; animation-delay: calc(var(--i) * 40ms); }
+.sf-row > span { color: var(--muted); font-size: 11px; letter-spacing: .02em; }
+.sf-in { width: 100%; min-height: 30px; padding: 6px 10px; border: 0; border-radius: 8px; background: var(--bg); box-shadow: 0 0 0 1px var(--line-strong); color: var(--text); font: inherit; outline: none; resize: vertical; transition: box-shadow .2s ease; }
+.sf-in:focus { box-shadow: 0 0 0 2px var(--ink); }
+.sf-foot { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+.btn.ghost { background: transparent; box-shadow: none; color: var(--muted); }
+.btn.ghost:hover { background: var(--surface-2); color: var(--text); }
+@media (max-width: 720px) { .sf-grid, .sf-more { grid-template-columns: 1fr; } }
+/* harness: the score */
+.hz-score { position: relative; flex: none; width: 40px; height: 40px; display: grid; place-items: center; }
+.hz-score svg { position: absolute; inset: 0; transform: rotate(-90deg); }
+.hz-score circle { fill: none; stroke-width: 3.5; stroke-linecap: round; }
+.hz-score .t { stroke: var(--line-strong); }
+.hz-score .f { stroke: var(--green); animation: hzRing 1s var(--ease-out) both; }
+@keyframes hzRing { from { stroke-dasharray: 0 100; } }
+.hz-score b { position: relative; font: 500 13px var(--mono); }
+.hz-row { transition: background .2s ease; }
+.hz-row:hover { background: var(--surface-2); }
+.hz-row.missing .hz-n { color: var(--red); }
+
+/* ---------- more motion ---------- */
+/* rows and list items arrive one after another */
+tbody tr { animation: rise .4s var(--ease-out) both; }
+tbody tr:nth-child(1) { animation-delay: 20ms; } tbody tr:nth-child(2) { animation-delay: 45ms; } tbody tr:nth-child(3) { animation-delay: 70ms; }
+tbody tr:nth-child(4) { animation-delay: 95ms; } tbody tr:nth-child(5) { animation-delay: 120ms; } tbody tr:nth-child(6) { animation-delay: 145ms; }
+tbody tr:nth-child(7) { animation-delay: 170ms; } tbody tr:nth-child(8) { animation-delay: 195ms; } tbody tr:nth-child(n+9) { animation-delay: 220ms; }
+.side-recent > * { animation: slideIn .4s var(--ease-out) both; }
+.side-recent > :nth-child(2) { animation-delay: 30ms; } .side-recent > :nth-child(3) { animation-delay: 60ms; } .side-recent > :nth-child(4) { animation-delay: 90ms; }
+.side-recent > :nth-child(5) { animation-delay: 120ms; } .side-recent > :nth-child(n+6) { animation-delay: 150ms; }
+@keyframes slideIn { from { opacity: 0; transform: translateX(-6px); } }
+/* what can be pressed answers the pointer */
+.side-nav a svg, .side-recent a .agent-ico { transition: transform .3s var(--spring); }
+.side-nav a:hover svg { transform: translateX(1.5px) scale(1.08); }
+.side-recent a:hover .agent-ico { transform: scale(1.18) rotate(-8deg); }
+.brand { display: inline-flex; transition: transform .35s var(--spring); }
+.brand:hover { transform: rotate(-3deg) scale(1.04); }
+.btn:active, .dock-chip:active, .gchip:active { transform: scale(.96); }
+.card, .scard, .picker-item { transition: transform .3s var(--spring), box-shadow .25s ease, background .2s ease; }
+a.card:hover, .scard:hover { transform: translateY(-2px); }
+.new-task svg { transition: transform .4s var(--spring); }
+.new-task:hover svg { transform: rotate(90deg); }
+/* the faces on the home page float, each at its own pace */
+.hero .agent-av a .agent-ico, .hero .agent-av .mark { animation: floaty 4.2s ease-in-out infinite; animation-delay: calc(var(--i, 0) * -900ms); }
+@keyframes floaty { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+/* the prompt wakes up when it gets the focus */
+.prompt:focus-within { animation: promptWake .5s var(--ease-out); }
+@keyframes promptWake { 0% { transform: scale(.995); } 60% { transform: scale(1.003); } 100% { transform: none; } }
+.send:not(:disabled) svg { transition: transform .3s var(--spring); }
+.send:not(:disabled):hover svg { transform: translateY(-2px); }
+.send:not(:disabled):active { transform: scale(.9); }
+/* figures and headings settle into place */
+.page-head h1, .hero h1 { animation: settle .55s var(--ease-out) both; }
+@keyframes settle { from { opacity: 0; transform: translateY(6px); letter-spacing: -.01em; } }
+.hs b { display: inline-block; font-variant-numeric: tabular-nums; }
+.home-stats:hover .hs b { animation: nudgeUp .4s var(--spring); }
+@keyframes nudgeUp { 40% { transform: translateY(-2px); } }
+/* sections below the fold rise as they are scrolled to */
+@supports (animation-timeline: view()) {
+  main .card, .hz-row, .agent-card { animation-timeline: view(); animation-range: entry 0% entry 60%; animation-name: reveal; animation-duration: 1ms; animation-fill-mode: both; animation-delay: 0s; }
+  @keyframes reveal { from { opacity: .0; transform: translateY(10px); } }
+}
+/* a task that is running breathes */
+.status-dot.running, .dot.running, .side-recent .live { animation: breathe 1.6s ease-in-out infinite; }
+@keyframes breathe { 50% { opacity: .45; transform: scale(.85); } }
+@media (prefers-reduced-motion: reduce) {
+  main .card, .hz-row, .agent-card { animation-timeline: auto; animation-name: none; opacity: 1; transform: none; }
+  .agent-strip .agent-track { animation: none; }
+}

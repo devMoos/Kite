@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/devmoos/kite/internal/config"
 )
 
@@ -48,17 +50,25 @@ func rules(verify []string, tc *config.Toolchain, hasTC bool) string {
 // a progress file, a memory file, a task template and a starting eval
 // suite. A file that is already there is never changed.
 func Setup(workspace string) ([]Written, error) {
+	// The workspace is opened as a root, and every file is looked up and
+	// written inside it: no name, however it was spelled, reaches outside.
+	root, err := os.OpenRoot(workspace)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
 	var out []Written
 	put := func(rel, what string, content []byte) error {
-		full := filepath.Join(workspace, rel)
-		if _, err := os.Stat(full); err == nil {
+		if _, err := root.Stat(rel); err == nil {
 			out = append(out, Written{Path: filepath.ToSlash(rel), What: what})
 			return nil
 		}
-		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
-			return err
+		if dir := filepath.Dir(rel); dir != "." {
+			if err := root.MkdirAll(dir, 0o755); err != nil {
+				return err
+			}
 		}
-		if err := os.WriteFile(full, content, 0o644); err != nil {
+		if err := root.WriteFile(rel, content, 0o644); err != nil {
 			return err
 		}
 		out = append(out, Written{Path: filepath.ToSlash(rel), Created: true, What: what})
@@ -76,15 +86,13 @@ func Setup(workspace string) ([]Written, error) {
 	hasTC := tc != nil
 
 	// the checks: written down once, so they do not depend on detection
-	projectFile := filepath.Join(".kite", "project.yaml")
-	if _, err := os.Stat(filepath.Join(workspace, projectFile)); err == nil {
-		out = append(out, Written{Path: filepath.ToSlash(projectFile), What: "the checks that say when work is done"})
-	} else {
-		project.Verify = verify
-		if err := config.SaveProject(workspace, project); err != nil {
-			return nil, err
-		}
-		out = append(out, Written{Path: filepath.ToSlash(projectFile), Created: true, What: "the checks that say when work is done"})
+	project.Verify = verify
+	data, err := yaml.Marshal(project)
+	if err != nil {
+		return nil, err
+	}
+	if err := put(filepath.Join(".kite", "project.yaml"), "the checks that say when work is done", data); err != nil {
+		return nil, err
 	}
 	if err := put("KITE.md", "the rules of the project", []byte(rules(verify, tc, hasTC))); err != nil {
 		return nil, err
