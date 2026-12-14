@@ -1277,9 +1277,26 @@ async function renderHome() {
       pb.el,
       offer,
       sessions.length ? h("div", { class: "home-bar" }, moreBtn) : null,
-      stats),
+      stats,
+      startRow()),
     ...(sessions.length ? [more] : []));
   pb.focus();
+}
+
+// Four ways in for someone new, under the prompt until it is hidden.
+function startRow() {
+  if (localStorage.getItem("kite_start") === "0") return null;
+  const card = (ico, title, text, go) => h(typeof go === "string" ? "a" : "button", typeof go === "string" ? { class: "start-card", href: go } : { class: "start-card", type: "button", onclick: go },
+    h("span", { class: "start-ico" }, icon(ico)), h("b", {}, title), h("span", {}, text));
+  const row = h("div", { class: "start-row rise" },
+    h("div", { class: "start-head" }, h("span", {}, "Start here"),
+      h("button", { type: "button", class: "icon-btn", title: "Hide", "aria-label": "Hide these cards", onclick: () => { localStorage.setItem("kite_start", "0"); row.remove(); } }, icon("x"))),
+    h("div", { class: "start-grid" },
+      card("spark", "Tutorial", "Eight short lessons with animated demos", () => openTour()),
+      card("bot", "Agents", "27 built in. Call one with @ and its name", "#/agents"),
+      card("layers", "Harness", "Check what this project gives its agents", "#/harness"),
+      card("window", "Trailer", "Kite in 54 seconds, with sound", openTrailer)));
+  return row;
 }
 
 // The models Kite can use right now, as a row of logos under the home title:
@@ -1379,7 +1396,7 @@ const TRAILER_CUT = "8";
 function openTrailer() {
   if (document.querySelector(".trailer-back")) return;
   localStorage.setItem("kite_trailer", TRAILER_CUT);
-  const v = h("video", { src: "trailer.mp4?cut=" + TRAILER_CUT, playsinline: true, controls: true, preload: "auto", "aria-label": "Kite trailer" });
+  const v = h("video", { src: "trailer.mp4?v=9", playsinline: true, controls: true, preload: "auto", "aria-label": "Kite trailer" });
   v.muted = true;
   if (!reduced) v.play().catch(() => {});
   const soundLabel = h("span", {}, "Sound on");
