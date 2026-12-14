@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.3.26] - 2026-12-14
+
 ### Added
 
 - **The superagent in the dashboard.** Agents has a form that writes a task as a contract (goal, acceptance, constraints, out of scope, what to do when blocked) and addresses it to `@superagent`. Harness shows a score and a button that sets the project up (`POST /harness/init`, only from the machine Kite runs on).
@@ -304,7 +306,8 @@ The first published release.
 - **SDKs.** Go client in `pkg/client`; TypeScript SDK `@devmoos/kite-sdk`.
 - **Distribution.** Binaries for Linux, macOS and Windows (amd64, arm64); `kite.exe` with icon, version information and manifest; install scripts for shell and PowerShell; container image `ghcr.io/devmoos/kite`.
 
-[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.25...HEAD
+[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.26...HEAD
+[0.3.26]: https://github.com/devmoos/kite/compare/v0.3.25...v0.3.26
 [0.3.25]: https://github.com/devmoos/kite/compare/v0.3.24...v0.3.25
 [0.3.24]: https://github.com/devmoos/kite/compare/v0.3.23...v0.3.24
 [0.3.23]: https://github.com/devmoos/kite/compare/v0.3.22...v0.3.23
