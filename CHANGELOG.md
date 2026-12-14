@@ -4,6 +4,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Fixed
+
+- **Garbled characters in the dashboard.** In 0.3.29 the dashboard's script was saved in the wrong encoding, so separators and symbols showed as "Â·" and similar on every page. The file is plain UTF-8 again, and a test keeps the dashboard's files that way.
+- **Dates and numbers are in English.** They followed the language of the system, so an English page showed dates and thousands separators in another language's form. The 12 or 24 hour clock still follows the system.
+
 ## [0.3.29] - 2026-12-14
 
 ### Added
