@@ -882,11 +882,13 @@ func (s *Server) harnessInit(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "workspace is required and must be a folder Kite may work in")
 		return
 	}
-	if info, err := os.Stat(req.Workspace); err != nil || !info.IsDir() {
+	// Setup opens the workspace as a root and writes only inside it; a
+	// workspace that is not a folder fails there
+	files, err := harness.Setup(req.Workspace)
+	if errors.Is(err, os.ErrNotExist) {
 		writeErr(w, 400, "workspace is not a folder")
 		return
 	}
-	files, err := harness.Setup(req.Workspace)
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
