@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.3.30] - 2026-12-14
+
 ### Fixed
 
 - **Garbled characters in the dashboard.** In 0.3.29 the dashboard's script was saved in the wrong encoding, so separators and symbols showed as "Â·" and similar on every page. The file is plain UTF-8 again, and a test keeps the dashboard's files that way.
@@ -356,7 +358,8 @@ The first published release.
 - **SDKs.** Go client in `pkg/client`; TypeScript SDK `@devmoos/kite-sdk`.
 - **Distribution.** Binaries for Linux, macOS and Windows (amd64, arm64); `kite.exe` with icon, version information and manifest; install scripts for shell and PowerShell; container image `ghcr.io/devmoos/kite`.
 
-[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.29...HEAD
+[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.30...HEAD
+[0.3.30]: https://github.com/devmoos/kite/compare/v0.3.29...v0.3.30
 [0.3.29]: https://github.com/devmoos/kite/compare/v0.3.28...v0.3.29
 [0.3.28]: https://github.com/devmoos/kite/compare/v0.3.27...v0.3.28
 [0.3.27]: https://github.com/devmoos/kite/compare/v0.3.26...v0.3.27
