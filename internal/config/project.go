@@ -41,7 +41,17 @@ func ProjectDir(workspace string) string { return filepath.Join(workspace, ".kit
 // LoadProject reads .kite/project.yaml, returning an empty project if absent.
 func LoadProject(workspace string) (*Project, error) {
 	p := &Project{}
-	data, err := os.ReadFile(filepath.Join(ProjectDir(workspace), "project.yaml"))
+	// the workspace is opened as a root: the file is read inside it, whatever
+	// the name of the workspace was
+	root, err := openWorkspace(workspace)
+	if errors.Is(err, os.ErrNotExist) {
+		return p, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	data, err := root.ReadFile(filepath.Join(".kite", "project.yaml"))
 	if errors.Is(err, os.ErrNotExist) {
 		return p, nil
 	}
@@ -67,10 +77,24 @@ func SaveProject(workspace string, p *Project) error {
 	return os.WriteFile(filepath.Join(dir, "project.yaml"), data, 0o644)
 }
 
+// openWorkspace opens a workspace as a root, so that a name is only ever
+// looked up inside it.
+func openWorkspace(workspace string) (*os.Root, error) {
+	if workspace == "" {
+		workspace = "."
+	}
+	return os.OpenRoot(workspace)
+}
+
 // DetectVerify guesses verification commands from files in the workspace.
 func DetectVerify(workspace string) []string {
+	root, err := openWorkspace(workspace)
+	if err != nil {
+		return nil
+	}
+	defer root.Close()
 	exists := func(name string) bool {
-		_, err := os.Stat(filepath.Join(workspace, name))
+		_, err := root.Stat(name)
 		return err == nil
 	}
 	var out []string
@@ -80,7 +104,7 @@ func DetectVerify(workspace string) []string {
 	case exists("Cargo.toml"):
 		out = append(out, "cargo test")
 	case exists("package.json"):
-		if data, err := os.ReadFile(filepath.Join(workspace, "package.json")); err == nil && containsBytes(data, `"test"`) {
+		if data, err := root.ReadFile("package.json"); err == nil && containsBytes(data, `"test"`) {
 			// the package manager the project locks its dependencies with
 			switch {
 			case exists("pnpm-lock.yaml"):
