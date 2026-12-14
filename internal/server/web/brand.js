@@ -8,6 +8,15 @@ let brandSeq = 0;
 // sits 5 units lower as its edge, so it has depth without a gradient.
 const MARK_PATH = "M50 7C68 7 68 4 80 4C88.8 4 96 11.2 96 20C96 32 93 32 93 50C93 68 96 68 96 80C96 88.8 88.8 96 80 96C68 96 68 93 50 93C32 93 32 96 20 96C11.2 96 4 88.8 4 80C4 68 7 68 7 50C7 32 4 32 4 20C4 11.2 11.2 4 20 4C32 4 32 7 50 7Z";
 const MARK_SVG = '<svg viewBox="0 0 100 105" aria-hidden="true"><path class="m-edge" d="' + MARK_PATH + '" transform="translate(0 5)"/><path class="m-face" d="' + MARK_PATH + '"/><g class="ae"><rect x="42" y="32.5" width="12" height="27" rx="6"/><rect x="62" y="32.5" width="12" height="27" rx="6"/></g></svg>';
+// The mascot in glass: a picture rendered in 3D (frosted glass with a glow
+// inside, lit by a photographed studio), for the few places it is shown large.
+function glassMark(size) {
+  const n = document.createElement("img");
+  n.className = "glass-mark";
+  n.src = "mascot-glass.png"; n.alt = ""; n.width = n.height = size; n.decoding = "async"; n.draggable = false;
+  return n;
+}
+
 function mark(size) {
   const n = document.createElement("span");
   n.className = "mark";
