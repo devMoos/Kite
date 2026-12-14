@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.3.27] - 2026-12-14
+
 ### Added
 
 - **A role for a whole project.** `agent: superagent` in `.kite/project.yaml` makes every task in the project run as that agent; a task that starts with another `@name` runs as that one. The brief of an agent is now in the system prompt of the session, not in the user message.
@@ -332,7 +334,8 @@ The first published release.
 - **SDKs.** Go client in `pkg/client`; TypeScript SDK `@devmoos/kite-sdk`.
 - **Distribution.** Binaries for Linux, macOS and Windows (amd64, arm64); `kite.exe` with icon, version information and manifest; install scripts for shell and PowerShell; container image `ghcr.io/devmoos/kite`.
 
-[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.26...HEAD
+[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.27...HEAD
+[0.3.27]: https://github.com/devmoos/kite/compare/v0.3.26...v0.3.27
 [0.3.26]: https://github.com/devmoos/kite/compare/v0.3.25...v0.3.26
 [0.3.25]: https://github.com/devmoos/kite/compare/v0.3.24...v0.3.25
 [0.3.24]: https://github.com/devmoos/kite/compare/v0.3.23...v0.3.24
