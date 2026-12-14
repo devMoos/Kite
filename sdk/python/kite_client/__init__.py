@@ -22,7 +22,7 @@ import urllib.request
 from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 __all__ = ["Kite", "KiteError"]
-__version__ = "0.3.28"
+__version__ = "0.3.29"
 
 
 class KiteError(Exception):

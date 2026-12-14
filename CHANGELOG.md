@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.3.29] - 2026-12-14
+
 ### Added
 
 - **A tutorial in the dashboard.** Six short lessons, each with an animated demo drawn in the page (no video, works offline, stands still under reduced motion): connect a model, say what you want done, call an agent by name, approvals, done means checked, and setting a project up. Every lesson has a button that opens the real place. Open it with **?** at the bottom of the sidebar, *Tutorial* in the command palette, or from the trailer.
@@ -349,7 +351,8 @@ The first published release.
 - **SDKs.** Go client in `pkg/client`; TypeScript SDK `@devmoos/kite-sdk`.
 - **Distribution.** Binaries for Linux, macOS and Windows (amd64, arm64); `kite.exe` with icon, version information and manifest; install scripts for shell and PowerShell; container image `ghcr.io/devmoos/kite`.
 
-[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.28...HEAD
+[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.29...HEAD
+[0.3.29]: https://github.com/devmoos/kite/compare/v0.3.28...v0.3.29
 [0.3.28]: https://github.com/devmoos/kite/compare/v0.3.27...v0.3.28
 [0.3.27]: https://github.com/devmoos/kite/compare/v0.3.26...v0.3.27
 [0.3.26]: https://github.com/devmoos/kite/compare/v0.3.25...v0.3.26
