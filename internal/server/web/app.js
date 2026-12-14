@@ -1,4 +1,4 @@
-"use strict";
+﻿"use strict";
 // Kite dashboard: plain JS, no build step, served by `kite serve`.
 // Untrusted text (model output, tool output, file names, task text) is only ever inserted
 // with textContent via h(). innerHTML is used solely for the constant SVG icon paths below.
@@ -248,6 +248,7 @@ $("#login-form").addEventListener("submit", (e) => {
   $("#login").hidden = true;
   route();
 });
+$("#help").addEventListener("click", () => openTour());
 $("#logout").append(icon("logout"));
 $("#logout").addEventListener("click", () => {
   if (state.key.startsWith("kses_")) fetch("/auth/oidc/signout", { method: "POST", headers: { "Authorization": "Bearer " + state.key } }).catch(() => {});
@@ -382,7 +383,7 @@ async function paintRecent(activeId) {
     $("#side-recent-wrap").hidden = !list.length;
     $("#side-recent").replaceChildren(...list.map(s => {
       const st = statusOf(s);
-      return h("a", { href: "#/session/" + s.id, "data-session": s.id, class: "side-item" + (s.id === activeId ? " active" : ""), "data-tip": st + " · " + rel(s.updated_at) },
+      return h("a", { href: "#/session/" + s.id, "data-session": s.id, class: "side-item" + (s.id === activeId ? " active" : ""), "data-tip": st + " Â· " + rel(s.updated_at) },
         agentIcon(s.id, 16), h("span", { class: "ell" }, s.title || "Untitled task"),
         st === "running" || st === "failed" ? h("span", { class: "sdot " + st }) : null);
     }));
@@ -628,7 +629,7 @@ function agentCards(list, onPick) {
   return h("div", { class: "agents-cards" }, ...list.map((a, i) => h("button", { type: "button", class: "agent-card", style: `--i:${i}`, title: a.description, onclick: () => onPick(a) },
       agentIcon(a.name, 26),
       h("span", { class: "agent-t" }, h("b", {}, "@" + a.name), h("small", {}, a.description)),
-      a.apps.length ? h("span", { class: "agent-svc", title: "Works with " + a.apps.join(", ") + " through Composio" }, a.apps.join(" · ")) : null)));
+      a.apps.length ? h("span", { class: "agent-svc", title: "Works with " + a.apps.join(", ") + " through Composio" }, a.apps.join(" Â· ")) : null)));
 }
 
 // slash commands: type "/" in the composer
@@ -712,7 +713,7 @@ function promptBox({ placeholder, onSubmit, recent = [], compact = false, note, 
   const foundTitle = h("div", { class: "picker-title" }, "Projects on this computer");
   const browser = h("div", { class: "picker-browse", hidden: true });
   const browseTitle = h("div", { class: "picker-title", hidden: true }, "Browse folders");
-  const browseBtn = h("button", { type: "button", class: "btn small primary", hidden: true, onclick: () => pickNative() }, icon("folderOpen"), "Browse…");
+  const browseBtn = h("button", { type: "button", class: "btn small primary", hidden: true, onclick: () => pickNative() }, icon("folderOpen"), "Browseâ€¦");
   const picker = h("div", { class: "picker" },
     h("div", { class: "picker-custom" }, browseBtn, custom, h("button", { type: "button", class: "btn small", onclick: () => useTyped() }, "Use")),
     recent.length ? h("div", { class: "picker-title" }, "Recent") : null,
@@ -741,7 +742,7 @@ function promptBox({ placeholder, onSubmit, recent = [], compact = false, note, 
   const loadFound = () => {
     if (found) return;
     found = true;
-    foundList.replaceChildren(h("p", { class: "faint picker-wait" }, braille(), " Looking for projects…"));
+    foundList.replaceChildren(h("p", { class: "faint picker-wait" }, braille(), " Looking for projectsâ€¦"));
     api("/folders/projects").then(r => {
       const list = r.projects.filter(p => !recent.includes(p.path)).slice(0, 30);
       foundTitle.hidden = !list.length;
@@ -934,7 +935,7 @@ function promptBox({ placeholder, onSubmit, recent = [], compact = false, note, 
       if (op && !op.open && op.wait_s > 0) bits.push(`off-peak prices in ${op.wait_s < 3600 ? Math.round(op.wait_s / 60) + " min" : Math.round(op.wait_s / 3600) + " h"}`);
       if (op && op.open) bits.push("off-peak prices now");
       forecastEl.hidden = !bits.length;
-      forecastEl.textContent = bits.join(" · ");
+      forecastEl.textContent = bits.join(" Â· ");
     }).catch(() => {});
   }, 200);
   const protect = h("input", { class: "guard-in", type: "text", value: o.protect || "", placeholder: "Files it must not touch, e.g. migrations/**", "aria-label": "Protected paths", spellcheck: "false" });
@@ -969,7 +970,7 @@ function promptBox({ placeholder, onSubmit, recent = [], compact = false, note, 
     if (o.offPeak) bits.push("off-peak");
     const g = guardList(o).length;
     if (g) bits.push(g + (g === 1 ? " guard" : " guards"));
-    optsLabel.textContent = bits.join(" · ");
+    optsLabel.textContent = bits.join(" Â· ");
     refreshAround();
   };
   paintOpts();
@@ -1013,7 +1014,7 @@ function promptBox({ placeholder, onSubmit, recent = [], compact = false, note, 
     const ms = await loadModels();
     const avail = ms.models.filter(m => m.available);
     menu(modelChip, [{ label: "Router decides", icon: "route", desc: "By task, budget, provider health and cache", on: !o.model, pick: () => setModel("") }, "-",
-      ...avail.map(m => ({ label: m.name, logo: modelLogo(m.name, 16), desc: `${m.provider} · $${m.price.input} / $${m.price.output} per 1M`, on: o.model === m.name, pick: () => setModel(m.name) })),
+      ...avail.map(m => ({ label: m.name, logo: modelLogo(m.name, 16), desc: `${m.provider} Â· $${m.price.input} / $${m.price.output} per 1M`, on: o.model === m.name, pick: () => setModel(m.name) })),
       ...(avail.length ? [] : [{ label: "No models ready", icon: "key", desc: "Add a key: kite auth set deepseek", pick: () => {} }])]);
   } }, modelIco, modelLabel);
 
@@ -1028,7 +1029,7 @@ function promptBox({ placeholder, onSubmit, recent = [], compact = false, note, 
     morph(ph, EXAMPLES[exI], false);
   }, 3600);
 
-  const hint = h("span", { class: "hint" }, h("kbd", {}, "/"), "commands", h("kbd", {}, "@"), "files", h("kbd", {}, "↵"), "run");
+  const hint = h("span", { class: "hint" }, h("kbd", {}, "/"), "commands", h("kbd", {}, "@"), "files", h("kbd", {}, "â†µ"), "run");
   const launch = h("span", { class: "launch", hidden: true, role: "status" });
   const row = h("div", { class: "prompt-row" }, modelChip, optsChip, h("span", { class: "spacer" }), launch, send);
   optsChip.classList.toggle("danger", o.permission === "full");
@@ -1060,7 +1061,7 @@ function promptBox({ placeholder, onSubmit, recent = [], compact = false, note, 
   // ---- starter prompts under the composer
   let startersFold = null;
 
-  // ---- history (↑ / ↓ on the first line) and a saved draft
+  // ---- history (â†‘ / â†“ on the first line) and a saved draft
   let histAt = -1;
   const recall = (i) => {
     const hs = loadHist();
@@ -1223,7 +1224,7 @@ async function renderHome() {
   // start in the project used last
   if (!loadOpts().workspace) saveOpts({ ...loadOpts(), workspace: recent[0] });
   const pb = promptBox({
-    placeholder: "Describe a task. Kite plans it, edits, runs the checks and verifies the result…",
+    placeholder: "Describe a task. Kite plans it, edits, runs the checks and verifies the resultâ€¦",
     recent,
     starters: true,
     onSubmit: async (text, o) => {
@@ -1304,7 +1305,7 @@ async function useLocalServer(s, btn) {
     return false;
   }
 }
-const modelsLine = (s) => `${s.models.length} ${s.models.length === 1 ? "model" : "models"}` + (s.models.length ? ": " + s.models.slice(0, 2).join(", ") + (s.models.length > 2 ? "…" : "") : "");
+const modelsLine = (s) => `${s.models.length} ${s.models.length === 1 ? "model" : "models"}` + (s.models.length ? ": " + s.models.slice(0, 2).join(", ") + (s.models.length > 2 ? "â€¦" : "") : "");
 
 // A model server that runs here and is not set up yet: offered on the home.
 function localOffer(local) {
@@ -1352,7 +1353,7 @@ function customProviderForm(key, onDone, base = "") {
     e.preventDefault();
     if (!addr.value.trim()) return addr.focus();
     if (!k.value.trim()) return k.focus();
-    btn.disabled = true; morph(label, "Scanning…"); err.hidden = true;
+    btn.disabled = true; morph(label, "Scanningâ€¦"); err.hidden = true;
     try {
       onDone(await api("/setup/auto", { method: "POST", body: JSON.stringify({ key: k.value, base_url: addr.value.trim(), name: name.value.trim() }) }));
     } catch (ex) {
@@ -1384,11 +1385,12 @@ function openTrailer() {
   const close = () => { v.pause(); back.remove(); document.removeEventListener("keydown", esc); };
   const esc = (e) => { if (e.key === "Escape") close(); };
   const start = h("button", { type: "button", class: "btn primary", onclick: close }, "Get started");
+  const tour = h("button", { type: "button", class: "btn", onclick: () => { close(); openTour(); } }, "Tutorial");
   const back = h("div", { class: "trailer-back", onmousedown: (e) => { if (e.target === back) close(); } },
     h("div", { class: "trailer", role: "dialog", "aria-label": "Meet Kite" }, v,
       h("div", { class: "trailer-foot" },
         h("div", { class: "trailer-t" }, h("b", {}, "Meet Kite"), h("span", {}, "Agents you call by name. Work that is checked before it is done.")),
-        sound, start)));
+        sound, tour, start)));
   document.body.append(back);
   document.addEventListener("keydown", esc);
   start.focus();
@@ -1426,7 +1428,7 @@ async function renderWelcome(needKey) {
       if (!v) return key.focus();
       // an address pasted here: ask for its key next to it
       if (/^https?:\/\//i.test(v)) { key.value = ""; custom.replaceChildren(customProviderForm("", connected, v)); return; }
-      btn.disabled = key.disabled = true; morph(label, "Checking…"); err.hidden = true; custom.replaceChildren();
+      btn.disabled = key.disabled = true; morph(label, "Checkingâ€¦"); err.hidden = true; custom.replaceChildren();
       try {
         connected(await api("/setup/auto", { method: "POST", body: JSON.stringify({ key: v }) }));
       } catch (ex) {
@@ -1445,7 +1447,7 @@ async function renderWelcome(needKey) {
       if (s) hint.textContent = `Looks like ${/^[AEIOU]/.test(s[2]) ? "an" : "a"} ${s[2]} key.`;
     });
     // first: is a model already running on this computer?
-    const scanning = () => h("div", { class: "onb-scan" }, h("span", { class: "spinner" }), h("span", {}, "Checking this computer for local models…"));
+    const scanning = () => h("div", { class: "onb-scan" }, h("span", { class: "spinner" }), h("span", {}, "Checking this computer for local modelsâ€¦"));
     const localBox = h("div", { class: "onb-local" }, scanning());
     const paintLocal = (l) => {
       const run = (l.servers || []).filter(s => s.running && s.models.length);
@@ -1490,14 +1492,14 @@ async function renderWelcome(needKey) {
     renderHome();
   };
   const err = h("p", { class: "error-text", hidden: true });
-  const pickLabel = h("span", {}, "Choose a folder…");
+  const pickLabel = h("span", {}, "Choose a folderâ€¦");
   const pick = h("button", { type: "button", class: "btn primary onb-pick", onclick: async () => {
-    pick.disabled = true; err.hidden = true; morph(pickLabel, "Waiting for the folder window…");
+    pick.disabled = true; err.hidden = true; morph(pickLabel, "Waiting for the folder windowâ€¦");
     try {
       const r = await api("/folders/pick", { method: "POST" });
       if (r.path) return use(r.path);
     } catch (ex) { err.textContent = ex.message; err.hidden = false; }
-    pick.disabled = false; morph(pickLabel, "Choose a folder…");
+    pick.disabled = false; morph(pickLabel, "Choose a folderâ€¦");
   } }, icon("folderOpen"), pickLabel);
   const typed = h("input", { placeholder: "Or paste a path, e.g. C:\\code\\my-app", spellcheck: "false", autocomplete: "off", "aria-label": "Project path" });
   const typedForm = h("form", { class: "onb-key", onsubmit: (e) => { e.preventDefault(); use(typed.value.trim()); } }, typed, h("button", { type: "submit", class: "btn" }, "Use"));
@@ -1519,7 +1521,7 @@ function sessionCard(s, i) {
   const st = statusOf(s);
   const r = ring(st === "done" || st === "failed" || st === "unverified" ? 1 : st === "running" ? .3 : 0, st);
   if (st === "running" && !reduced) r.style.animation = "spin 1.4s linear infinite";
-  const bodyInner = h("div", {}, h("p", { class: "muted", style: "margin:0;font-size:12px" }, "Loading…"));
+  const bodyInner = h("div", {}, h("p", { class: "muted", style: "margin:0;font-size:12px" }, "Loadingâ€¦"));
   const body = fold(bodyInner, false);
   body.classList.add("scard-body");
   const open = () => { location.hash = "#/session/" + s.id; };
@@ -1529,7 +1531,7 @@ function sessionCard(s, i) {
       { label: "Open", icon: "open", pick: open },
       { label: "Copy session ID", icon: "copy", pick: () => navigator.clipboard.writeText(s.id).then(() => toast("Copied " + s.id.slice(0, 12))) },
     ];
-    if (st === "running") items.push("-", { label: "Stop run", icon: "stop", red: true, pick: () => api(`/sessions/${s.id}/cancel`, { method: "POST" }).then(() => toast("Stopping…")).catch(ex => toast(ex.message, true)) });
+    if (st === "running") items.push("-", { label: "Stop run", icon: "stop", red: true, pick: () => api(`/sessions/${s.id}/cancel`, { method: "POST" }).then(() => toast("Stoppingâ€¦")).catch(ex => toast(ex.message, true)) });
     else items.push("-", { label: "Delete task", icon: "x", red: true, desc: "Removes it and its history. Spending stays counted.", pick: () => deleteTask(s.id) });
     menu(moreBtn, items, "right");
   } }, icon("more"));
@@ -1540,8 +1542,8 @@ function sessionCard(s, i) {
         h("div", { class: "scard-title" }, s.title || "Untitled task"),
         h("div", { class: "scard-meta" },
           tag(statusLabel(st), st, st === "running"),
-          h("span", {}, base(s.workspace)), h("span", { class: "sep" }, "·"),
-          h("span", {}, s.mode), h("span", { class: "sep" }, "·"), h("span", {}, rel(s.updated_at)))),
+          h("span", {}, base(s.workspace)), h("span", { class: "sep" }, "Â·"),
+          h("span", {}, s.mode), h("span", { class: "sep" }, "Â·"), h("span", {}, rel(s.updated_at)))),
       h("div", { class: "scard-side" }, h("span", { class: "cost" }, usd(s.cost_usd)), moreBtn)),
     body);
   let loaded = false;
@@ -1602,7 +1604,7 @@ async function renderSession(id) {
   let st = info.busy ? "running" : statusOf(s);
 
   const statusSlot = h("span", {}, tag(statusLabel(st), st, st === "running"));
-  const stopBtn = h("button", { class: "btn small danger", hidden: st !== "running", onclick: () => api(`/sessions/${s.id}/cancel`, { method: "POST" }).then(() => toast("Stopping…")).catch(ex => toast(ex.message, true)) }, icon("stop"), "Stop");
+  const stopBtn = h("button", { class: "btn small danger", hidden: st !== "running", onclick: () => api(`/sessions/${s.id}/cancel`, { method: "POST" }).then(() => toast("Stoppingâ€¦")).catch(ex => toast(ex.message, true)) }, icon("stop"), "Stop");
   const setStatus = (x) => { st = x; statusSlot.replaceChildren(tag(statusLabel(x), x, x === "running")); stopBtn.hidden = x !== "running"; };
 
   const feed = h("div", { class: "feed" });
@@ -1803,14 +1805,14 @@ async function renderSession(id) {
   const costK = h("div", { class: "k" }, "no model calls yet");
   const cacheV = h("div", { class: "v" }, "0%");
   const costModels = h("div", { style: "margin-top:10px" });
-  const specPre = h("pre", { class: "spec-pre" }, "—");
+  const specPre = h("pre", { class: "spec-pre" }, "â€”");
   const specCard = h("div", { class: "card", hidden: true }, h("details", {}, h("summary", { style: "cursor:pointer;list-style:none" }, h("h3", { style: "display:inline" }, "Task spec "), h("span", { class: "faint", style: "font-size:12px" }, "pre/postconditions")), specPre));
   const files = h("div", { class: "files" }, emptyScene(sceneDoc(), "No file changes yet."));
 
   const follow = promptBox({
     compact: true,
-    placeholder: "Follow up…",
-    note: `${base(s.workspace)} · ${s.mode} · ${PERMS[s.permission]?.label || s.permission}`,
+    placeholder: "Follow upâ€¦",
+    note: `${base(s.workspace)} Â· ${s.mode} Â· ${PERMS[s.permission]?.label || s.permission}`,
     onSubmit: async (text) => {
       await api(`/sessions/${s.id}/messages`, { method: "POST", body: JSON.stringify({ content: text }) });
       setStatus("running");
@@ -1859,7 +1861,7 @@ async function renderSession(id) {
       const a = h("a", { href: URL.createObjectURL(new Blob([JSON.stringify(r, null, 2) + "\n"], { type: "application/json" })), download: `kite-receipt-${s.id}.json` });
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-      toast(`Receipt saved · ${r.events} events · ${r.head.slice(0, 12)}`);
+      toast(`Receipt saved Â· ${r.events} events Â· ${r.head.slice(0, 12)}`);
     } catch (ex) { toast(ex.message, true); }
   };
   const whatIf = h("div", { class: "dock-sec wi" },
@@ -1951,18 +1953,18 @@ async function renderSession(id) {
   const paintRunning = () => {
     runApps.replaceChildren(...[...apps.values()].map(a => h("div", { class: "run-row" },
       h("span", { class: "app-tile" }, logo(a.name, 16)),
-      h("span", { class: "t" }, h("b", {}, a.name), h("span", {}, a.status === "ready" ? `${a.tools} tool${a.tools === 1 ? "" : "s"} · started in ${fmtDur(a.ms || 0)}` : a.status === "failed" ? (a.error || "did not start") : "starting…")),
+      h("span", { class: "t" }, h("b", {}, a.name), h("span", {}, a.status === "ready" ? `${a.tools} tool${a.tools === 1 ? "" : "s"} Â· started in ${fmtDur(a.ms || 0)}` : a.status === "failed" ? (a.error || "did not start") : "startingâ€¦")),
       tag(a.status, a.status === "ready" ? "ok" : a.status === "failed" ? "bad" : "", a.status === "starting"))));
     runProcs.replaceChildren(...procs.map(pr => h("div", { class: "run-row" },
       h("span", { class: "app-tile" }, icon("terminal")),
-      h("span", { class: "t" }, h("b", {}, h("code", {}, pr.command)), h("span", {}, pr.running ? `${pr.id} · running for ${fmtDur(pr.seconds * 1000)}` : pr.exit < 0 ? `${pr.id} · stopped` : `${pr.id} · exited with code ${pr.exit}`)),
+      h("span", { class: "t" }, h("b", {}, h("code", {}, pr.command)), h("span", {}, pr.running ? `${pr.id} Â· running for ${fmtDur(pr.seconds * 1000)}` : pr.exit < 0 ? `${pr.id} Â· stopped` : `${pr.id} Â· exited with code ${pr.exit}`)),
       pr.running ? h("button", { type: "button", class: "btn small danger", onclick: () => api(`/sessions/${s.id}/processes/${encodeURIComponent(pr.id)}/stop`, { method: "POST" }).then(r => { procs = r.processes || []; paintRunning(); toast("Stopped " + pr.id); }).catch(ex => toast(ex.message, true)) }, icon("stop"), "Stop") : tag(pr.exit < 0 ? "stopped" : "exited"))));
     runAppsSec.hidden = apps.size === 0;
     runProcsSec.hidden = procs.length === 0;
     if (panels.running) {
       const live = procs.filter(x => x.running).length, starting = [...apps.values()].filter(a => a.status === "starting").length, failed = [...apps.values()].filter(a => a.status === "failed").length;
       panels.running.btn.hidden = apps.size === 0 && procs.length === 0;
-      panels.running.badge.textContent = starting ? "starting…" : failed ? `${failed} failed` : live ? `${live} running` : apps.size ? `${apps.size} app${apps.size === 1 ? "" : "s"}` : "";
+      panels.running.badge.textContent = starting ? "startingâ€¦" : failed ? `${failed} failed` : live ? `${live} running` : apps.size ? `${apps.size} app${apps.size === 1 ? "" : "s"}` : "";
       panels.running.btn.classList.toggle("busy", starting > 0 || live > 0);
     }
   };
@@ -2041,17 +2043,17 @@ async function renderSession(id) {
     if (!c || !c.total) return;
     ticker(costV, c.total.cost_usd, usd);
     ticker(cacheV, c.cache_hit_rate || 0, pct);
-    costK.textContent = `${num(c.total.prompt_tokens)} in · ${num(c.total.completion_tokens)} out`;
+    costK.textContent = `${num(c.total.prompt_tokens)} in Â· ${num(c.total.completion_tokens)} out`;
     costData = c;
     paintStats();
-    costModels.replaceChildren(h("table", {}, ...(c.by_model || []).map(r => h("tr", {}, h("td", {}, h("span", { class: "with-logo" }, modelLogo(r.key, 15), r.key)), h("td", { class: "num muted" }, r.calls + "×"), h("td", { class: "num" }, usd(r.cost_usd))))));
+    costModels.replaceChildren(h("table", {}, ...(c.by_model || []).map(r => h("tr", {}, h("td", {}, h("span", { class: "with-logo" }, modelLogo(r.key, 15), r.key)), h("td", { class: "num muted" }, r.calls + "Ã—"), h("td", { class: "num" }, usd(r.cost_usd))))));
   }, 250);
   const refreshChanges = debounce(async () => {
     const d = await api(`/sessions/${s.id}/diff`).catch(() => ({ files: [] }));
     if (!d.files || !d.files.length) return;
     files.replaceChildren(...d.files.map(f => {
       const el = h("details", { class: "file" },
-        h("summary", {}, citeTag(f.path), h("span", { class: "p" }, f.path), h("span", { class: "add-n" }, "+" + f.added), h("span", { class: "del-n" }, "−" + f.removed)),
+        h("summary", {}, citeTag(f.path), h("span", { class: "p" }, f.path), h("span", { class: "add-n" }, "+" + f.added), h("span", { class: "del-n" }, "âˆ’" + f.removed)),
         renderDiff(f.diff));
       linkPath(el, f.path);
       return el;
@@ -2062,7 +2064,7 @@ async function renderSession(id) {
   const showApproval = (data) => {
     if (data.question) return showAsk(data);
     if (pending.has(data.id)) return;
-    const p = data.prediction, act = data.secret ? { summary: `secret ${data.secret} → ${data.target}` } : (data.action || {});
+    const p = data.prediction, act = data.secret ? { summary: `secret ${data.secret} â†’ ${data.target}` } : (data.action || {});
     const high = !!p && p.risk === "high";
     const outcome = p && (p.predicted_outcome || p.outcome);
     const box = h("span", { class: "ap-check" }, icon("check"));
@@ -2070,7 +2072,7 @@ async function renderSession(id) {
       h("span", { class: "ap-ico" }, icon(data.secret ? "key" : KIND_ICON[act.kind] || "spark")),
       h("span", { class: "ap-main" },
         h("code", {}, act.summary || act.command || act.tool || "action"),
-        h("span", { class: "ap-why" }, data.reason || "", outcome ? " · predicted: " + outcome : "")),
+        h("span", { class: "ap-why" }, data.reason || "", outcome ? " Â· predicted: " + outcome : "")),
       p && p.risk ? tag("risk " + p.risk, high ? "bad" : p.risk === "medium" ? "warn" : "ok") : null,
       box);
     const it = { on: true, high, el, act };
@@ -2096,7 +2098,7 @@ async function renderSession(id) {
   const ensureGroup = () => {
     if (!turn) startTurn();
     if (group) return group;
-    const label = h("span", { class: "work-label" }, "Working…");
+    const label = h("span", { class: "work-label" }, "Workingâ€¦");
     const meta = h("span", { class: "work-meta" });
     const body = h("div", { class: "work-body" });
     const fd = fold(body, false);
@@ -2179,18 +2181,18 @@ async function renderSession(id) {
         paintRunning();
         // an app can report before the first message of the task is on screen
         if (!turn) { if (data.status !== "starting") earlyApps.push([data, time]); return; }
-        if (data.status === "ready") row(logo(data.name, 13), "quiet", `App ${data.name} is ready `, h("span", { class: "faint" }, `· ${data.tools} tool${data.tools === 1 ? "" : "s"} · ${fmtDur(data.ms || 0)}`));
+        if (data.status === "ready") row(logo(data.name, 13), "quiet", `App ${data.name} is ready `, h("span", { class: "faint" }, `Â· ${data.tools} tool${data.tools === 1 ? "" : "s"} Â· ${fmtDur(data.ms || 0)}`));
         else if (data.status === "failed") row("plug", "warn", h("b", {}, `App ${data.name} did not start`), h("div", { class: "sub" }, data.error || ""), h("div", { class: "sub" }, "The task goes on without it."));
         break;
       }
       case "agent": {
         const face = agentIcon(data.name, 20);
-        row(face, "agent-in", h("b", {}, "@" + data.name), " took the task ", data.description ? h("span", { class: "faint" }, "· " + data.description) : null,
+        row(face, "agent-in", h("b", {}, "@" + data.name), " took the task ", data.description ? h("span", { class: "faint" }, "Â· " + data.description) : null,
           (data.apps || []).length ? h("div", { class: "sub" }, "Works with " + data.apps.join(", ") + " through Composio") : null);
         break;
       }
-      case "skill": row("spark", "blue", "Loaded skill ", h("b", {}, data.name), data.description ? h("span", { class: "faint" }, " · " + data.description) : null); break;
-      case "tools_found": row("search", "quiet", `Looked up app tools for "${data.query}" `, h("span", { class: "faint" }, (data.tools || []).length ? "· " + data.tools.join(", ") : "· nothing matched")); break;
+      case "skill": row("spark", "blue", "Loaded skill ", h("b", {}, data.name), data.description ? h("span", { class: "faint" }, " Â· " + data.description) : null); break;
+      case "tools_found": row("search", "quiet", `Looked up app tools for "${data.query}" `, h("span", { class: "faint" }, (data.tools || []).length ? "Â· " + data.tools.join(", ") : "Â· nothing matched")); break;
       case "hook":
         if (data.skipped) row("terminal", "warn", "Hook not run ", h("code", {}, data.command), h("div", { class: "sub" }, data.reason || ""));
         else if (data.ok) row("terminal", "quiet", "Hook ", h("code", {}, data.command));
@@ -2214,11 +2216,11 @@ async function renderSession(id) {
         if (data.decision === "answer") row("user", "ok", "You answered ", h("b", {}, data.answer));
         else row("shield", data.decision === "deny" ? "bad" : "ok", "You chose ", tag(data.decision), data.reason ? h("div", { class: "sub" }, data.reason) : null);
         break;
-      case "secret_use": row("key", "quiet", "Used secret ", h("code", {}, data.name), h("span", { class: "faint" }, ` for ${data.target} · the model never saw the value`)); break;
+      case "secret_use": row("key", "quiet", "Used secret ", h("code", {}, data.name), h("span", { class: "faint" }, ` for ${data.target} Â· the model never saw the value`)); break;
       case "state": {
-        const el = row("route", "quiet", `${data.from || "start"} → ${data.to}`, data.reason ? h("span", { class: "faint" }, " · " + data.reason) : null);
+        const el = row("route", "quiet", `${data.from || "start"} â†’ ${data.to}`, data.reason ? h("span", { class: "faint" }, " Â· " + data.reason) : null);
         if (!feed.querySelector(`[data-stage="${data.to}"]`)) el.dataset.stage = data.to;
-        say({ compile: "Understanding the task…", plan: "Planning…", execute: "Working…", verify: "Checking the result…", repair: "Fixing what the checks found…" }[data.to]);
+        say({ compile: "Understanding the taskâ€¦", plan: "Planningâ€¦", execute: "Workingâ€¦", verify: "Checking the resultâ€¦", repair: "Fixing what the checks foundâ€¦" }[data.to]);
         if (data.to === "repair") {
           repairs++;
           stages.verify.el.classList.add("warn");
@@ -2235,14 +2237,14 @@ async function renderSession(id) {
         } else lightStage(data.to);
         break;
       }
-      case "route": row(modelLogo(data.model, 13), "quiet", `${data.model} `, h("span", { class: "faint" }, `(${data.tier}) · ${data.reason}`)); break;
+      case "route": row(modelLogo(data.model, 13), "quiet", `${data.model} `, h("span", { class: "faint" }, `(${data.tier}) Â· ${data.reason}`)); break;
       case "fallback": row(modelLogo(data.model, 13), "warn quiet", `fallback to ${data.model}`, h("div", { class: "sub" }, data.reason)); break;
       case "usage": refreshCost(); break;
       case "spec":
         specPre.textContent = data.formal || JSON.stringify(data.spec, null, 2);
         specCard.hidden = false;
         stages.compile.sub.textContent = data.class || "";
-        row("target", "quiet", "Intent compiled: ", data.spec && data.spec.goal, h("div", { class: "sub" }, `${data.class} · ${(data.spec.postconditions || []).length} postconditions · ${(data.spec.risky_actions || []).length} risky actions`));
+        row("target", "quiet", "Intent compiled: ", data.spec && data.spec.goal, h("div", { class: "sub" }, `${data.class} Â· ${(data.spec.postconditions || []).length} postconditions Â· ${(data.spec.risky_actions || []).length} risky actions`));
         if (!planSteps.length && data.spec.postconditions && data.spec.postconditions.length) {
           planFromSpec = true;
           planLabel.textContent = "Acceptance checks";
@@ -2250,7 +2252,7 @@ async function renderSession(id) {
           paintPlan();
         }
         break;
-      case "schedule": row("layers", "quiet", `Scheduler: ${data.workflow}`, h("span", { class: "faint" }, " · " + data.reason)); break;
+      case "schedule": row("layers", "quiet", `Scheduler: ${data.workflow}`, h("span", { class: "faint" }, " Â· " + data.reason)); break;
       case "plan":
         planFromSpec = false;
         planLabel.textContent = "Plan";
@@ -2273,18 +2275,18 @@ async function renderSession(id) {
         if (!data.ok && group) openGroup(group, true); // a failed check is never tucked away
         break;
       case "deferred":
-        row("clock", "quiet", h("b", {}, "Waiting for off-peak prices"), " ", h("span", { class: "muted" }, `until ${new Date(data.until).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} · ${data.model}`));
+        row("clock", "quiet", h("b", {}, "Waiting for off-peak prices"), " ", h("span", { class: "muted" }, `until ${new Date(data.until).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} Â· ${data.model}`));
         break;
       case "merge": {
         const m = data.merged || [], c = data.conflicts || [], r = data.refused || [];
-        say("Merging the writers' changes…");
+        say("Merging the writers' changesâ€¦");
         const bad = c.length + r.length;
         const lines = [...m.map(x => `${x.deleted ? "deleted" : "merged "}  ${x.path}  (writer ${x.writer})`),
           ...r.map(x => `refused  ${x.path}  (writer ${x.writer}): ${x.reason}`),
           ...c.map(x => `conflict ${x.path}  (writers ${(x.writers || []).join(", ")}): ${x.reason}`)];
         row("layers", bad ? "warn" : "ok", h("b", {}, `Merge, wave ${data.wave}: `), `${m.length} file${m.length === 1 ? "" : "s"} merged`,
-          c.length ? [" · ", tag(`${c.length} conflict${c.length === 1 ? "" : "s"}`, "warn")] : null,
-          r.length ? [" · ", tag(`${r.length} refused`, "bad")] : null,
+          c.length ? [" Â· ", tag(`${c.length} conflict${c.length === 1 ? "" : "s"}`, "warn")] : null,
+          r.length ? [" Â· ", tag(`${r.length} refused`, "bad")] : null,
           lines.length ? h("details", { open: bad > 0 }, h("summary", { class: "sub" }, "files"), h("pre", {}, lines.join("\n"))) : null);
         refreshChanges();
         break;
@@ -2308,7 +2310,7 @@ async function renderSession(id) {
         break;
       }
       case "file_changed": {
-        const el = row("pencil", "quiet", citeTag(data.path), h("code", {}, data.path), " ", h("span", { class: "add-n" }, "+" + data.added), " ", h("span", { class: "del-n" }, "−" + data.removed));
+        const el = row("pencil", "quiet", citeTag(data.path), h("code", {}, data.path), " ", h("span", { class: "add-n" }, "+" + data.added), " ", h("span", { class: "del-n" }, "âˆ’" + data.removed));
         linkPath(el, data.path);
         refreshChanges();
         break;
@@ -2334,7 +2336,7 @@ async function renderSession(id) {
           ico.classList.add("busy");
           const ind = h("span", { class: "ag-wrap" }, ico, h("span", { class: "ag-badge" }, icon("check")));
           const title = h("b", {}, data.task, data.role === "writer" ? [" ", tag("writer")] : null);
-          const sub = h("span", { class: "working" }, "Working…");
+          const sub = h("span", { class: "working" }, "Workingâ€¦");
           const resPre = h("pre", {});
           const body = fold(h("div", {}, resPre), false);
           const el = h("div", { class: "agent" }, h("div", { class: "agent-row", onclick: () => { if (a.done) setFold(body, body.classList.contains("closed")); } }, ind, h("span", { class: "t" }, title, sub)), body);
@@ -2351,7 +2353,7 @@ async function renderSession(id) {
           a.ind.querySelector(".ag-badge").replaceChildren(icon(ok ? "check" : "x"));
           a.ind.classList.add(ok ? "done" : "bad");
           a.sub.className = "";
-          a.sub.textContent = ok ? `Done · ${data.steps || 0} steps · ${usd(data.cost_usd)} · tap to read` : "Failed · tap to read";
+          a.sub.textContent = ok ? `Done Â· ${data.steps || 0} steps Â· ${usd(data.cost_usd)} Â· tap to read` : "Failed Â· tap to read";
           a.resPre.textContent = data.result || "";
           a.el.classList.add("finished");
           kickRail();
@@ -2359,8 +2361,8 @@ async function renderSession(id) {
         agentCount();
         break;
       }
-      case "memory": row("brain", "blue", "Learned: ", (data.learned || []).join(" · ")); break;
-      case "compact": row("layers", "quiet", `Context compacted ${num(data.tokens_before)} → ${num(data.tokens_after)} tokens`); break;
+      case "memory": row("brain", "blue", "Learned: ", (data.learned || []).join(" Â· ")); break;
+      case "compact": row("layers", "quiet", `Context compacted ${num(data.tokens_before)} â†’ ${num(data.tokens_after)} tokens`); break;
       case "warning": case "model_error": case "error": row("alert", type === "warning" ? "warn" : "bad", data.message || data.error || ""); break;
       case "done": {
         if (live) { live.remove(); live = null; }
@@ -2382,7 +2384,7 @@ async function renderSession(id) {
               : unverified ? h("span", { class: "foot-state", "data-tip": "The task ended, but no test, build or check ran that could have failed." }, tag("not verified", "warn"))
               : h("span", { class: "foot-state" }, icon("x"), data.state === "cancelled" ? "Stopped" : "Did not finish"),
             data.invariants_hold === false ? tag("invariant broken", "bad") : null,
-            h("span", { class: "foot-meta" }, bits.join(" · ")),
+            h("span", { class: "foot-meta" }, bits.join(" Â· ")),
             h("span", { class: "spacer" }),
             data.files_changed ? h("button", { type: "button", class: "foot-btn undo-btn", "data-tip": "Put every file this task changed back as it was", onclick: () =>
               api(`/sessions/${s.id}/revert`, { method: "POST" }).then(r => toast(r.reverted ? `Restored ${r.reverted} file${r.reverted === 1 ? "" : "s"}` : "Nothing to undo")).catch(ex => toast(ex.message, true)) }, icon("undo"), "Undo") : null,
@@ -2445,8 +2447,8 @@ async function renderCost() {
   const [c, sessions, sr] = await Promise.all([api("/cost?days=" + days), api("/sessions?limit=200").catch(() => []), api("/stats?days=" + days).catch(() => null), loadModels()]);
   const S = (sr && sr.stats) || { by_day: [] };
   const t = c.total[0] || {};
-  const secs = (v) => v ? (v < 1000 ? Math.round(v) + "ms" : (v / 1000).toFixed(1) + "s") : "—";
-  const dur = (x) => { x = Math.round(x || 0); return !x ? "—" : x < 60 ? x + "s" : `${Math.floor(x / 60)}m ${x % 60}s`; };
+  const secs = (v) => v ? (v < 1000 ? Math.round(v) + "ms" : (v / 1000).toFixed(1) + "s") : "â€”";
+  const dur = (x) => { x = Math.round(x || 0); return !x ? "â€”" : x < 60 ? x + "s" : `${Math.floor(x / 60)}m ${x % 60}s`; };
   const titles = new Map(sessions.map(s => [s.id, s.title || "Untitled task"]));
   const budget = c.budget || {};
 
@@ -2458,7 +2460,7 @@ async function renderCost() {
   };
   const kpis = h("div", { class: "kpis rise", style: "--i:1" },
     kpi(t.cost_usd || 0, usd, "Spent", S.cost_per_done_usd ? usd(S.cost_per_done_usd) + " per finished task" : num(t.calls || 0) + " model calls"),
-    kpi(S.runs || 0, num, "Tasks", `${num(S.done || 0)} done · ${num(S.failed || 0)} failed`),
+    kpi(S.runs || 0, num, "Tasks", `${num(S.done || 0)} done Â· ${num(S.failed || 0)} failed`),
     kpi(S.verified_rate || 0, pct, "Verified", `${num(S.verified || 0)} checked by tests`),
     kpi(dur(S.median_seconds), (x) => x, "Median time", `${num(S.files_changed || 0)} files changed`));
 
@@ -2494,7 +2496,7 @@ async function renderCost() {
       h("span", { class: "route-dot", style: `background:${m.other ? "var(--faint)" : SERIES[(i + 1) % SERIES.length]}` }),
       m.other ? h("span", { class: "route-name muted" }, m.key) : h("span", { class: "route-name with-logo" }, modelLogo(m.key, 16), h("span", { class: "ell" }, m.key)),
       h("span", { class: "route-fig" }, h("b", {}, Math.round(share * 100) + "%"), h("small", {}, "of calls")),
-      h("span", { class: "route-fig" }, h("b", {}, m.other ? "—" : secs(m.p95_latency_ms)), h("small", {}, "p95 speed")),
+      h("span", { class: "route-fig" }, h("b", {}, m.other ? "â€”" : secs(m.p95_latency_ms)), h("small", {}, "p95 speed")),
       h("span", { class: "route-fig" }, h("b", {}, usd(m.calls ? m.cost_usd / m.calls : 0)), h("small", {}, "per call")));
   }));
   const router = h("div", { class: "card rise route", style: "--i:2" },
@@ -2518,7 +2520,7 @@ async function renderCost() {
       const b = h("div", { class: "b" + (v ? "" : " zero"), style: `height:${Math.max(3, v * 100)}%;animation-delay:${i * 12}ms` },
         mode === "tasks" && d.failed ? h("i", { style: `height:${d.failed / d.runs * 100}%` }) : null);
       b.addEventListener("pointerenter", () => {
-        tip = h("div", { class: "tip" }, `${d.day} · ${d.runs} task${d.runs === 1 ? "" : "s"} · ${d.failed} failed · ${usd(d.cost)}`);
+        tip = h("div", { class: "tip" }, `${d.day} Â· ${d.runs} task${d.runs === 1 ? "" : "s"} Â· ${d.failed} failed Â· ${usd(d.cost)}`);
         document.body.append(tip);
         const r = b.getBoundingClientRect();
         tip.style.left = Math.min(innerWidth - tip.offsetWidth - 8, Math.max(8, r.left + r.width / 2 - tip.offsetWidth / 2)) + "px";
@@ -2539,7 +2541,7 @@ async function renderCost() {
   const frac = daily ? Math.min(1, spent / daily) : 0;
   const budgetCard = h("div", { class: "card rise budget-line", style: "--i:4" },
     h("div", { class: "card-head" }, h("h3", {}, "Today's budget"),
-      h("span", { class: "faint" }, daily ? `${usd(spent)} of ${usd(daily)} · ${usd(budget.per_task_usd || 0)} per task` : "no daily limit set"),
+      h("span", { class: "faint" }, daily ? `${usd(spent)} of ${usd(daily)} Â· ${usd(budget.per_task_usd || 0)} per task` : "no daily limit set"),
       h("span", { class: "spacer" }), h("a", { class: "btn small", href: "#/settings" }, "Change")),
     daily ? h("div", { class: "budget-track" }, h("i", { style: `width:${(frac * 100).toFixed(1)}%;background:${frac >= 1 ? "var(--red)" : frac >= warnAt ? "var(--amber)" : "var(--green)"}` }),
       h("span", { class: "budget-mark", style: `left:${warnAt * 100}%`, "data-tip": "Kite moves to cheaper models from here" })) : null);
@@ -2558,7 +2560,7 @@ async function renderCost() {
       h("td", { class: "num muted" }, secs(r.p95_latency_ms)), h("td", { class: "num" }, usd(r.cost_usd))))))
     : h("p", { class: "empty" }, "No usage yet.");
   const details = h("details", { class: "card rise stats-details", style: "--i:6" },
-    h("summary", {}, h("b", {}, "Details"), h("span", { class: "faint" }, ` · ${pct(t.prompt_tokens ? t.cached_tokens / t.prompt_tokens : 0)} cache hit · ${num(S.approvals || 0)} approvals · ${num(S.blocked || 0)} actions blocked · ${num(S.repairs || 0)} repairs`)),
+    h("summary", {}, h("b", {}, "Details"), h("span", { class: "faint" }, ` Â· ${pct(t.prompt_tokens ? t.cached_tokens / t.prompt_tokens : 0)} cache hit Â· ${num(S.approvals || 0)} approvals Â· ${num(S.blocked || 0)} actions blocked Â· ${num(S.repairs || 0)} repairs`)),
     h("h4", {}, "By model"), table(c.model, "Model"), h("h4", {}, "By provider"), table(c.provider, "Provider"));
 
   const period = segmented([[7, "7 days"], [30, "30 days"], [90, "90 days"]], days, (v) => { statsDays = v; renderCost(); });
@@ -2660,9 +2662,9 @@ async function renderModels() {
         h("span", { class: "tab muted" }, x ? `$${x.price.input} / $${x.price.output}` : ""));
     }))));
   view().replaceChildren(
-    pageHead("Models", [`${ready} of ${m.models.length} ready · default mode `, h("b", {}, m.default_mode), " · each tier is a fallback chain, tried top to bottom"]),
+    pageHead("Models", [`${ready} of ${m.models.length} ready Â· default mode `, h("b", {}, m.default_mode), " Â· each tier is a fallback chain, tried top to bottom"]),
     h("div", { class: "grid3 stagger" }, ...tierCards),
-    h("div", { class: "card rise", style: "--i:6;margin-top:14px" }, h("div", { class: "card-head" }, h("h3", {}, "All models"), h("span", { class: "faint" }, "USD per 1M tokens, from config.yaml — keep prices current")),
+    h("div", { class: "card rise", style: "--i:6;margin-top:14px" }, h("div", { class: "card-head" }, h("h3", {}, "All models"), h("span", { class: "faint" }, "USD per 1M tokens, from config.yaml â€” keep prices current")),
       tableOf(["Alias", "Provider", "Model", "Context", "Input", "Cached", "Output", "Tiers", ""],
         m.models.map(r => h("tr", {}, h("td", {}, h("span", { class: "with-logo" }, modelLogo(r.name, 18), h("b", {}, r.name))), h("td", { class: "muted" }, r.provider), h("td", {}, h("code", {}, r.id)), h("td", { class: "num" }, num(r.context_window)),
           h("td", { class: "num" }, "$" + r.price.input), h("td", { class: "num" }, "$" + r.price.cached_input), h("td", { class: "num" }, "$" + r.price.output),
@@ -2689,9 +2691,9 @@ async function renderPlugins() {
     const result = (m) => {
       const r = tested.get(m.name);
       if (!r) return null;
-      if (r.busy) return h("div", { class: "app-test" }, h("span", { class: "spin-dot" }), "Starting it once to check…");
+      if (r.busy) return h("div", { class: "app-test" }, h("span", { class: "spin-dot" }), "Starting it once to checkâ€¦");
       if (!r.ok) return h("div", { class: "app-test bad" }, h("b", {}, "Did not start. "), r.error || "");
-      return h("div", { class: "app-test ok" }, h("b", {}, `Works. ${r.tools.length} tool${r.tools.length === 1 ? "" : "s"}, started in ${fmtDur(r.ms || 0)}. `), h("span", { class: "muted" }, r.tools.slice(0, 40).join(", ") + (r.tools.length > 40 ? " …" : "")));
+      return h("div", { class: "app-test ok" }, h("b", {}, `Works. ${r.tools.length} tool${r.tools.length === 1 ? "" : "s"}, started in ${fmtDur(r.ms || 0)}. `), h("span", { class: "muted" }, r.tools.slice(0, 40).join(", ") + (r.tools.length > 40 ? " â€¦" : "")));
     };
     const install = (n) => {
       if (!p.local) return navigator.clipboard.writeText("kite plugin add " + n).then(() => toast("Copied: kite plugin add " + n));
@@ -2757,14 +2759,14 @@ async function renderConnections(mode) {
     const result = (c) => {
       const r = tested.get(c.name);
       if (!r) return null;
-      if (r.busy) return h("div", { class: "app-test" }, h("span", { class: "spin-dot" }), "Asking the service…");
+      if (r.busy) return h("div", { class: "app-test" }, h("span", { class: "spin-dot" }), "Asking the serviceâ€¦");
       if (!r.ok) return h("div", { class: "app-test bad" }, h("b", {}, "Does not work. "), r.error || "");
       if (!r.checked) return h("div", { class: "app-test" }, "This service has no request that only checks the credentials.");
       return h("div", { class: "app-test ok" }, h("b", {}, `Works. Answered in ${r.ms || 0} ms.`));
     };
     const stateOf = (c) => c.missing ? tag("definition missing", "bad") : c.expired ? tag("expired", "bad")
       : c.auth === "oauth" ? tag(c.renews ? "OAuth, renews itself" : "OAuth", "ok") : tag(c.auth === "user" ? "user " + c.user : "token", "ok");
-    const sub = (c) => [c.title, `${c.tools} tools`, ...Object.entries(c.vars || {}).map(([k, v]) => `${k} ${v}`)].join(" · ");
+    const sub = (c) => [c.title, `${c.tools} tools`, ...Object.entries(c.vars || {}).map(([k, v]) => `${k} ${v}`)].join(" Â· ");
 
     const connected = h("div", { class: "card rise", style: "--i:1" },
       h("div", { class: "card-head" }, h("h3", {}, "Connected"), h("span", { class: "faint" }, String(d.connections.length))),
@@ -2772,7 +2774,7 @@ async function renderConnections(mode) {
         h("div", { class: "agent-row", style: "cursor:default" },
           h("span", { class: "app-tile" }, logo(c.provider, 18)),
           h("span", { class: "t" }, h("b", {}, c.name), h("span", {}, sub(c))),
-          h("code", { class: "muted conn-tool" }, `api__${c.name}__…`),
+          h("code", { class: "muted conn-tool" }, `api__${c.name}__â€¦`),
           stateOf(c),
           d.local ? h("button", { type: "button", class: "btn small", disabled: !!(tested.get(c.name) || {}).busy, onclick: () => test(c) }, "Test") : null,
           d.local ? h("button", { class: "icon-btn", "aria-label": "Actions for " + c.name, onclick: (e) => menu(e.currentTarget, [
@@ -2805,7 +2807,7 @@ async function renderConnections(mode) {
         stopWaiting(); chosen = x.name; paint().then(() => { const f = document.querySelector(".conn-form"); if (f) f.scrollIntoView({ block: "nearest", behavior: "smooth" }); });
       } },
       h("span", { class: "app-tile" }, logo(x.name, 18)), h("span", {}, x.title, x.built_in ? null : h("em", {}, "yours")),
-      h("code", {}, `${x.operations} operations · ${x.oauth === "browser" ? "token or OAuth" : x.auth === "none" ? "no sign-in" : "token"}`)))
+      h("code", {}, `${x.operations} operations Â· ${x.oauth === "browser" ? "token or OAuth" : x.auth === "none" ? "no sign-in" : "token"}`)))
       : [h("p", { class: "muted" }, "No service matches. Your own definition is one YAML file in ", h("code", {}, d.directory), ".")];
     const grid = h("div", { class: "catalog" }, ...tiles(shown));
     cards.push(h("div", { class: "card rise", style: "--i:2" },
@@ -2821,11 +2823,11 @@ async function renderConnections(mode) {
   let hookForm = false, hookSecret = null;
   const hooksCard = (hk) => {
     const url = (x) => location.origin + x.path;
-    const lastTag = (l) => !l ? tag("no delivery yet") : tag(`${l.result}${l.event ? " · " + l.event : ""}`, l.result === "started" || l.result === "ping" ? "ok" : l.result === "refused" || l.result === "failed" ? "bad" : "");
+    const lastTag = (l) => !l ? tag("no delivery yet") : tag(`${l.result}${l.event ? " Â· " + l.event : ""}`, l.result === "started" || l.result === "ping" ? "ok" : l.result === "refused" || l.result === "failed" ? "bad" : "");
     const rows = hk.hooks.map((x, i) => h("div", { class: "agent", style: `--i:${i}` },
       h("div", { class: "agent-row", style: "cursor:default" },
         h("span", { class: "app-tile" }, logo(x.kind === "generic" ? "webhook" : x.kind, 18)),
-        h("span", { class: "t" }, h("b", {}, x.name), h("span", {}, [x.permission, x.events.length ? x.events.join(", ") : "all events", x.workspace].join(" · "))),
+        h("span", { class: "t" }, h("b", {}, x.name), h("span", {}, [x.permission, x.events.length ? x.events.join(", ") : "all events", x.workspace].join(" Â· "))),
         h("button", { type: "button", class: "btn small conn-addr", title: "Copy the address the service calls", "aria-label": "Copy the address of " + x.name, onclick: () => navigator.clipboard.writeText(url(x)).then(() => toast("Copied " + url(x))) }, icon("copy"), h("span", {}, "Address")),
         h("span", { class: "conn-last" }, lastTag(x.last)),
         hk.local ? h("button", { class: "icon-btn", "aria-label": "Actions for " + x.name, onclick: (e) => menu(e.currentTarget, [
@@ -2879,7 +2881,7 @@ async function renderConnections(mode) {
     const rows = sc.schedules.map((x, i) => h("div", { class: "agent", style: `--i:${i}` },
       h("div", { class: "agent-row", style: "cursor:default" },
         h("span", { class: "app-tile" }, icon("clock")),
-        h("span", { class: "t" }, h("b", {}, x.name), h("span", {}, [x.cron, x.permission, x.workspace].join(" · "))),
+        h("span", { class: "t" }, h("b", {}, x.name), h("span", {}, [x.cron, x.permission, x.workspace].join(" Â· "))),
         h("span", { class: "muted conn-tool" }, !x.enabled ? "off" : x.next_run ? "next " + when(x.next_run) : "no coming time"),
         h("span", { class: "conn-last" }, lastTag(x)),
         sc.local ? h("button", { class: "icon-btn", "aria-label": "Actions for " + x.name, onclick: (e) => menu(e.currentTarget, [
@@ -2888,7 +2890,7 @@ async function renderConnections(mode) {
           { label: "Remove " + x.name, icon: "x", red: true, desc: "It will not start again. Its past runs stay.", pick: () => act(api(`/schedules/${encodeURIComponent(x.name)}`, { method: "DELETE" }), "Removed " + x.name) }], "right") }, icon("more")) : null),
       h("div", { class: "app-test" }, x.task),
       x.last_error ? h("div", { class: "app-test" + (x.last_result === "failed" ? " bad" : "") }, x.last_error) : null,
-      x.last_session ? h("div", { class: "app-test" }, h("a", { href: "#/session/" + x.last_session }, "Open the last run"), x.last_run ? h("span", { class: "faint" }, " · " + when(x.last_run)) : null) : null));
+      x.last_session ? h("div", { class: "app-test" }, h("a", { href: "#/session/" + x.last_session }, "Open the last run"), x.last_run ? h("span", { class: "faint" }, " Â· " + when(x.last_run)) : null) : null));
     const body = [];
     if (scheduleForm && sc.local) body.push(newScheduleForm());
     body.push(rows.length ? h("div", { class: "agents" }, ...rows)
@@ -2969,7 +2971,7 @@ async function renderConnections(mode) {
       api("/connections", { method: "POST", body: JSON.stringify(body) }).then(r => {
         if (r && r.sign_in) {
           window.open(r.sign_in, "_blank", "noopener");
-          note.replaceChildren("Approve in the window that opened. Its address, if it did not open: ", h("a", { href: r.sign_in, target: "_blank", rel: "noopener" }, "sign in"), ". Waiting…");
+          note.replaceChildren("Approve in the window that opened. Its address, if it did not open: ", h("a", { href: r.sign_in, target: "_blank", rel: "noopener" }, "sign in"), ". Waitingâ€¦");
           const began = Date.now();
           stopWaiting();
           waiting = { timer: setInterval(async () => {
@@ -3075,7 +3077,7 @@ async function renderKeys() {
       const btn = k.revoked ? null : h("button", { class: "btn small danger", onclick: (e) => menu(e.currentTarget, [
         { label: "Revoke " + k.name, desc: "Clients using this key stop working immediately", red: true, icon: "x",
           pick: () => api(`/keys/${encodeURIComponent(k.id)}/revoke`, { method: "POST" }).then(async () => { toast("Revoked " + k.name); paintList(await api("/keys")); }).catch(ex => toast(ex.message, true)) }], "right") }, "Revoke");
-      return h("tr", {}, h("td", {}, h("b", {}, k.name)), h("td", {}, h("code", {}, k.prefix + "…")), h("td", { class: "muted" }, rel(k.created_at)),
+      return h("tr", {}, h("td", {}, h("b", {}, k.name)), h("td", {}, h("code", {}, k.prefix + "â€¦")), h("td", { class: "muted" }, rel(k.created_at)),
         h("td", { class: "muted" }, k.last_used && !k.last_used.startsWith("0001") ? rel(k.last_used) : "never"),
         h("td", {}, k.revoked ? tag("revoked", "bad") : tag("active", "ok")), h("td", { class: "num" }, btn));
     })));
@@ -3128,9 +3130,9 @@ async function renderSecrets() {
         icon("key"), h("code", {}, w.name), h("span", { class: "muted" }, "for " + w.by.join(", ")))))));
     const rows = d.secrets.map(x => h("tr", {},
       h("td", {}, h("code", {}, x.name), x.kind === "provider" ? h("span", { class: "faint" }, " model key") : null),
-      h("td", { class: "muted" }, x.used_by.length ? x.used_by.join(", ") : x.kind === "provider" ? "the model router" : "—"),
-      h("td", { class: "num muted" }, x.uses ? x.uses + "×" : "—"),
-      h("td", { class: "muted" }, x.last_used ? [rel(x.last_used.at), " · ", x.last_used.target] : "never by a task"),
+      h("td", { class: "muted" }, x.used_by.length ? x.used_by.join(", ") : x.kind === "provider" ? "the model router" : "â€”"),
+      h("td", { class: "num muted" }, x.uses ? x.uses + "Ã—" : "â€”"),
+      h("td", { class: "muted" }, x.last_used ? [rel(x.last_used.at), " Â· ", x.last_used.target] : "never by a task"),
       h("td", { class: "num" }, d.local ? h("button", { class: "btn small", onclick: (e) => menu(e.currentTarget, [
         { label: "Replace value", icon: "pencil", desc: "Type the new value in the form above", pick: () => { name.value = x.name; value.focus(); } },
         { label: "Delete " + x.name, icon: "x", red: true, desc: "Apps and tasks that use it stop working", pick: () => api("/secrets/" + encodeURIComponent(x.name), { method: "DELETE" }).then(() => { toast("Deleted " + x.name); paint(); }).catch(ex => toast(ex.message, true)) }], "right") }, icon("more")) : null)));
@@ -3175,14 +3177,14 @@ async function renderSettings() {
         h("div", { class: "mcat-title" }, h("b", {}, m.name || m.id), m.name ? h("code", { class: "faint" }, m.id) : null),
         h("div", { class: "mcat-desc muted" }, m.description),
         h("div", { class: "mcat-meta" },
-          h("span", { "data-tip": m.context_known ? "From the provider" : "Kite's estimate" }, fmtCtx(m.context_window) + " context" + (m.context_known ? "" : " ≈")),
+          h("span", { "data-tip": m.context_known ? "From the provider" : "Kite's estimate" }, fmtCtx(m.context_window) + " context" + (m.context_known ? "" : " â‰ˆ")),
           h("span", {}, m.price_known ? (m.input_usd || m.output_usd ? fmtUsd(m.input_usd) + " in / " + fmtUsd(m.output_usd) + " out per 1M" : "free") : "price not listed"),
           m.tools === false ? h("span", { class: "bad-text" }, "no tool calls") : null,
           ...m.tags.map(t => h("span", { class: "mcat-tag" }, t)))),
       sw);
   };
   const catalogView = (prov, cat, d) => {
-    const q = h("input", { class: "mcat-q", placeholder: "Filter " + cat.models.length + " models: name, coding, vision, long context…", autocomplete: "off", spellcheck: "false" });
+    const q = h("input", { class: "mcat-q", placeholder: "Filter " + cat.models.length + " models: name, coding, vision, long contextâ€¦", autocomplete: "off", spellcheck: "false" });
     const list = h("div", { class: "mcat-list" });
     let all = false;
     const draw = () => {
@@ -3198,7 +3200,7 @@ async function renderSettings() {
     draw();
     return h("div", { class: "mcat" },
       h("div", { class: "mcat-head" }, q,
-        h("span", { class: "faint" }, "scanned " + rel(cat.scanned_at) + (cat.skipped ? " · " + cat.skipped + " non-chat models left out" : ""))),
+        h("span", { class: "faint" }, "scanned " + rel(cat.scanned_at) + (cat.skipped ? " Â· " + cat.skipped + " non-chat models left out" : ""))),
       list);
   };
   const paint = async () => {
@@ -3208,7 +3210,7 @@ async function renderSettings() {
 
     // one field for any key: Kite finds the provider and the models
     if (d.local) {
-      const key = h("input", { type: "password", placeholder: "Paste any API key: OpenRouter, OpenAI, Anthropic, Gemini, DeepSeek, Groq, xAI, Mistral, Kimi, GLM, Qwen, OpenCode…", autocomplete: "new-password", spellcheck: "false" });
+      const key = h("input", { type: "password", placeholder: "Paste any API key: OpenRouter, OpenAI, Anthropic, Gemini, DeepSeek, Groq, xAI, Mistral, Kimi, GLM, Qwen, OpenCodeâ€¦", autocomplete: "new-password", spellcheck: "false" });
       const label = h("span", { class: "launch-t" }, "Connect");
       const btn = h("button", { type: "submit", class: "btn primary" }, label);
       const out = h("div", { class: "auto-out" });
@@ -3268,7 +3270,7 @@ async function renderSettings() {
       const page = KEY_PAGES[p.name];
       const holder = h("div", {});
       const scan = () => {
-        holder.replaceChildren(h("p", { class: "muted mcat-wait" }, braille(), " Scanning " + p.name + "…"));
+        holder.replaceChildren(h("p", { class: "muted mcat-wait" }, braille(), " Scanning " + p.name + "â€¦"));
         return api(`/setup/providers/${encodeURIComponent(p.name)}/scan`, { method: "POST" })
           .then(cat => { open.add(p.name); holder.replaceChildren(catalogView(p.name, cat, d)); })
           .catch(ex => holder.replaceChildren(h("p", { class: "error-text mcat-wait" }, ex.message)));
@@ -3290,7 +3292,7 @@ async function renderSettings() {
       return h("div", { class: "agent", style: `--i:${i}` },
         h("div", { class: "agent-row", style: "cursor:default" },
           h("span", { class: "app-tile" }, PROVIDER_LOGO[p.name] ? logo(PROVIDER_LOGO[p.name], 18) : icon("cpu")),
-          h("span", { class: "t" }, h("b", {}, p.name), h("span", {}, p.ready ? (p.models.length + (p.models.length === 1 ? " model set up" : " models set up") + (p.source.startsWith("env:") ? " · key from " + p.source.slice(4) : "")) : page ? page[1] : p.base_url)),
+          h("span", { class: "t" }, h("b", {}, p.name), h("span", {}, p.ready ? (p.models.length + (p.models.length === 1 ? " model set up" : " models set up") + (p.source.startsWith("env:") ? " Â· key from " + p.source.slice(4) : "")) : page ? page[1] : p.base_url)),
           status, toggle,
           d.local && actions.length ? h("button", { class: "icon-btn", "aria-label": "Actions for " + p.name, onclick: (e) => menu(e.currentTarget, actions, "right") }, icon("more")) : null),
         result, holder);
@@ -3317,7 +3319,7 @@ async function renderSettings() {
     const st = d.settings;
     const patch = (body, msg) => api("/setup/settings", { method: "PATCH", body: JSON.stringify(body) }).then(() => toast(msg || "Saved")).catch(ex => { toast(ex.message, true); paint(); });
     const modeSel = h("select", { class: "sel", disabled: !d.local, onchange: (e) => patch({ default_mode: e.target.value }, "Default agent: " + e.target.value) },
-      ...d.modes.map(m => h("option", { value: m, selected: m === st.default_mode }, m + (MODES[m] ? " · " + MODES[m] : ""))));
+      ...d.modes.map(m => h("option", { value: m, selected: m === st.default_mode }, m + (MODES[m] ? " Â· " + MODES[m] : ""))));
     const permSel = h("select", { class: "sel", disabled: !d.local, onchange: (e) => patch({ permission: e.target.value }, "Default permission: " + e.target.value) },
       ...d.permissions.map(p => h("option", { value: p, selected: p === st.permission }, (PERMS[p] ? PERMS[p].label : p))));
     const num = (key, val, step, min, max) => h("input", { type: "number", value: String(val), step, min, max, disabled: !d.local,
@@ -3366,7 +3368,7 @@ async function renderSettings() {
         if (!r.ok) return say(false, r.error);
         found.replaceChildren(...r.models.map(m => h("option", { value: m })));
         if (!model.value.trim()) model.value = r.models[0];
-        say(true, r.models.length + (r.models.length === 1 ? " model: " : " models: ") + r.models.slice(0, 8).join(", ") + (r.models.length > 8 ? ", …" : ""));
+        say(true, r.models.length + (r.models.length === 1 ? " model: " : " models: ") + r.models.slice(0, 8).join(", ") + (r.models.length > 8 ? ", â€¦" : ""));
       } catch (ex) { say(false, ex.message); } finally { findBtn.disabled = false; }
     };
     const findBtn = h("button", { type: "button", class: "btn", onclick: find }, icon("search"), "Find models");
@@ -3480,13 +3482,14 @@ let paletteEl = null;
 function closePalette() { if (paletteEl) { paletteEl.remove(); paletteEl = null; } }
 async function openPalette() {
   if (paletteEl || !state.key) return;
-  const input = h("input", { placeholder: "Jump to a page or a task…", "aria-label": "Search pages and tasks", autocomplete: "off", spellcheck: "false" });
+  const input = h("input", { placeholder: "Jump to a page or a taskâ€¦", "aria-label": "Search pages and tasks", autocomplete: "off", spellcheck: "false" });
   const list = h("div", { class: "pal-list", role: "listbox" });
   let items = [
     { label: "New task", hint: "N", ico: "plus", go: () => { location.hash = "#/"; setTimeout(() => document.querySelector(".prompt textarea")?.focus(), 80); } },
     ...PAGES.map(([href, label, ico]) => ({ label, ico, go: () => { location.hash = href; } })),
     { label: "Switch theme", ico: "sun", go: () => $("#theme").click() },
     { label: "Connect a model", ico: "cpu", go: () => { location.hash = "#/welcome"; } },
+    { label: "Tutorial", ico: "spark", go: () => openTour() },
     { label: "Watch the trailer", ico: "window", go: openTrailer },
   ];
   let sel = 0, shown = items;
@@ -3524,7 +3527,7 @@ document.addEventListener("keydown", (e) => {
   if (typing || e.ctrlKey || e.metaKey || e.altKey || paletteEl || !state.key) return;
   if (e.key === "n") { e.preventDefault(); location.hash = "#/"; setTimeout(() => document.querySelector(".prompt textarea")?.focus(), 80); }
 });
-$("#side-search").append(icon("search"), h("span", {}, "Search"), h("kbd", {}, navigator.platform.startsWith("Mac") ? "⌘K" : "Ctrl K"));
+$("#side-search").append(icon("search"), h("span", {}, "Search"), h("kbd", {}, navigator.platform.startsWith("Mac") ? "âŒ˜K" : "Ctrl K"));
 $("#side-search").addEventListener("click", openPalette);
 
 route();

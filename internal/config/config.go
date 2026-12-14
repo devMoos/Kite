@@ -574,3 +574,29 @@ func contains(list []string, s string) bool {
 }
 
 var validIsolation = map[string]bool{"auto": true, "none": true, "bwrap": true, "landlock": true, "seatbelt": true, "job": true, "strict": true}
+
+// RequestHeaders are the headers of a model request in the given session: the
+// provider's own, with "{session}" filled in, over the ones its service is
+// known to require. OpenCode's gateway refuses a chat request without a stable
+// session ID, so a provider on that host gets one even when its entry in the
+// config was written before Kite knew that.
+func (p Provider) RequestHeaders(session string) map[string]string {
+	out := make(map[string]string, len(p.Headers)+1)
+	if u, err := url.Parse(p.BaseURL); err == nil {
+		if h := strings.ToLower(u.Hostname()); h == "opencode.ai" || strings.HasSuffix(h, ".opencode.ai") {
+			out["x-opencode-session"] = "{session}"
+		}
+	}
+	for k, v := range p.Headers {
+		for d := range out {
+			if strings.EqualFold(d, k) {
+				delete(out, d)
+			}
+		}
+		out[k] = v
+	}
+	for k, v := range out {
+		out[k] = strings.ReplaceAll(v, "{session}", session)
+	}
+	return out
+}

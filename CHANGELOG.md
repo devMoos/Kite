@@ -4,6 +4,15 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- **A tutorial in the dashboard.** Six short lessons, each with an animated demo drawn in the page (no video, works offline, stands still under reduced motion): connect a model, say what you want done, call an agent by name, approvals, done means checked, and setting a project up. Every lesson has a button that opens the real place. Open it with **?** at the bottom of the sidebar, *Tutorial* in the command palette, or from the trailer.
+
+### Fixed
+
+- **OpenCode Go and Zen answer again.** Their gateway refuses a chat request without a stable session ID (`MissingSessionID`, HTTP 400). Kite now sends `x-opencode-session` with the session of the task to any provider on `opencode.ai`, also for one connected before this version; a header of that name in the config still wins.
+- **A task on a model that is in no tier no longer loses its small calls.** With a model picked for the task and no usable model in any tier, the intent compiler and the other helper calls failed with "no model available for tier fast" and fell back to guesses. They now use the picked model.
+
 ## [0.3.28] - 2026-12-14
 
 ### Changed

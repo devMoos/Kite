@@ -32,10 +32,7 @@ func (a *Agent) client(provider string) (ModelClient, error) {
 	timeout := time.Duration(p.TimeoutSec) * time.Second
 	// a header value may carry the session ("{session}"): some providers route
 	// and cache by conversation
-	headers := make(map[string]string, len(p.Headers))
-	for k, v := range p.Headers {
-		headers[k] = strings.ReplaceAll(v, "{session}", a.sess.ID)
-	}
+	headers := p.RequestHeaders(a.sess.ID)
 	c := llm.NewClient(p.BaseURL, key, headers, timeout)
 	a.clients[provider] = c
 	return c, nil
@@ -168,6 +165,10 @@ func (a *Agent) auxCall(ctx context.Context, purpose string, msgs []llm.Message,
 		mode = "local"
 	}
 	dec, err := a.router.Route(router.Input{Mode: mode, Used: a.budgetUsed()})
+	if err != nil && a.opts.Pin != "" {
+		// no tier has a usable model, but the task names one: the small calls use it too
+		dec, err = a.router.Route(router.Input{Mode: mode, Used: a.budgetUsed(), Pin: a.opts.Pin})
+	}
 	if err != nil {
 		return "", err
 	}
