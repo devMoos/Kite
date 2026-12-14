@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.3.28] - 2026-12-14
+
 ### Changed
 
 - **A new cut of the trailer.** The film in the dashboard and the README now shows what Kite became: the 27 built-in agents and calling one by name (`@superagent` picked from the list as you type), a `@verifier` checking the work, the harness with every layer checked, and the Agents page as it looks today. The opening, the approval scene, the music and the length (54 s) are the same. It plays once more after the update; *Watch the trailer* in the command palette plays it again.
@@ -338,7 +340,8 @@ The first published release.
 - **SDKs.** Go client in `pkg/client`; TypeScript SDK `@devmoos/kite-sdk`.
 - **Distribution.** Binaries for Linux, macOS and Windows (amd64, arm64); `kite.exe` with icon, version information and manifest; install scripts for shell and PowerShell; container image `ghcr.io/devmoos/kite`.
 
-[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.27...HEAD
+[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.28...HEAD
+[0.3.28]: https://github.com/devmoos/kite/compare/v0.3.27...v0.3.28
 [0.3.27]: https://github.com/devmoos/kite/compare/v0.3.26...v0.3.27
 [0.3.26]: https://github.com/devmoos/kite/compare/v0.3.25...v0.3.26
 [0.3.25]: https://github.com/devmoos/kite/compare/v0.3.24...v0.3.25
