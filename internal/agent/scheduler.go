@@ -105,6 +105,9 @@ func (a *Agent) runSubagent(ctx context.Context, task string) string {
 	if role, rest := agents.Mention(task); role != nil && rest != "" {
 		prompt = role.Brief() + "\n\nYou run as a read-only subagent with a context of your own: you cannot edit files, and what you return is all the caller sees. Keep the report under 400 words.\n\n## The request\n\n" + rest
 		a.emit("agent", map[string]any{"name": role.Name, "title": role.Title, "description": role.Description, "apps": role.Apps, "subagent": child.ID})
+		if role.Name == "verifier" {
+			prompt += a.freshChecks(ctx)
+		}
 	}
 	res, err := sub.Run(ctx, prompt)
 	if err != nil && (res == nil || res.Final == "") {
@@ -136,4 +139,29 @@ func (a *Agent) subagentSink(childID, task, role string) func(Event) {
 			sink(Event{SessionID: parentID, Type: "subagent", Time: ev.Time, Data: map[string]any{"subagent": childID, "task": task, "role": role, "event": ev.Type, "data": ev.Data}})
 		}
 	}
+}
+
+// freshChecks runs the project's checks for a verifier subagent and returns
+// their results as text. A subagent cannot run commands, and a verifier that
+// only reads would have to take the author's word. So the harness runs the
+// checks itself, just now and through the policy gate like any command, and
+// the verifier judges from what they really printed.
+func (a *Agent) freshChecks(ctx context.Context) string {
+	cmds := a.verifyCommands()
+	if len(cmds) == 0 {
+		return "\n\n## Checks\n\nThe project has no verify command, so Kite ran none for you. Say so: without a check that can fail, no criterion that needs one is a PASS."
+	}
+	a.checksMu.Lock()
+	defer a.checksMu.Unlock()
+	var sb strings.Builder
+	sb.WriteString("\n\n## Checks Kite ran for you just now\n\nThese are the project's own checks, run on the workspace as it is at this moment. They are not the author's evidence.\n")
+	for _, cmd := range cmds {
+		ok, out := a.runVerifyCommand(ctx, cmd)
+		mark := "PASS"
+		if !ok {
+			mark = "FAIL"
+		}
+		fmt.Fprintf(&sb, "\n### %s: `%s`\n```\n%s\n```\n", mark, cmd, truncateStr(strings.TrimSpace(out), 1500))
+	}
+	return sb.String()
 }

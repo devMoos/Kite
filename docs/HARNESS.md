@@ -78,9 +78,28 @@ A suite can grade how a run went, not only what it left behind. Next to the file
 
 The report of `kite eval` gives the same per task and over the suite: the median of steps, actions denied, actions denied again after a denial, tool errors and repeats.
 
+## Reliability and a baseline
+
+```
+kite eval .kite/evals/superagent.yaml --runs 3 --baseline
+```
+
+`--runs N` runs every task N times and reports how often each passed: one pass says a task can be done, the share of passes says how reliably. `--baseline` writes the score to `BASELINE.md` next to the suite: pass rate, false done, denials repeated after a denial, repeats of a failing call, and the medians of cost, steps and time. Measure every change of a role, a skill, the policy or the model against it.
+
 ## Roles for subagents
 
-A subtask given to `spawn_subagents` that starts with `@verifier`, `@reviewer`, `@researcher` or another built-in agent is done in that role, in a context of its own. A subagent is always read-only: a verifier run this way can read and reason, but a check that needs a command to run belongs to a task of its own (`kite run "@verifier ..."`).
+A subtask given to `spawn_subagents` that starts with `@verifier`, `@reviewer`, `@researcher` or another built-in agent is done in that role, in a context of its own. A subagent is always read-only and cannot run commands.
+
+For a `@verifier` subagent Kite therefore runs the project's verify commands itself, at that moment and through the policy gate like any command, and gives the verifier what they printed. The verifier judges from that output, not from the author's report, and marks a criterion no check covers as unknown.
+
+## In the dashboard
+
+- Agents has a form for the superagent: goal, acceptance, and behind "Constraints" the context, constraints, what is out of scope and what to do when blocked. It writes the task into the prompt, addressed to `@superagent`.
+- Harness shows the layers of the chosen project with a score, and "Set up this project" writes the files `kite harness init` writes. That button works only on the machine Kite runs on (`POST /harness/init`).
+
+## This repository
+
+Kite is set up for its own superagent: `KITE.md` holds its rules, `.kite/project.yaml` its checks, `.kite/skills/` the procedures for a release, a schema migration and a new API route, `.kite/memory.md` its facts, and `evals/superagent.yaml` the suite.
 
 ## Not here yet
 

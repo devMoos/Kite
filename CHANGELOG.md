@@ -4,6 +4,17 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- **The superagent in the dashboard.** Agents has a form that writes a task as a contract (goal, acceptance, constraints, out of scope, what to do when blocked) and addresses it to `@superagent`. Harness shows a score and a button that sets the project up (`POST /harness/init`, only from the machine Kite runs on).
+- **A verifier that sees real checks.** For a `@verifier` subagent Kite runs the project's verify commands itself, through the policy gate, and gives it what they printed, so it does not judge from the author's report.
+- **Reliability and a baseline.** `kite eval --runs N` runs every task N times and reports how often each passed; `--baseline` writes the score to `BASELINE.md` next to the suite.
+- Kite's own repository is set up for its superagent: `KITE.md`, `.kite/project.yaml`, skills for a release, a schema migration and a new API route, `.kite/memory.md` and `evals/superagent.yaml`.
+
+### Changed
+
+- **More motion in the dashboard.** Rows, lists and cards arrive one after another and rise as they are scrolled to, figures count up, the faces on the home page float, buttons and navigation answer the pointer, the prompt wakes up on focus. Flat colours and corners of at most 12 px as before; all of it off under reduced motion.
+
 ## [0.3.25] - 2026-12-13
 
 ### Added

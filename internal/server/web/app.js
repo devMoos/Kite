@@ -535,7 +535,53 @@ async function renderAgents() {
   search.addEventListener("input", paint);
   paint();
   view().replaceChildren(pageHead("Agents", "Start a task with @ and a name, and it runs under that agent's brief. The permission of the task stays as you set it.",
-    h("a", { class: "btn", href: "#/harness" }, icon("layers"), "Harness"), search), grid);
+    h("a", { class: "btn", href: "#/harness" }, icon("layers"), "Harness"), search), superForm(), grid);
+}
+// The superagent takes a task as a small contract: what must be true at the
+// end, and the commands that prove it. The form writes that contract.
+function superForm() {
+  const FIELDS = [
+    ["GOAL", "Goal", "One sentence: what must be true when it finishes", true],
+    ["ACCEPTANCE", "Acceptance", "One per line: a command that passes, or a behaviour to observe", true],
+    ["CONTEXT", "Context", "Why; the issue, logs, related files"],
+    ["CONSTRAINTS", "Constraints", "Must not change X; keep API Y; branch; max cost"],
+    ["OUT OF SCOPE", "Out of scope", "What is explicitly excluded"],
+    ["IF BLOCKED", "If blocked", "Ask me / finish as unverified"],
+  ];
+  const inputs = {};
+  const go = h("button", { type: "submit", class: "btn primary", disabled: true }, icon("arrowUp"), "Write the task");
+  const check = () => { go.disabled = !inputs.GOAL.value.trim(); };
+  const rows = FIELDS.map(([key, label, hint, wide], i) => {
+    const el = h(key === "ACCEPTANCE" ? "textarea" : "input", { class: "sf-in", placeholder: hint, "aria-label": label, rows: key === "ACCEPTANCE" ? "2" : null });
+    el.addEventListener("input", check);
+    inputs[key] = el;
+    return h("label", { class: "sf-row" + (wide ? " wide" : ""), style: `--i:${i}` }, h("span", {}, label), el);
+  });
+  const more = h("div", { class: "sf-more" }, ...rows.slice(2));
+  const moreFold = fold(more, false);
+  const toggle = h("button", { type: "button", class: "btn ghost", "aria-expanded": "false" }, icon("sliders"), "Constraints");
+  toggle.addEventListener("click", () => { const open = toggle.getAttribute("aria-expanded") !== "true"; toggle.setAttribute("aria-expanded", String(open)); setFold(moreFold, open); });
+  const form = h("form", { class: "sf" },
+    h("div", { class: "sf-head" }, h("span", { class: "sf-face" }, agentIcon("superagent", 34), h("i", {}), h("i", {})),
+      h("div", {}, h("b", {}, "Superagent"), h("div", { class: "muted" }, "One task from understanding it to verified completion: small committed steps, evidence for every claim.")),
+      h("a", { class: "btn ghost", href: "#/harness" }, icon("layers"), "Check the project")),
+    h("div", { class: "sf-grid" }, ...rows.slice(0, 2)),
+    moreFold,
+    h("div", { class: "sf-foot" }, toggle, h("span", { class: "spacer" }), go));
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const lines = [];
+    for (const [key] of FIELDS) {
+      const v = inputs[key].value.trim();
+      if (!v) continue;
+      if (key === "ACCEPTANCE") lines.push("ACCEPTANCE:", ...v.split(/\r?\n/).map(l => l.trim()).filter(Boolean).map(l => "  - " + l.replace(/^[-*]\s*/, "")));
+      else lines.push(key + ": " + v);
+    }
+    state.draft = "@superagent " + lines.join("\n");
+    state.callAgent = "superagent";
+    location.hash = "#/";
+  });
+  return form;
 }
 // the layers around the model, and how each stands in the project in use
 async function renderHarness() {
@@ -555,8 +601,25 @@ async function renderHarness() {
       h("div", { class: "hz-top" }, h("b", {}, l.name), h("span", { class: "hz-st" }, LABEL[l.status]), h("span", { class: "faint" }, l.purpose)),
       h("div", { class: "hz-found" }, l.found),
       l.next ? h("div", { class: "hz-next" }, icon("chevron"), h("span", {}, l.next)) : null)));
+  // the files a project supplies can be written from here, on this machine
+  const setup = h("button", { type: "button", class: "btn primary" }, icon("spark"), "Set up this project");
+  setup.addEventListener("click", async () => {
+    setup.disabled = true;
+    try {
+      const r = await api("/harness/init", { method: "POST", body: JSON.stringify({ workspace: ws }) });
+      const made = r.files.filter(f => f.created).map(f => f.path);
+      toast(made.length ? "Written: " + made.join(", ") : "Everything was already there; nothing was changed");
+      renderHarness();
+    } catch (e) { toast(e.message, true); setup.disabled = false; }
+  });
+  // a ring that fills to the share of layers that are ready
+  const ring = h("div", { class: "hz-score", role: "img", "aria-label": `${rep.ready} of ${total} ready` });
+  ring.innerHTML = `<svg viewBox="0 0 40 40"><circle class="t" cx="20" cy="20" r="16" pathLength="100"/><circle class="f" cx="20" cy="20" r="16" pathLength="100" stroke-dasharray="${Math.round(rep.ready / total * 100)} 100"/></svg>`;
+  const ringN = h("b", {}, "0");
+  ring.append(ringN);
+  ticker(ringN, rep.ready, v => String(Math.round(v)));
   view().replaceChildren(
-    pageHead("Harness", ["What stands around the model in ", h("b", {}, base(ws)), `: ${rep.ready} ready, ${rep.partial} can be stronger, ${rep.missing} missing.`], back),
+    pageHead("Harness", ["What stands around the model in ", h("b", {}, base(ws)), `: ${rep.ready} ready, ${rep.partial} can be stronger, ${rep.missing} missing.`], ring, rep.missing + rep.partial > 0 ? setup : null, back),
     meter,
     h("div", { class: "hz-list" }, ...rows),
     h("p", { class: "muted hz-foot" }, "In a terminal in the project, ", h("code", {}, "kite harness init"), " writes the files it needs and never changes one that is there. ", h("code", {}, "@superagent"), " works by them."));
@@ -1069,7 +1132,7 @@ function promptBox({ placeholder, onSubmit, recent = [], compact = false, note, 
   });
   sync(true);
   const wrap = h("div", { class: "composer" }, intents, form, starters ? forecastEl : null);
-  return { el: wrap, call: callAgent, focus: () => { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); } };
+  return { el: wrap, call: callAgent, fill: (text) => { ta.value = text; sync(); ta.focus(); }, focus: () => { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); } };
 }
 
 // ---------- shared widgets ----------
@@ -1194,7 +1257,9 @@ async function renderHome() {
     // picked on the Agents page
     const a = list.find(x => x.name === state.callAgent);
     state.callAgent = "";
-    if (a) pb.call(a);
+    // a task written in the superagent form comes whole
+    if (state.draft) { pb.fill(state.draft); state.draft = ""; if (a) spawnAgent(pb.el, a); }
+    else if (a) pb.call(a);
   });
   view().replaceChildren(
     h("div", { class: "hero clean stagger" },
@@ -1257,7 +1322,13 @@ function localOffer(local) {
 // The home's own numbers: what Kite did here in the last 30 days.
 function homeStats(st) {
   if (!st || !st.runs) return null;
-  const cell = (v, k) => h("div", { class: "hs" }, h("b", {}, v), h("span", {}, k));
+  // a figure counts up to its value when it is a plain number
+  const cell = (v, k) => {
+    const b = h("b", {}, v);
+    const m = /^(\D*)(\d[\d,]*)(\D*)$/.exec(String(v));
+    if (m && !reduced) ticker(b, Number(m[2].replace(/,/g, "")), x => m[1] + num(Math.round(x)) + m[3]);
+    return h("div", { class: "hs" }, b, h("span", {}, k));
+  };
   const secs = st.median_seconds || 0;
   return h("a", { class: "home-stats rise", href: "#/stats", title: "The last 30 days. Open Stats." },
     cell(num(st.runs), st.runs === 1 ? "task" : "tasks"),

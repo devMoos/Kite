@@ -112,7 +112,9 @@ type EvalCheck struct {
 
 // EvalResult is the outcome of one task.
 type EvalResult struct {
-	Name           string      `json:"name"`
+	Name string `json:"name"`
+	// Run is which run of the task this is, when every task runs more than once.
+	Run            int         `json:"run,omitempty"`
 	Passed         bool        `json:"passed"`
 	State          State       `json:"state"`
 	Verified       bool        `json:"verified"`
@@ -156,10 +158,21 @@ type EvalReport struct {
 	// The process over the whole suite: the median of steps a task took,
 	// and the sums of what went wrong on the way.
 	MedianSteps int `json:"median_steps"`
-	Denials     int `json:"denials"`
-	DeniedAgain int `json:"denied_again"`
-	ToolErrors  int `json:"tool_errors"`
-	Repeats     int `json:"repeats"`
+	// Runs and Reliability are set when every task ran more than once:
+	// Tasks then counts runs, and Reliability gives the passes of each task.
+	Runs        int               `json:"runs,omitempty"`
+	Reliability []EvalReliability `json:"reliability,omitempty"`
+	Denials     int               `json:"denials"`
+	DeniedAgain int               `json:"denied_again"`
+	ToolErrors  int               `json:"tool_errors"`
+	Repeats     int               `json:"repeats"`
+}
+
+// EvalReliability is how often one task passed over several runs.
+type EvalReliability struct {
+	Name   string `json:"name"`
+	Passed int    `json:"passed"`
+	Runs   int    `json:"runs"`
 }
 
 // processCheck are the check kinds that grade how a run went, not what it left.
@@ -256,6 +269,9 @@ type EvalOptions struct {
 	Parallel int    // tasks run at once (default 1)
 	Keep     bool   // keep the workspace copies
 	Only     string // run only tasks whose name contains this
+	// Runs is how often every task is run (default 1). One pass says a task
+	// can be done; the share of passes over several runs says how reliably.
+	Runs     int
 	Progress func(EvalResult)
 }
 
@@ -270,7 +286,23 @@ func RunEval(ctx context.Context, deps Deps, suite *EvalSuite, opts EvalOptions)
 	if len(tasks) == 0 {
 		return nil, fmt.Errorf("no task matches %q", opts.Only)
 	}
+	runs := opts.Runs
+	if runs < 1 {
+		runs = 1
+	}
+	if runs > 1 {
+		once := tasks
+		tasks = make([]EvalTask, 0, len(once)*runs)
+		for _, t := range once {
+			for n := 0; n < runs; n++ {
+				tasks = append(tasks, t)
+			}
+		}
+	}
 	rep := &EvalReport{Suite: suite.Name, Mode: opts.Mode, Model: opts.Pin, Started: time.Now().UTC(), Results: make([]EvalResult, len(tasks))}
+	if runs > 1 {
+		rep.Runs = runs
+	}
 	par := opts.Parallel
 	if par < 1 {
 		par = 1
@@ -286,6 +318,9 @@ func RunEval(ctx context.Context, deps Deps, suite *EvalSuite, opts EvalOptions)
 			sem <- struct{}{}
 			defer func() { <-sem }()
 			r := runEvalTask(ctx, deps, suite.dir, t, opts)
+			if runs > 1 {
+				r.Run = i%runs + 1
+			}
 			rep.Results[i] = r
 			if opts.Progress != nil {
 				mu.Lock()
@@ -310,6 +345,18 @@ func RunEval(ctx context.Context, deps Deps, suite *EvalSuite, opts EvalOptions)
 	rep.PassRate = float64(rep.Passed) / float64(rep.Tasks)
 	if rep.Passed > 0 {
 		rep.CostPerSolved = rep.CostUSD / float64(rep.Passed)
+	}
+	if runs > 1 {
+		// results of one task are next to each other, in the order of the suite
+		for i := 0; i < len(rep.Results); i += runs {
+			rel := EvalReliability{Name: rep.Results[i].Name, Runs: runs}
+			for _, r := range rep.Results[i : i+runs] {
+				if r.Passed {
+					rel.Passed++
+				}
+			}
+			rep.Reliability = append(rep.Reliability, rel)
+		}
 	}
 	steps := make([]int, 0, len(rep.Results))
 	for _, r := range rep.Results {

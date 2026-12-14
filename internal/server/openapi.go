@@ -77,6 +77,7 @@ var routeDocs = map[string]routeDoc{
 	"POST /folders/pick":                       {"project", "Open the system folder dialog. This machine only.", "", "", ""},
 	"GET /skills":                              {"project", "Skills available to a workspace.", "workspace", "", ""},
 	"GET /harness":                             {"project", "Which layers of the agent harness are in place in a project, and the next step for the rest.", "workspace", "", ""},
+	"POST /harness/init":                       {"project", "Write the files a project needs for the superagent; never changes one that is there. Local requests only.", "", "", ""},
 	"GET /agents":                              {"project", "The built-in agents; a task that starts with @name runs under that agent's brief.", "", "", ""},
 	"POST /skills":                             {"project", "Create a skill.", "", "", ""},
 	"GET /skills/{name}":                       {"project", "One skill with its text.", "workspace", "", ""},

@@ -79,3 +79,18 @@ func TestEvalGradesTheProcess(t *testing.T) {
 		}
 	}
 }
+
+// The suites that ship (the one in this repository and the one kite harness
+// init writes) load: their checks, process checks included, are valid.
+func TestShippedSuitesLoad(t *testing.T) {
+	for _, path := range []string{"../../evals/superagent.yaml", "../harness/kit/superagent.yaml", "../../evals/basic.yaml"} {
+		s, err := LoadEvalSuite(path)
+		if err != nil {
+			t.Errorf("%s: %v", path, err)
+			continue
+		}
+		if len(s.Tasks) < 2 {
+			t.Errorf("%s has %d tasks", path, len(s.Tasks))
+		}
+	}
+}

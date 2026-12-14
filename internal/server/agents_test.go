@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -140,5 +141,75 @@ func TestATaskAddressedToAnAgent(t *testing.T) {
 		if evs, sent := run(task); evs != "" || strings.Contains(sent, "You are working as") {
 			t.Errorf("%q was taken for an agent's task: %s", task, evs)
 		}
+	}
+}
+
+// A project is set up for the superagent only from the machine Kite runs
+// on, only inside the folders Kite may work in, and the report then finds
+// what was written.
+func TestHarnessOverHTTP(t *testing.T) {
+	cfg := config.Default()
+	root := t.TempDir()
+	cfg.Server.WorkspaceRoots = []string{root}
+	st, err := store.Open(filepath.Join(t.TempDir(), "kite.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	s := New(agent.Deps{Config: cfg, Store: st, KiteDir: t.TempDir()})
+	defer s.Shutdown()
+	h := s.Handler()
+	_, token, _ := st.CreateAPIKey(context.Background(), "test")
+	do := func(method, path, remote string, body any) *httptest.ResponseRecorder {
+		var buf bytes.Buffer
+		if body != nil {
+			_ = json.NewEncoder(&buf).Encode(body)
+		}
+		req := httptest.NewRequest(method, path, &buf)
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.RemoteAddr = remote
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+	ws := filepath.Join(root, "proj")
+	if err := os.MkdirAll(ws, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const local, far = "127.0.0.1:5000", "203.0.113.9:5000"
+	if rec := do("POST", "/harness/init", far, map[string]any{"workspace": ws}); rec.Code != 403 {
+		t.Errorf("set up from another machine: %d %s", rec.Code, rec.Body)
+	}
+	if rec := do("POST", "/harness/init", local, map[string]any{"workspace": t.TempDir()}); rec.Code != 400 {
+		t.Errorf("set up outside the workspace roots: %d %s", rec.Code, rec.Body)
+	}
+	if rec := do("GET", "/harness?workspace="+url.QueryEscape(t.TempDir()), local, nil); rec.Code != 400 {
+		t.Errorf("a report outside the workspace roots: %d %s", rec.Code, rec.Body)
+	}
+	missing := func() int {
+		rec := do("GET", "/harness?workspace="+url.QueryEscape(ws), local, nil)
+		var rep struct {
+			Layers  []struct{ ID, Status string }
+			Missing int
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &rep); err != nil || rec.Code != 200 || len(rep.Layers) != 17 {
+			t.Fatalf("the report: %d %v %s", rec.Code, err, rec.Body)
+		}
+		return rep.Missing
+	}
+	before := missing()
+	rec := do("POST", "/harness/init", local, map[string]any{"workspace": ws})
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"created": true`) {
+		t.Fatalf("set up: %d %s", rec.Code, rec.Body)
+	}
+	if _, err := os.Stat(filepath.Join(ws, ".kite", "evals", "superagent.yaml")); err != nil {
+		t.Error(err)
+	}
+	if after := missing(); after >= before {
+		t.Errorf("%d layers missing before the set up, %d after", before, after)
+	}
+	// a second time changes nothing
+	if rec := do("POST", "/harness/init", local, map[string]any{"workspace": ws}); rec.Code != 200 || strings.Contains(rec.Body.String(), `"created": true`) {
+		t.Errorf("a second set up: %d %s", rec.Code, rec.Body)
 	}
 }

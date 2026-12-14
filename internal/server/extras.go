@@ -58,6 +58,7 @@ func (s *Server) extraRoutes(api func(string, http.HandlerFunc)) {
 	api("GET /skills", s.listSkills)
 	api("GET /agents", s.listAgents)
 	api("GET /harness", s.harnessReport)
+	api("POST /harness/init", s.harnessInit)
 	api("GET /skills/{name}", s.showSkill)
 	api("POST /skills", s.createSkill)
 	api("GET /secrets", s.listSecrets)
@@ -859,6 +860,38 @@ func (s *Server) harnessReport(w http.ResponseWriter, r *http.Request) {
 		in.Memories = len(mems)
 	}
 	writeJSON(w, 200, harness.Check(in))
+}
+
+// harnessInit writes the files a project needs for the superagent: its
+// rules, its checks, a progress and a memory file, a task template and a
+// starting eval suite. A file that is there is never changed. It writes into
+// the project, so only the machine Kite runs on may ask for it.
+func (s *Server) harnessInit(w http.ResponseWriter, r *http.Request) {
+	if !s.localRequest(r) {
+		writeErr(w, 403, "a project can only be set up from the machine Kite runs on")
+		return
+	}
+	var req struct {
+		Workspace string `json:"workspace"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&req); err != nil {
+		writeErr(w, 400, "invalid JSON body")
+		return
+	}
+	if req.Workspace == "" || s.checkWorkspace(req.Workspace) != nil {
+		writeErr(w, 400, "workspace is required and must be a folder Kite may work in")
+		return
+	}
+	if info, err := os.Stat(req.Workspace); err != nil || !info.IsDir() {
+		writeErr(w, 400, "workspace is not a folder")
+		return
+	}
+	files, err := harness.Setup(req.Workspace)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]any{"files": files})
 }
 
 // listAgents is the agents that ship with Kite: a task that starts with
