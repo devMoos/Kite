@@ -212,4 +212,25 @@ func TestHarnessOverHTTP(t *testing.T) {
 	if rec := do("POST", "/harness/init", local, map[string]any{"workspace": ws}); rec.Code != 200 || strings.Contains(rec.Body.String(), `"created": true`) {
 		t.Errorf("a second set up: %d %s", rec.Code, rec.Body)
 	}
+	// a file is not a workspace: a refusal, not a failure of the server
+	file := filepath.Join(root, "a-file")
+	if err := os.WriteFile(file, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if rec := do("POST", "/harness/init", local, map[string]any{"workspace": file}); rec.Code != 400 {
+		t.Errorf("set up of a file: %d %s", rec.Code, rec.Body)
+	}
+	// the key of a tenant gets neither the report nor the set up of a
+	// folder of the installation
+	_, tenantToken, err := st.CreateAPIKeyIn(context.Background(), "acme", "tenant", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	token = tenantToken
+	if rec := do("GET", "/harness?workspace="+url.QueryEscape(ws), local, nil); rec.Code == 200 {
+		t.Errorf("a tenant read the report of a folder that is not its: %s", rec.Body)
+	}
+	if rec := do("POST", "/harness/init", local, map[string]any{"workspace": ws}); rec.Code == 200 {
+		t.Errorf("a tenant set up a folder that is not its: %s", rec.Body)
+	}
 }

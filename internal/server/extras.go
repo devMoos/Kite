@@ -18,6 +18,7 @@ import (
 	"github.com/devmoos/kite/internal/agent"
 	"github.com/devmoos/kite/internal/agents"
 	"github.com/devmoos/kite/internal/auditexport"
+	"github.com/devmoos/kite/internal/config"
 	"github.com/devmoos/kite/internal/connect"
 	"github.com/devmoos/kite/internal/harness"
 	"github.com/devmoos/kite/internal/mcp"
@@ -828,9 +829,24 @@ func (s *Server) stopProcess(w http.ResponseWriter, r *http.Request) {
 
 // skillWorkspace returns the workspace query parameter if it is a usable
 // absolute directory, or "" (then only the user's own skills are listed).
+// mayUseWorkspace is the check every route that takes a workspace makes: a
+// key of a tenant reaches only the folders given to that tenant, any other
+// key the folders of the server.
+func (s *Server) mayUseWorkspace(r *http.Request, ws string) bool {
+	if ws == "" {
+		return false
+	}
+	if k := apiKey(r); k != nil {
+		if tenant := s.deps.Store.KeyTenant(r.Context(), k.ID); tenant != "" {
+			return s.checkWorkspaceIn(s.tenantRoots(tenant), ws) == nil
+		}
+	}
+	return s.checkWorkspace(ws) == nil
+}
+
 func (s *Server) skillWorkspace(r *http.Request) string {
 	ws := r.URL.Query().Get("workspace")
-	if ws == "" || s.checkWorkspace(ws) != nil {
+	if !s.mayUseWorkspace(r, ws) {
 		return ""
 	}
 	if info, err := os.Stat(ws); err != nil || !info.IsDir() {
@@ -878,19 +894,22 @@ func (s *Server) harnessInit(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "invalid JSON body")
 		return
 	}
-	if req.Workspace == "" || s.checkWorkspace(req.Workspace) != nil {
+	if !s.mayUseWorkspace(r, req.Workspace) {
 		writeErr(w, 400, "workspace is required and must be a folder Kite may work in")
 		return
 	}
 	// Setup opens the workspace as a root and writes only inside it; a
 	// workspace that is not a folder fails there
 	files, err := harness.Setup(req.Workspace)
-	if errors.Is(err, os.ErrNotExist) {
+	switch {
+	case errors.Is(err, harness.ErrNotFolder):
 		writeErr(w, 400, "workspace is not a folder")
 		return
-	}
-	if err != nil {
-		writeErr(w, 500, err.Error())
+	case errors.Is(err, config.ErrOutsideWorkspace):
+		writeErr(w, 400, "a file of the project is a link that points outside the workspace; Kite does not write through it")
+		return
+	case err != nil:
+		writeErr(w, 500, "the project could not be set up: "+err.Error())
 		return
 	}
 	writeJSON(w, 200, map[string]any{"files": files})

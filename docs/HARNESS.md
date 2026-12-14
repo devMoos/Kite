@@ -92,6 +92,14 @@ A subtask given to `spawn_subagents` that starts with `@verifier`, `@reviewer`, 
 
 For a `@verifier` subagent Kite therefore runs the project's verify commands itself, at that moment and through the policy gate like any command, and gives the verifier what they printed. The verifier judges from that output, not from the author's report, and marks a criterion no check covers as unknown.
 
+## What a repository cannot do to the agent
+
+A project's files come from the repository, so Kite treats them as untrusted:
+
+- The notes that go into the prompt (`KITE.md`, `AGENTS.md`, `CLAUDE.md`, `.kite/memory.md`, `.kite/progress.md`) and `.kite/project.yaml` are read inside the workspace only. A link that stays inside the workspace is followed; a link to a file elsewhere on the machine is not.
+- A task addressed to an agent marked read-only (`@verifier`, `@reviewer`, `@researcher` and others) cannot change a file: the policy refuses the write, whatever permission the run has. This covers the file tools; a command is judged as in the run's mode.
+- A change to `.kite/project.yaml` always asks a person, and a task that ends with that file changed carries a warning: the checks say what "done" means for every later task.
+
 ## In the dashboard
 
 - Agents has a form for the superagent: goal, acceptance, and behind "Constraints" the context, constraints, what is out of scope and what to do when blocked. It writes the task into the prompt, addressed to `@superagent`.

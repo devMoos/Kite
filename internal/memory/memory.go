@@ -17,7 +17,6 @@ import (
 	"context"
 	"fmt"
 	"math"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -25,6 +24,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/devmoos/kite/internal/config"
 	"github.com/devmoos/kite/internal/store"
 )
 
@@ -230,10 +230,18 @@ func (m *Memory) RecordEpisode(ctx context.Context, summary string, success bool
 // ProjectNotes reads the files people and agents keep for a project: its rules
 // (KITE.md, AGENTS.md, CLAUDE.md), its facts (.kite/memory.md) and the state
 // of the task in hand (.kite/progress.md).
-func ProjectNotes(workspace string) string {
+//
+// The notes go into the prompt, so they are read inside the workspace only:
+// a link to a file elsewhere on the machine is not followed. skip, when
+// given, leaves out a file by its name relative to the workspace (a
+// protected path, for one).
+func ProjectNotes(workspace string, skip func(rel string) bool) string {
 	var sb strings.Builder
 	for _, name := range []string{"KITE.md", "AGENTS.md", "CLAUDE.md", filepath.Join(".kite", "memory.md"), filepath.Join(".kite", "progress.md")} {
-		data, err := os.ReadFile(filepath.Join(workspace, name))
+		if skip != nil && skip(name) {
+			continue
+		}
+		data, err := config.ReadWorkspaceFile(workspace, name)
 		if err != nil {
 			continue
 		}

@@ -82,9 +82,23 @@ type Engine struct {
 	cfg  config.Policy
 	ws   *sandbox.Workspace
 
+	// noWrite is set while the task is addressed to an agent that works
+	// read-only (a reviewer, a verifier): it names who refuses a change
+	noWrite string
+
 	mu     sync.Mutex
 	grants map[string]bool
 }
+
+// ProjectFile is the file that says how a project's work is checked. A
+// change to it changes what "done" means for every later task, so it is
+// never made without a person.
+const ProjectFile = ".kite/project.yaml"
+
+// NoWrites narrows the engine for an agent that works read-only: no file
+// is changed through a tool while it is set. who names the agent in the
+// refusal; an empty who lifts the limit. It never widens anything.
+func (e *Engine) NoWrites(who string) { e.noWrite = who }
 
 // New creates an engine for a workspace and permission mode.
 func New(mode string, cfg config.Policy, ws *sandbox.Workspace) (*Engine, error) {
@@ -157,7 +171,7 @@ func (e *Engine) grantKeys(a Action) []string {
 			if len(seg.Words) == 0 {
 				continue
 			}
-			if (!noShell && variableWord(seg) != "") || e.outsidePath(seg) != "" || e.protectedArg(seg) != "" || findRuns(seg) != "" || flagRuns(seg) != "" {
+			if (!noShell && variableWord(seg) != "") || e.outsidePath(seg) != "" || e.protectedArg(seg) != "" || e.changesProjectFile(seg) || findRuns(seg) != "" || flagRuns(seg) != "" {
 				return exact
 			}
 			for _, rule := range e.cfg.NetworkCommands {
@@ -336,6 +350,9 @@ func (e *Engine) evalWrite(a Action) Verdict {
 	if e.mode == ReadOnly {
 		return deny("permission mode is read-only")
 	}
+	if e.noWrite != "" {
+		return deny(e.noWrite + " works read-only and does not change files; report what should change instead")
+	}
 	for _, p := range a.Paths {
 		if !e.ws.Contains(p) {
 			if e.mode == Full {
@@ -354,6 +371,9 @@ func (e *Engine) evalWrite(a Action) Verdict {
 		}
 		if e.protected(p) && e.mode != Full {
 			return ask("protected file (may contain secrets): " + rel)
+		}
+		if filepath.ToSlash(rel) == ProjectFile {
+			return ask("this changes how the project's work is checked (" + ProjectFile + ")")
 		}
 	}
 	if e.mode == AskMode {
@@ -432,6 +452,9 @@ func (e *Engine) evalParsed(command string, info ShellInfo, noShell bool) Verdic
 		}
 		if p := e.protectedArg(seg); p != "" {
 			return ask("command touches a protected path: " + p)
+		}
+		if e.changesProjectFile(seg) {
+			return ask("command may change how the project's work is checked (" + ProjectFile + ")")
 		}
 		allowed := false
 		for _, rule := range e.cfg.AllowCommands {
@@ -531,6 +554,42 @@ func (e *Engine) evalPlugin(a Action) Verdict {
 		return allow("read-only plugin tool")
 	}
 	return ask(fmt.Sprintf("plugin tool %s/%s may change external state", a.Plugin, a.PluginTool))
+}
+
+// projectFileReaders only read the files they are given.
+var projectFileReaders = map[string]bool{
+	"cat": true, "head": true, "tail": true, "less": true, "more": true, "grep": true, "rg": true, "wc": true,
+	"type": true, "get-content": true, "gc": true, "ls": true, "dir": true, "stat": true, "diff": true, "file": true,
+}
+
+// changesProjectFile reports whether a command names the project file in a
+// way that may change it: as the target of a redirect, or as an argument of
+// anything but a plain reader.
+func (e *Engine) changesProjectFile(seg Segment) bool {
+	is := func(w string) bool {
+		if w == "" || strings.HasPrefix(w, "-") {
+			return false
+		}
+		abs := w
+		if !filepath.IsAbs(abs) {
+			abs = filepath.Join(e.ws.Root, w)
+		}
+		return filepath.ToSlash(e.ws.Rel(filepath.Clean(abs))) == ProjectFile
+	}
+	for _, r := range seg.Redirects {
+		if is(r) {
+			return true
+		}
+	}
+	if len(seg.Words) < 2 || projectFileReaders[strings.ToLower(filepath.Base(seg.Words[0]))] {
+		return false
+	}
+	for _, w := range seg.Words[1:] {
+		if is(w) {
+			return true
+		}
+	}
+	return false
 }
 
 // IsProtected reports whether abs matches a protected path (secrets, keys).

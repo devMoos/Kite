@@ -150,17 +150,50 @@ func TestEpisodesLessonsAndBrief(t *testing.T) {
 
 func TestProjectNotes(t *testing.T) {
 	ws := t.TempDir()
-	if got := ProjectNotes(ws); got != "" {
+	if got := ProjectNotes(ws, nil); got != "" {
 		t.Fatalf("notes of an empty workspace: %q", got)
 	}
 	_ = os.WriteFile(filepath.Join(ws, "KITE.md"), []byte("Use tabs.\n"), 0o644)
 	_ = os.MkdirAll(filepath.Join(ws, ".kite"), 0o755)
 	_ = os.WriteFile(filepath.Join(ws, ".kite", "memory.md"), []byte(strings.Repeat("x", 9000)), 0o644)
-	got := ProjectNotes(ws)
+	got := ProjectNotes(ws, nil)
 	if !strings.Contains(got, "### KITE.md\nUse tabs.") || !strings.Contains(got, "### .kite/memory.md") || !strings.Contains(got, "… (truncated)") {
 		t.Fatalf("notes: %.200q", got)
 	}
 	if strings.Count(got, "x") > 8000 {
 		t.Fatal("a long notes file was not cut")
+	}
+}
+
+// A note file that is a link to a file outside the workspace is not read:
+// what it points to never reaches the prompt. A file the caller marks is
+// left out too.
+func TestProjectNotesStayInTheWorkspace(t *testing.T) {
+	ws, outside := t.TempDir(), t.TempDir()
+	secret := filepath.Join(outside, "id_rsa")
+	if err := os.WriteFile(secret, []byte("PRIVATE-KEY-MATERIAL"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(ws, ".kite"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(secret, filepath.Join(ws, ".kite", "progress.md")); err != nil {
+		t.Skipf("no symbolic links here: %v", err)
+	}
+	if err := os.Symlink(secret, filepath.Join(ws, "AGENTS.md")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ws, "KITE.md"), []byte("run the tests"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ws, "CLAUDE.md"), []byte("left out by the caller"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got := ProjectNotes(ws, func(rel string) bool { return rel == "CLAUDE.md" })
+	if strings.Contains(got, "PRIVATE-KEY-MATERIAL") {
+		t.Errorf("a file outside the workspace reached the notes:\n%s", got)
+	}
+	if !strings.Contains(got, "run the tests") || strings.Contains(got, "left out by the caller") {
+		t.Errorf("notes:\n%s", got)
 	}
 }

@@ -7,10 +7,13 @@ package agent
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
@@ -603,6 +606,16 @@ func (a *Agent) verifyCommands() []string {
 	return append(append([]string(nil), cmds...), a.project.Hooks.BeforeDone...)
 }
 
+// checksFingerprint is the project file as it is on disk now.
+func (a *Agent) checksFingerprint() string {
+	data, err := config.ReadWorkspaceFile(a.ws.Root, filepath.FromSlash(policy.ProjectFile))
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
 // Run executes one user request to completion.
 func (a *Agent) Run(ctx context.Context, input string) (*Result, error) {
 	input = strings.TrimSpace(input)
@@ -623,9 +636,26 @@ func (a *Agent) Run(ctx context.Context, input string) (*Result, error) {
 	if a.opts.Subagent {
 		a.persona = nil
 	}
-	if persona := a.persona; persona != nil {
-		a.emit("agent", map[string]any{"name": persona.Name, "title": persona.Title, "description": persona.Description, "apps": persona.Apps})
+	// An agent that works read-only narrows the run: while the task is its,
+	// no file is changed, whatever permission the run was started with.
+	// (Subagents are read-only altogether.)
+	if !a.opts.Subagent {
+		if a.persona != nil && a.persona.Permission == policy.ReadOnly {
+			a.engine.NoWrites("@" + a.persona.Name)
+		} else {
+			a.engine.NoWrites("")
+		}
 	}
+	if persona := a.persona; persona != nil {
+		a.emit("agent", map[string]any{"name": persona.Name, "title": persona.Title, "description": persona.Description, "apps": persona.Apps, "writes": persona.Permission != policy.ReadOnly})
+	}
+	// what "done" means when the task starts; a change is reported at its end
+	checksBefore := a.checksFingerprint()
+	defer func() {
+		if after := a.checksFingerprint(); after != checksBefore {
+			a.emit("warning", map[string]any{"message": "the project's checks (" + policy.ProjectFile + ") changed during this task: look at the change before you trust the next result"})
+		}
+	}()
 	a.warnIsolation()
 	// give quick apps a moment so their tools are there for the first step
 	a.plugins.WaitReady(2 * time.Second)
@@ -1013,8 +1043,13 @@ How to work:
 	if len(a.services) > 0 {
 		fmt.Fprintf(&sb, "\nConnected services: %s. Their tools are named api__<connection>__<operation>; when they are not listed among your tools, find them with find_tools. Authentication is added for you: never ask for or handle their credentials.\n", strings.Join(a.services, ", "))
 	}
-	if notes := memory.ProjectNotes(a.ws.Root); notes != "" {
-		fmt.Fprintf(&sb, "\nProject notes:\n%s", notes)
+	// project notes are read inside the workspace only, a protected path is
+	// left out, and a secret Kite knows is taken out before the model sees it
+	notes := memory.ProjectNotes(a.ws.Root, func(rel string) bool {
+		return a.engine.IsProtected(filepath.Join(a.ws.Root, rel))
+	})
+	if notes != "" {
+		fmt.Fprintf(&sb, "\nProject notes:\n%s", a.redact.Redact(notes))
 	}
 	return sb.String()
 }

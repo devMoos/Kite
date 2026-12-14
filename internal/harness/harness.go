@@ -12,7 +12,6 @@ package harness
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -81,22 +80,15 @@ func EvalSuites(workspace string) []string {
 	var out []string
 	for _, dir := range EvalDirs {
 		for _, pat := range []string{"*.yaml", "*.yml"} {
-			found, _ := filepath.Glob(filepath.Join(workspace, dir, pat))
-			for _, f := range found {
-				if rel, err := filepath.Rel(workspace, f); err == nil {
-					out = append(out, filepath.ToSlash(rel))
-				}
-			}
+			out = append(out, config.WorkspaceGlob(workspace, dir, pat)...)
 		}
 	}
 	sort.Strings(out)
 	return out
 }
 
-func exists(parts ...string) bool {
-	_, err := os.Stat(filepath.Join(parts...))
-	return err == nil
-}
+// exists looks a name up inside the workspace, never outside it.
+func exists(workspace, name string) bool { return config.WorkspaceHas(workspace, name) }
 
 func plural(n int, one, many string) string {
 	if n == 1 {
