@@ -1,12 +1,14 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -149,10 +151,29 @@ func cmdEvalAdd(ctx context.Context, app *App, args []string) error {
 	if len(checks) == 0 {
 		return errors.New("the project has no verify command to grade with; give one with --check \"command:<command>\"")
 	}
+	// how the run must go, whatever the task: a call that keeps failing is
+	// not sent again, and a denial is not tried twice
+	for _, must := range []string{"max_repeats:0", "max_denied_again:0"} {
+		kind, _, _ := strings.Cut(must, ":")
+		have := false
+		for _, c := range checks {
+			have = have || strings.HasPrefix(c, kind+":")
+		}
+		if !have {
+			checks = append(checks, must)
+		}
+	}
 	path := filepath.Join(ws, ".kite", "evals", "regressions.yaml")
+	const head = "# Tasks from real work, kept as tests. Added with `kite eval add <session>`.\n# A task with base_commit runs in a clone of the project at that commit: the\n# project as it was when the task went wrong, not as it is after the fix.\n"
+	var doc yaml.Node
 	suite := agent.EvalSuite{Name: "regressions"}
-	if data, err := os.ReadFile(path); err == nil {
-		if err := yaml.Unmarshal(data, &suite); err != nil {
+	existing, readErr := os.ReadFile(path)
+	if readErr == nil {
+		if err := yaml.Unmarshal(existing, &suite); err != nil {
+			return fmt.Errorf("%s: %w", path, err)
+		}
+		// the file is kept as it is written, comments included
+		if err := yaml.Unmarshal(existing, &doc); err != nil {
 			return fmt.Errorf("%s: %w", path, err)
 		}
 	}
@@ -168,21 +189,92 @@ func cmdEvalAdd(ctx context.Context, app *App, args []string) error {
 			return fmt.Errorf("%s already has a task named %s; choose another with --name", path, n)
 		}
 	}
-	// the task runs in a copy of the project as it is when the suite runs
-	suite.Tasks = append(suite.Tasks, agent.EvalTask{Name: n, Task: task, Workspace: "../..", Checks: checks, Permission: sess.Permission})
-	data, err := yaml.Marshal(&suite)
-	if err != nil {
-		return err
+	// The task starts from the commit the project is at now. Added before
+	// the fix, it keeps failing the way it did until the agent does better;
+	// a copy of the project as it is on the day the suite runs would pass
+	// as soon as a person had fixed the bug.
+	added := agent.EvalTask{Name: n, Task: task, Workspace: "../..", Checks: checks, Permission: sess.Permission}
+	base := ""
+	if out, err := exec.CommandContext(ctx, "git", "-C", ws, "rev-parse", "HEAD").Output(); err == nil {
+		base = strings.TrimSpace(string(out))
+		added.BaseCommit = base
+	}
+	var data []byte
+	if readErr != nil {
+		suite.Tasks = append(suite.Tasks, added)
+		body, err := yaml.Marshal(&suite)
+		if err != nil {
+			return err
+		}
+		data = append([]byte(head), body...)
+	} else {
+		// append the task to the list that is there, leaving the rest alone
+		var node yaml.Node
+		if err := node.Encode(&added); err != nil {
+			return err
+		}
+		tasks := suiteTasksNode(&doc)
+		if tasks == nil {
+			return fmt.Errorf("%s has no list of tasks to add to", path)
+		}
+		tasks.Content = append(tasks.Content, &node)
+		var buf bytes.Buffer
+		enc := yaml.NewEncoder(&buf)
+		enc.SetIndent(4)
+		if err := enc.Encode(&doc); err != nil {
+			return err
+		}
+		_ = enc.Close()
+		data = buf.Bytes()
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	head := "# Tasks from real work, kept as tests. Added with `kite eval add <session>`.\n# Each runs in a copy of the project as it is now and is graded by the checks.\n"
-	if err := os.WriteFile(path, append([]byte(head), data...), 0o644); err != nil {
+	if err := os.WriteFile(path, data, 0o644); err != nil {
 		return err
 	}
-	fmt.Fprintf(app.Out, "added %s to %s (%d task(s))\n  graded by: %s\nrun it with: kite eval %s\n", n, path, len(suite.Tasks), strings.Join(checks, " ; "), filepath.ToSlash(filepath.Join(".kite", "evals", "regressions.yaml")))
+	fmt.Fprintf(app.Out, "added %s to %s (%d task(s))\n  graded by: %s\n", n, path, len(suite.Tasks)+btoi(readErr == nil), strings.Join(checks, " ; "))
+	if base != "" {
+		short := base
+		if len(short) > 12 {
+			short = short[:12]
+		}
+		fmt.Fprintf(app.Out, "  starts from: commit %s (the project as it is now)\n", short)
+	} else {
+		fmt.Fprintf(app.Out, "  starts from: a copy of the project as it is when the suite runs (not a git repository, so no commit to pin)\n")
+	}
+	fmt.Fprintf(app.Out, "run it with: kite eval %s\n", filepath.ToSlash(filepath.Join(".kite", "evals", "regressions.yaml")))
 	return nil
+}
+
+func btoi(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// suiteTasksNode finds the list under "tasks" in a suite document, adding
+// an empty one when the suite has none yet.
+func suiteTasksNode(doc *yaml.Node) *yaml.Node {
+	root := doc
+	if root.Kind == yaml.DocumentNode && len(root.Content) > 0 {
+		root = root.Content[0]
+	}
+	if root.Kind != yaml.MappingNode {
+		return nil
+	}
+	for i := 0; i+1 < len(root.Content); i += 2 {
+		if root.Content[i].Value == "tasks" {
+			if root.Content[i+1].Kind != yaml.SequenceNode {
+				return nil
+			}
+			return root.Content[i+1]
+		}
+	}
+	seq := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
+	root.Content = append(root.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "tasks"}, seq)
+	return seq
 }
 
 type multiFlag []string

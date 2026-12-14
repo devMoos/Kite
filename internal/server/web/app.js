@@ -542,7 +542,7 @@ async function renderAgents() {
 function superForm() {
   const FIELDS = [
     ["GOAL", "Goal", "One sentence: what must be true when it finishes", true],
-    ["ACCEPTANCE", "Acceptance", "One per line: a command that passes, or a behaviour to observe", true],
+    ["ACCEPTANCE", "Acceptance", "One per line. A command in `backticks` is run by Kite before the task may end as done; plain words are judged in review", true],
     ["CONTEXT", "Context", "Why; the issue, logs, related files"],
     ["CONSTRAINTS", "Constraints", "Must not change X; keep API Y; branch; max cost"],
     ["OUT OF SCOPE", "Out of scope", "What is explicitly excluded"],

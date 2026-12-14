@@ -116,11 +116,37 @@ func Check(in Input) Report {
 		layers = append(layers, Layer{ID: id, Name: name, Purpose: purpose, Status: status, Found: found, Next: next})
 	}
 
-	add("prompt", "Prompt", "The task and its context, for one run.", Ready,
-		"The task text; @file adds a file, /command sets how the run goes.", "")
+	// Every layer is ready only when something here was looked at and
+	// found: a layer that is always there says so as partial until the
+	// project uses it.
+	if exists(ws, filepath.Join(".kite", "TASK.md")) {
+		add("prompt", "Prompt", "The task and its context, for one run.", Ready,
+			"The task text; @file adds a file, /command sets how the run goes. .kite/TASK.md gives a task its shape: goal, constraints, acceptance.", "")
+	} else {
+		add("prompt", "Prompt", "The task and its context, for one run.", Partial,
+			"The task text; @file adds a file, /command sets how the run goes. The project has no template for a task.",
+			"Run `kite harness init` for .kite/TASK.md, or write tasks with the superagent form in the dashboard: goal, constraints, acceptance.")
+	}
 
-	add("role", "Role", "A narrow identity: how to work, what not to do, when to stop and ask.", Ready,
-		fmt.Sprintf("%d built-in agents, called with @name. Kite's own system prompt for everything else.", len(agents.List())), "")
+	builtin := agents.List()
+	_, hasSuper := agents.Get("superagent")
+	chosen, hasChosen := agents.Get(project.Agent)
+	switch {
+	case len(builtin) == 0 || !hasSuper:
+		add("role", "Role", "A narrow identity: how to work, what not to do, when to stop and ask.", Missing,
+			"The built-in agents did not load.", "Reinstall Kite: its agents are part of the binary.")
+	case project.Agent != "" && hasChosen:
+		add("role", "Role", "A narrow identity: how to work, what not to do, when to stop and ask.", Ready,
+			fmt.Sprintf("Every task in this project runs as @%s (`agent:` in .kite/project.yaml); a task that starts with another @name runs as that agent. %d agents are built in.", chosen.Name, len(builtin)), "")
+	case project.Agent != "":
+		add("role", "Role", "A narrow identity: how to work, what not to do, when to stop and ask.", Partial,
+			fmt.Sprintf("`agent: %s` in .kite/project.yaml names no built-in agent, so tasks run under Kite's general prompt.", project.Agent),
+			"Set `agent:` to one of the names `kite agents` lists, for example superagent.")
+	default:
+		add("role", "Role", "A narrow identity: how to work, what not to do, when to stop and ask.", Partial,
+			fmt.Sprintf("%d built-in agents. A role applies only to a task that starts with @name; any other task runs under Kite's general prompt.", len(builtin)),
+			"Set `agent: superagent` in .kite/project.yaml so every task in this project runs in that role, or start a task with @superagent.")
+	}
 
 	// rules of the project
 	var rules []string
@@ -173,8 +199,14 @@ func Check(in Input) Report {
 			"Connect what the work touches under Integrations (GitHub, a tracker, a database), or Composio for many apps at once.")
 	}
 
-	add("context", "Context engineering", "Keeps a long run from degrading: large output is set aside, old steps are compacted.", Ready,
-		fmt.Sprintf("The history is compacted at %d%% of the model's window; long tool output goes to a file the agent can read back.", int(cfg.Agent.CompactAtFrac*100+0.5)), "")
+	if cfg.Agent.CompactAtFrac > 0 && cfg.Agent.CompactAtFrac < 1 {
+		add("context", "Context engineering", "Keeps a long run from degrading: large output is set aside, old steps are compacted.", Ready,
+			fmt.Sprintf("The history is compacted at %d%% of the model's window; long tool output goes to a file the agent can read back.", int(cfg.Agent.CompactAtFrac*100+0.5)), "")
+	} else {
+		add("context", "Context engineering", "Keeps a long run from degrading: large output is set aside, old steps are compacted.", Partial,
+			"Long tool output goes to a file the agent can read back, but the history is not compacted before the window is full.",
+			"Set `agent.compact_at_frac` between 0 and 1 (0.7 by default) in the configuration.")
+	}
 
 	// memory
 	switch {
@@ -191,20 +223,46 @@ func Check(in Input) Report {
 	}
 
 	// durable state
-	if exists(ws, ".git") {
+	switch hasProgress := exists(ws, filepath.Join(".kite", "progress.md")); {
+	case exists(ws, ".git") && hasProgress:
 		add("state", "Durable state", "Work that survives a break: commits, and a task that can be picked up again.", Ready,
-			"A git repository. Every task keeps its events, so an interrupted one is resumed where it stood, and every change can be reverted.", "")
-	} else {
+			"A git repository, and .kite/progress.md, where Kite keeps what is done, what failed and the next step of the task in hand: a new session continues from there.", "")
+	case exists(ws, ".git"):
+		add("state", "Durable state", "Work that survives a break: commits, and a task that can be picked up again.", Partial,
+			"A git repository. Every task keeps its events and can be resumed and reverted, but the project has no progress file: a new session starts without the state of the last one.",
+			"Run `kite harness init` for .kite/progress.md; Kite then keeps the state of the task in hand there.")
+	default:
 		add("state", "Durable state", "Work that survives a break: commits, and a task that can be picked up again.", Partial,
 			"Tasks keep their events and can be resumed and reverted, but the project is not a git repository.",
 			"Run `git init`, so work over hours or days is kept in commits.")
 	}
 
-	add("subagents", "Subagents", "Noisy work (research, much reading) done in a context of its own.", Ready,
-		"Read-only subagents with their own context run in parallel when a task splits into independent parts.", "")
+	// subagents: the roles a subtask can be given are there and read-only
+	var roles []string
+	for _, name := range []string{"researcher", "reviewer", "verifier"} {
+		if a, ok := agents.Get(name); ok && a.Permission == "read-only" {
+			roles = append(roles, "@"+name)
+		}
+	}
+	if len(roles) == 3 {
+		add("subagents", "Subagents", "Noisy work (research, much reading) done in a context of its own.", Ready,
+			"Read-only subagents with their own context run in parallel; a subtask that starts with "+strings.Join(roles, ", ")+" is done in that role.", "")
+	} else {
+		add("subagents", "Subagents", "Noisy work (research, much reading) done in a context of its own.", Partial,
+			"Read-only subagents run in parallel, but the roles for them did not all load.", "Reinstall Kite: its agents are part of the binary.")
+	}
 
-	add("multi", "Multi-agent", "Specialised agents that hand work over, and a check that does not depend on the author.", Ready,
-		"Parallel research and parallel edits with a merge step; the result is verified by Kite, not by the agent that wrote it.", "")
+	// multi-agent: a check that does not depend on the author needs checks
+	// Kite can run itself and hand to the verifier
+	hasChecks := len(project.Verify) > 0 || len(config.DetectVerify(ws)) > 0
+	if hasChecks && len(roles) == 3 {
+		add("multi", "Multi-agent", "Specialised agents that hand work over, and a check that does not depend on the author.", Ready,
+			"A @verifier subagent is given what the project's checks printed when Kite ran them, and cannot change a file; the result of a task is verified by Kite, not by the agent that wrote it.", "")
+	} else {
+		add("multi", "Multi-agent", "Specialised agents that hand work over, and a check that does not depend on the author.", Partial,
+			"Agents hand work over, but the project has no check Kite can run: a verifier would have only the author's word.",
+			"Write the commands under `verify:` in .kite/project.yaml (`kite harness init` writes what it detects).")
+	}
 
 	// verification
 	verify := project.Verify
@@ -258,8 +316,14 @@ func Check(in Input) Report {
 			"In place: "+strings.Join(sensors, ", ")+".", "")
 	}
 
-	add("failures", "Failure handling", "Stops a mistake from running on: retries with a limit, rollback, guards.", Ready,
-		fmt.Sprintf("At most %d steps and %d repairs after a failed verification; a call that keeps failing the same way is stopped; a command that breaks a guard is reverted.", cfg.Agent.MaxSteps, cfg.Agent.MaxRepairs), "")
+	if cfg.Agent.MaxSteps > 0 && cfg.Agent.MaxRepairs > 0 {
+		add("failures", "Failure handling", "Stops a mistake from running on: retries with a limit, rollback, guards.", Ready,
+			fmt.Sprintf("At most %d steps and %d repairs after a failed verification; a call that keeps failing the same way is stopped, a denied call is not judged twice, and a command that breaks a guard is reverted.", cfg.Agent.MaxSteps, cfg.Agent.MaxRepairs), "")
+	} else {
+		add("failures", "Failure handling", "Stops a mistake from running on: retries with a limit, rollback, guards.", Partial,
+			fmt.Sprintf("The limits are %d steps and %d repairs: one of them is switched off.", cfg.Agent.MaxSteps, cfg.Agent.MaxRepairs),
+			"Set `agent.max_steps` and `agent.max_repairs` above zero in the configuration.")
+	}
 
 	// evals
 	if suites := EvalSuites(ws); len(suites) > 0 {
@@ -305,8 +369,21 @@ func Check(in Input) Report {
 		add("governance", "Governance", "Permissions, budgets and the points where a person decides.", Ready, gov, "")
 	}
 
-	add("harness", "Harness", "The program that runs the agent and holds the layers above together.", Ready,
-		"Kite: one binary, with a CLI, a dashboard, an HTTP API and an MCP server.", "")
+	// the harness as a whole is ready when no layer under it is missing
+	gaps := 0
+	for _, l := range layers {
+		if l.Status == Missing {
+			gaps++
+		}
+	}
+	if gaps == 0 {
+		add("harness", "Harness", "The program that runs the agent and holds the layers above together.", Ready,
+			"Kite: one binary, with a CLI, a dashboard, an HTTP API and an MCP server. No layer of this project is missing.", "")
+	} else {
+		add("harness", "Harness", "The program that runs the agent and holds the layers above together.", Partial,
+			"Kite runs the agent, but "+plural(gaps, "layer", "layers")+" of this project "+map[bool]string{true: "is", false: "are"}[gaps == 1]+" missing.",
+			"Run `kite harness init`, then look at the layers marked missing above.")
+	}
 
 	rep := Report{Workspace: ws, Layers: layers}
 	for _, l := range layers {

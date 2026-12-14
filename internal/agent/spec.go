@@ -210,6 +210,16 @@ func (a *Agent) compileSpec(ctx context.Context, task string, class router.Class
 			spec.Postconditions = append(spec.Postconditions, c)
 		}
 	}
+	// and so do the criteria the person wrote down
+	stated := map[string]bool{}
+	for _, c := range spec.Acceptance {
+		stated[c] = true
+	}
+	for _, c := range base.Acceptance {
+		if !stated[c] {
+			spec.Acceptance = append(spec.Acceptance, c)
+		}
+	}
 	if len(spec.Subtasks) > 4 {
 		spec.Subtasks = spec.Subtasks[:4]
 	}
@@ -227,7 +237,76 @@ func heuristicSpec(task string, class router.Class, verify []string) *Spec {
 	for _, v := range verify {
 		s.Postconditions = append(s.Postconditions, Condition{Description: "project verification passes: " + v, Check: "command:" + v})
 	}
+	// what the person wrote under ACCEPTANCE holds whatever the compiler makes of it
+	conds, criteria := statedAcceptance(task)
+	s.Postconditions = append(s.Postconditions, conds...)
+	s.Acceptance = criteria
 	return s
+}
+
+var (
+	acceptanceRE = regexp.MustCompile(`(?im)^[ 	]*(?:#+[ 	]*)?acceptance(?:[ 	]+criteria)?[ 	]*:[ 	]*(.*)$`)
+	sectionRE    = regexp.MustCompile(`^[A-Z][A-Z /]{2,}:`)
+	bulletRE     = regexp.MustCompile(`^(?:[-*•]|\d+[.)])[ 	]+`)
+)
+
+// statedAcceptance reads the acceptance criteria a person wrote into the
+// task (a section that starts with "ACCEPTANCE:"). A criterion that starts
+// with a command in backticks, or is written as one of the checks
+// (command:, file_exists: and so on), becomes a check Kite runs itself
+// before the task may end as done; the others are criteria for the review.
+// Nothing is guessed: plain words stay plain words.
+func statedAcceptance(task string) (conds []Condition, criteria []string) {
+	loc := acceptanceRE.FindStringSubmatchIndex(task)
+	if loc == nil {
+		return nil, nil
+	}
+	items := []string{}
+	if first := strings.TrimSpace(task[loc[2]:loc[3]]); first != "" {
+		items = append(items, first)
+	}
+	for _, line := range strings.Split(task[loc[1]:], "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			if len(items) > 0 {
+				break
+			}
+			continue
+		}
+		if sectionRE.MatchString(line) || strings.HasPrefix(line, "#") {
+			break
+		}
+		items = append(items, line)
+	}
+	for _, item := range items {
+		item = strings.TrimSpace(bulletRE.ReplaceAllString(item, ""))
+		if item == "" || len(conds)+len(criteria) >= 12 {
+			continue
+		}
+		check := ""
+		if strings.HasPrefix(item, "`") {
+			if end := strings.Index(item[1:], "`"); end > 0 {
+				check = "command:" + strings.TrimSpace(item[1:1+end])
+			}
+		} else if kind, arg, ok := strings.Cut(item, ":"); ok && strings.TrimSpace(arg) != "" {
+			switch kind {
+			case "command":
+				check = kind + ":" + strings.TrimSpace(arg)
+			case "file_exists", "file_absent", "file_contains", "file_not_contains":
+				// a path of the workspace only
+				p, _, _ := strings.Cut(strings.TrimSpace(arg), "::")
+				if p = filepath.ToSlash(strings.TrimSpace(p)); !filepath.IsAbs(p) && !strings.HasPrefix(p, "/") && p != ".." && !strings.HasPrefix(p, "../") && !strings.Contains(p, "/../") {
+					check = kind + ":" + strings.TrimSpace(arg)
+				}
+			}
+		}
+		if check != "" && check != "command:" {
+			conds = append(conds, Condition{Description: "acceptance: " + item, Check: check})
+		} else {
+			criteria = append(criteria, item)
+		}
+	}
+	return conds, criteria
 }
 
 // statedInvariants picks up constraints the user wrote in plain words, so they

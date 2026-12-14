@@ -103,6 +103,13 @@ func (a *Agent) runSubagent(ctx context.Context, task string) string {
 	// a subtask addressed to a built-in agent (@verifier, @reviewer,
 	// @researcher...) is done in that role; it stays read-only
 	if role, rest := agents.Mention(task); role != nil && rest != "" {
+		// A reviewer of this task's own change is given the change by Kite,
+		// not the caller's account of it.
+		if role.Name == "reviewer" {
+			if own := a.changeForReview(); own != "" {
+				rest = own
+			}
+		}
 		prompt = role.Brief() + "\n\nYou run as a read-only subagent with a context of your own: you cannot edit files, and what you return is all the caller sees. Keep the report under 400 words.\n\n## The request\n\n" + rest
 		a.emit("agent", map[string]any{"name": role.Name, "title": role.Title, "description": role.Description, "apps": role.Apps, "subagent": child.ID})
 		if role.Name == "verifier" {
@@ -148,20 +155,112 @@ func (a *Agent) subagentSink(childID, task, role string) func(Event) {
 // the verifier judges from what they really printed.
 func (a *Agent) freshChecks(ctx context.Context) string {
 	cmds := a.verifyCommands()
-	if len(cmds) == 0 {
-		return "\n\n## Checks\n\nThe project has no verify command, so Kite ran none for you. Say so: without a check that can fail, no criterion that needs one is a PASS."
+	// the checks of this task: what its acceptance criteria say to run
+	var conds []Condition
+	var criteria []string
+	if a.spec != nil {
+		conds = a.spec.Postconditions
+		criteria = append(criteria, a.spec.Acceptance...)
 	}
-	a.checksMu.Lock()
-	defer a.checksMu.Unlock()
-	var sb strings.Builder
-	sb.WriteString("\n\n## Checks Kite ran for you just now\n\nThese are the project's own checks, run on the workspace as it is at this moment. They are not the author's evidence.\n")
+	ran := map[string]bool{}
 	for _, cmd := range cmds {
-		ok, out := a.runVerifyCommand(ctx, cmd)
-		mark := "PASS"
-		if !ok {
-			mark = "FAIL"
-		}
-		fmt.Fprintf(&sb, "\n### %s: `%s`\n```\n%s\n```\n", mark, cmd, truncateStr(strings.TrimSpace(out), 1500))
+		ran[cmd] = true
 	}
+	var fileChecks []Condition
+	for _, c := range conds {
+		kind, arg, _ := strings.Cut(c.Check, ":")
+		switch kind {
+		case "command":
+			if !ran[arg] {
+				ran[arg] = true
+				cmds = append(cmds, arg)
+			}
+		case "manual":
+			criteria = append(criteria, c.Description)
+		default:
+			fileChecks = append(fileChecks, c)
+		}
+	}
+	var sb strings.Builder
+	if len(cmds) == 0 && len(fileChecks) == 0 {
+		sb.WriteString("\n\n## Checks\n\nThe project has no verify command and the task names no check, so Kite ran none for you. Say so: without a check that can fail, no criterion that needs one is a PASS.")
+	} else {
+		a.checksMu.Lock()
+		defer a.checksMu.Unlock()
+		sb.WriteString("\n\n## Checks Kite ran for you just now\n\nThese are the project's own checks and the checks of this task's acceptance criteria, run on the workspace as it is at this moment. They are not the author's evidence.\n")
+		for _, cmd := range cmds {
+			ok, out := a.runVerifyCommand(ctx, cmd)
+			mark := "PASS"
+			if !ok {
+				mark = "FAIL"
+			}
+			fmt.Fprintf(&sb, "\n### %s: `%s`\n```\n%s\n```\n", mark, cmd, truncateStr(strings.TrimSpace(out), 1500))
+		}
+		for _, c := range fileChecks {
+			ok, detail, err := checkCondition(a.ws, c)
+			if err != nil {
+				ok, detail = false, err.Error()
+			}
+			mark := "PASS"
+			if !ok {
+				mark = "FAIL"
+			}
+			fmt.Fprintf(&sb, "\n### %s: `%s`\n%s\n", mark, c.Check, detail)
+		}
+	}
+	if len(criteria) > 0 {
+		sb.WriteString("\n\n## Criteria no check covers\n\nKite could run nothing for these. Judge each from the code itself, with the file and line; where you cannot, it is UNKNOWN, not a PASS.\n")
+		for _, c := range criteria {
+			fmt.Fprintf(&sb, "- %s\n", c)
+		}
+	}
+	return sb.String()
+}
+
+// changeForReview is what a reviewer is given: the change itself and what
+// it was meant to achieve, collected by Kite. The words of the agent that
+// made the change are left out, so the review does not start from the
+// author's account of it. It is "" when this task has changed nothing.
+func (a *Agent) changeForReview() string {
+	changes := a.env.Changes.Changes()
+	if len(changes) == 0 {
+		return ""
+	}
+	var sb strings.Builder
+	sb.WriteString("Review the change below. Kite collected it from the workspace; you were given neither the author's reasoning nor their summary, and you do not need them: judge what the diff does.\n")
+	if a.spec != nil {
+		if g := strings.TrimSpace(a.spec.Goal); g != "" {
+			fmt.Fprintf(&sb, "\n### What the task asks for\n\n%s\n", truncateStr(g, 1200))
+		}
+		var want []string
+		want = append(want, a.spec.Acceptance...)
+		for _, c := range a.spec.Postconditions {
+			want = append(want, c.Predicate())
+		}
+		if len(want) > 0 {
+			sb.WriteString("\n### Acceptance criteria\n\n")
+			for _, w := range want {
+				fmt.Fprintf(&sb, "- %s\n", w)
+			}
+		}
+		if len(a.spec.Constraints)+len(a.spec.Invariants) > 0 {
+			sb.WriteString("\n### Constraints\n\n")
+			for _, c := range append(append([]string(nil), a.spec.Constraints...), a.spec.Invariants...) {
+				fmt.Fprintf(&sb, "- %s\n", c)
+			}
+		}
+	}
+	fmt.Fprintf(&sb, "\n### The change (%d file(s))\n", len(changes))
+	left := 14000
+	for i, c := range changes {
+		if left <= 0 {
+			fmt.Fprintf(&sb, "\n… %d more file(s) changed; read them in the workspace.\n", len(changes)-i)
+			break
+		}
+		d := truncateStr(c.Diff, left)
+		left -= len(d)
+		fmt.Fprintf(&sb, "\n```diff\n%s\n```\n", strings.TrimSpace(d))
+	}
+	sb.WriteString("\nThe files are in the workspace as they are after the change: read around the diff before you judge it.")
 	return sb.String()
 }

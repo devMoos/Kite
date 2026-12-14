@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -127,6 +128,23 @@ func (a *Agent) verify(ctx context.Context) VerifyReport {
 	rep.Text = "Verification: " + rep.Summary + "\n" + strings.Join(lines, "\n")
 	a.lastVerify = rep.Text
 	a.emit("verify", map[string]any{"ok": rep.OK, "checked": checked, "failed": failed, "summary": rep.Summary, "report": truncateStr(rep.Text, 8000), "checks": results})
+	// the progress file keeps what was verified and what was not
+	if failed > 0 {
+		var bad []string
+		for _, r := range results {
+			if !r.OK {
+				bad = append(bad, r.Name)
+			}
+		}
+		var touched []string
+		for _, c := range changes {
+			touched = append(touched, filepath.ToSlash(c.Path))
+		}
+		a.noteFailedAttempt(fmt.Sprintf("verification failed: %s (with changes in %s)", strings.Join(bad, ", "), strings.Join(touched, ", ")))
+		a.keepProgress("verification failed")
+	} else if checked > 0 {
+		a.keepProgress("verified")
+	}
 	return rep
 }
 
