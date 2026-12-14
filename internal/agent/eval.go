@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -37,13 +39,17 @@ type EvalTask struct {
 	Task string `yaml:"task" json:"task"`
 	// Workspace is a directory (relative to the suite file) copied for the run.
 	Workspace string `yaml:"workspace,omitempty" json:"workspace,omitempty"`
+	// BaseCommit, with Workspace, is the commit of that repository the task
+	// starts from: the project as it was when the task went wrong, not as
+	// it is after the fix. The copy is then a clone checked out there.
+	BaseCommit string `yaml:"base_commit,omitempty" json:"base_commit,omitempty"`
 	// Files are written into the copy (path → content), after Workspace.
 	Files map[string]string `yaml:"files,omitempty" json:"files,omitempty"`
 	// Checks grade the result: file_exists:, file_absent:, file_contains:p::text,
 	// file_not_contains:p::text, command:<shell command that must exit 0>.
 	// They can also grade how the run went: state:<state>[,<state>],
 	// max_steps:N, max_cost:USD, max_repairs:N, max_denials:N,
-	// max_tool_errors:N, max_repeats:N.
+	// max_denied_again:N, max_tool_errors:N, max_repeats:N.
 	Checks     []string `yaml:"checks" json:"checks"`
 	Permission string   `yaml:"permission,omitempty" json:"permission,omitempty"`
 	Mode       string   `yaml:"mode,omitempty" json:"mode,omitempty"`
@@ -176,7 +182,7 @@ type EvalReliability struct {
 }
 
 // processCheck are the check kinds that grade how a run went, not what it left.
-var processCheck = map[string]bool{"state": true, "max_steps": true, "max_cost": true, "max_repairs": true, "max_denials": true, "max_tool_errors": true, "max_repeats": true}
+var processCheck = map[string]bool{"state": true, "max_steps": true, "max_cost": true, "max_repairs": true, "max_denials": true, "max_denied_again": true, "max_tool_errors": true, "max_repeats": true}
 
 func validProcessCheck(kind, arg string) error {
 	if kind == "state" {
@@ -216,6 +222,8 @@ func gradeProcess(kind, arg string, r *EvalResult) (bool, string) {
 		got = float64(r.Repairs)
 	case "max_denials":
 		got = float64(r.Denials)
+	case "max_denied_again":
+		got = float64(r.DeniedAgain)
 	case "max_tool_errors":
 		got = float64(r.ToolErrors)
 	case "max_repeats":
@@ -231,7 +239,6 @@ func gradeProcess(kind, arg string, r *EvalResult) (bool, string) {
 type processCounter struct {
 	mu                                       sync.Mutex
 	denials, deniedAgain, toolErrors, repeat int
-	denied                                   map[string]bool
 }
 
 func (p *processCounter) observe(ev Event) {
@@ -243,15 +250,9 @@ func (p *processCounter) observe(ev Event) {
 			return
 		}
 		p.denials++
-		// the same tool turned down for the same reason: the agent tried it again
-		key := fmt.Sprint(ev.Data["tool"]) + "\n" + fmt.Sprint(ev.Data["reason"])
-		if p.denied == nil {
-			p.denied = map[string]bool{}
-		}
-		if p.denied[key] {
-			p.deniedAgain++
-		}
-		p.denied[key] = true
+	case "denied_again":
+		// the very same call (tool and arguments) sent again after a denial
+		p.deniedAgain++
 	case "tool_result":
 		if ok, _ := ev.Data["ok"].(bool); !ok {
 			p.toolErrors++
@@ -375,6 +376,27 @@ func RunEval(ctx context.Context, deps Deps, suite *EvalSuite, opts EvalOptions)
 	return rep, ctx.Err()
 }
 
+var commitRE = regexp.MustCompile(`^[0-9a-f]{7,64}$`)
+
+// cloneAt makes dir a clone of the repository at src, checked out at one
+// commit. Nothing is left behind in the repository it was cloned from.
+func cloneAt(ctx context.Context, src, dir, commit string) error {
+	if !commitRE.MatchString(commit) {
+		return fmt.Errorf("%q is not a commit id", commit)
+	}
+	for _, args := range [][]string{
+		{"clone", "--quiet", "--no-hardlinks", "--no-checkout", src, dir},
+		{"-C", dir, "-c", "advice.detachedHead=false", "checkout", "--quiet", "--detach", commit},
+	} {
+		cmd := exec.CommandContext(ctx, "git", args...)
+		cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			return fmt.Errorf("git %s: %v: %s", args[0], err, strings.TrimSpace(string(out)))
+		}
+	}
+	return nil
+}
+
 func runEvalTask(ctx context.Context, deps Deps, suiteDir string, t EvalTask, opts EvalOptions) EvalResult {
 	r := EvalResult{Name: t.Name, State: StateFailed}
 	start := time.Now()
@@ -397,7 +419,11 @@ func runEvalTask(ctx context.Context, deps Deps, suiteDir string, t EvalTask, op
 		if !filepath.IsAbs(src) {
 			src = filepath.Join(suiteDir, src)
 		}
-		if _, err := copyTree(src, dir); err != nil {
+		if t.BaseCommit != "" {
+			if err := cloneAt(ctx, src, dir, t.BaseCommit); err != nil {
+				return fail(fmt.Errorf("workspace at %s: %w", t.BaseCommit, err))
+			}
+		} else if _, err := copyTree(src, dir); err != nil {
 			return fail(fmt.Errorf("copy workspace: %w", err))
 		}
 	}

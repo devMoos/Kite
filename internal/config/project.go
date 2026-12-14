@@ -19,6 +19,10 @@ type Project struct {
 	Verify []string `yaml:"verify"`
 	// Instructions are appended to the system prompt.
 	Instructions string `yaml:"instructions,omitempty"`
+	// Agent is the built-in agent every task in this project runs as, unless
+	// the task names another with @name (for example "superagent"). A role
+	// never raises the permission of a run; one that works read-only narrows it.
+	Agent string `yaml:"agent,omitempty"`
 	// Hooks are commands Kite runs for the agent at fixed moments.
 	Hooks Hooks `yaml:"hooks,omitempty"`
 	// Template the project was initialised from.

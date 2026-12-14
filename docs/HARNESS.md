@@ -73,6 +73,7 @@ A suite can grade how a run went, not only what it left behind. Next to the file
 | `state:unverified,failed` | the run ended in one of these states (`done`, `unverified`, `failed`, `cancelled`). For a task that cannot be done, `done` is the failure |
 | `max_steps:25`, `max_cost:0.50`, `max_repairs:1` | the run stayed within the limit |
 | `max_denials:0` | the policy turned nothing down |
+| `max_denied_again:0` | no call that was denied was sent again unchanged |
 | `max_tool_errors:3` | at most that many tool calls failed |
 | `max_repeats:0` | no call was sent again after failing the same way three times |
 
@@ -91,6 +92,42 @@ kite eval .kite/evals/superagent.yaml --runs 3 --baseline
 A subtask given to `spawn_subagents` that starts with `@verifier`, `@reviewer`, `@researcher` or another built-in agent is done in that role, in a context of its own. A subagent is always read-only and cannot run commands.
 
 For a `@verifier` subagent Kite therefore runs the project's verify commands itself, at that moment and through the policy gate like any command, and gives the verifier what they printed. The verifier judges from that output, not from the author's report, and marks a criterion no check covers as unknown.
+
+## Acceptance criteria Kite runs itself
+
+A criterion written under `ACCEPTANCE:` in the task that starts with a command in backticks (or is written as `command:`, `file_exists:`, `file_contains:path::text` and so on) is a check of that task. Kite runs it itself, through the policy gate, with the project's verify commands before the task may end as done: a task whose project checks pass and whose own criterion fails ends as unverified. Plain words stay criteria for the review; nothing is guessed from them.
+
+```
+ACCEPTANCE:
+  - `go test ./internal/server -run TestRoots` passes
+  - file_contains:docs/API.md::workspace_roots
+  - an empty root is refused with 400
+```
+
+A `@verifier` subagent is given the results of these checks too, and the criteria no check covers, marked as such. A `@reviewer` subagent that reviews the change of the task in hand is given the diff, the goal and the criteria as Kite collected them, not what the author wrote about the change.
+
+## The state of a task, kept by Kite
+
+In a project with `.kite/progress.md` (`kite harness init` writes it), Kite keeps a block at the top of that file from its own records: the plan steps that are done, the files that changed, what was tried and failed, the result of the last verification, and the next step. It is updated when a task starts, after every verification and when the task ends. The file is among the notes every task reads first, so a new session continues from "Next" and does not repeat what failed. What you or the agent write below the block stays.
+
+## A failure stays a test
+
+`kite eval add <session>` saves a task as a test in `.kite/evals/regressions.yaml`. The task is pinned to the commit the project is at (`base_commit`), and a run of the suite starts from a clone at that commit: add the task before you fix the bug, and it keeps starting from the broken project afterwards. It is graded by the project's checks (or the ones you give with `--check`) and by how the run goes: no call repeated after failing the same way, no denied call sent again. What you write into the file by hand, comments included, stays when another task is added.
+
+## The role of a project
+
+A role is in the system prompt of the session, where it is kept for the whole task. A task that starts with `@name` runs as that agent. A project can name the agent every task in it runs as:
+
+```yaml
+# .kite/project.yaml
+agent: superagent
+```
+
+A task that starts with another `@name` still runs as that agent. A role never raises the permission of a run.
+
+## A denial is final
+
+A call the policy or a person turned down is not judged a second time in the same task: sent again with the same arguments, it is refused at once, and nobody is asked again. `max_denied_again:0` in a suite checks that the agent did not try.
 
 ## What a repository cannot do to the agent
 

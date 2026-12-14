@@ -46,9 +46,26 @@ func TestCheckAndSetup(t *testing.T) {
 			t.Errorf("%s in an empty folder is %s", id, l.Status)
 		}
 	}
-	for _, id := range []string{"prompt", "role", "context", "subagents", "failures", "harness"} {
+	// what Kite brings and a check confirms is ready
+	for _, id := range []string{"context", "subagents", "failures"} {
 		if l := layer(t, rep, id); l.Status != Ready {
 			t.Errorf("%s is %s", id, l.Status)
+		}
+	}
+	// what the project has not taken up is not: no template for a task, no
+	// role for its tasks, no check a verifier could be given, layers missing
+	for _, id := range []string{"prompt", "role", "multi", "harness"} {
+		if l := layer(t, rep, id); l.Status != Partial {
+			t.Errorf("%s in an empty folder is %s: %s", id, l.Status, l.Found)
+		}
+	}
+	// a setting that switches a layer off shows
+	off := in
+	off.Config = config.Default()
+	off.Config.Agent.CompactAtFrac, off.Config.Agent.MaxRepairs = 0, 0
+	for _, id := range []string{"context", "failures"} {
+		if l := layer(t, Check(off), id); l.Status != Partial {
+			t.Errorf("%s with its setting off is %s", id, l.Status)
 		}
 	}
 
@@ -76,10 +93,27 @@ func TestCheckAndSetup(t *testing.T) {
 		t.Errorf("KITE.md does not name the project's test command:\n%s", rules)
 	}
 	rep = Check(in)
-	for _, id := range []string{"rules", "verify", "evals"} {
+	for _, id := range []string{"rules", "verify", "evals", "prompt", "multi", "harness"} {
 		if l := layer(t, rep, id); l.Status != Ready {
 			t.Errorf("%s after setup is %s: %s", id, l.Status, l.Found)
 		}
+	}
+	// the role is ready once the project names the agent its tasks run as
+	if l := layer(t, rep, "role"); l.Status != Partial {
+		t.Errorf("role without an agent for the project is %s", l.Status)
+	}
+	yml := filepath.Join(ws, ".kite", "project.yaml")
+	was, _ := os.ReadFile(yml)
+	for agent, want := range map[string]string{"superagent": Ready, "nobody": Partial} {
+		if err := os.WriteFile(yml, append([]byte("agent: "+agent+"\n"), was...), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if l := layer(t, Check(in), "role"); l.Status != want {
+			t.Errorf("role with agent %s is %s: %s", agent, l.Status, l.Found)
+		}
+	}
+	if err := os.WriteFile(yml, was, 0o644); err != nil {
+		t.Fatal(err)
 	}
 	if l := layer(t, rep, "evals"); !strings.Contains(l.Found, ".kite/evals/superagent.yaml") {
 		t.Errorf("evals: %s", l.Found)
@@ -113,7 +147,13 @@ func TestCheckReadsWhatIsThere(t *testing.T) {
 	cfg := config.Default()
 	cfg.Policy.Permission = "full"
 	cfg.Telemetry.TracesTo = "https://collector.example:4318/v1/traces"
-	rep := Check(Input{Workspace: ws, KiteDir: t.TempDir(), Config: cfg, Connections: []string{"github"}, Memories: 3, Tasks: 2})
+	in := Input{Workspace: ws, KiteDir: t.TempDir(), Config: cfg, Connections: []string{"github"}, Memories: 3, Tasks: 2}
+	// a repository alone does not carry the state of a task to a new session
+	if l := layer(t, Check(in), "state"); l.Status != Partial {
+		t.Errorf("state with a repository and no progress file is %s", l.Status)
+	}
+	_ = os.WriteFile(filepath.Join(ws, ".kite", "progress.md"), []byte("# Task\n"), 0o644)
+	rep := Check(in)
 	for id, want := range map[string]string{"rules": Ready, "state": Ready, "skills": Ready, "tools": Ready, "memory": Ready, "observe": Ready, "governance": Partial} {
 		if l := layer(t, rep, id); l.Status != want {
 			t.Errorf("%s is %s, want %s: %s", id, l.Status, want, l.Found)

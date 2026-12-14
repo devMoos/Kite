@@ -39,7 +39,7 @@ compile → plan → execute ⇄ verify → repair → done | unverified | faile
 ### 4. Context engineering
 
 - Keep the working context small: read slices of files, not whole trees; reduce long tool output to the lines that matter before reasoning further.
-- Offload: after every completed plan step, update .kite/progress.md (its format is in the file). Your context may be compacted or restarted at any time; progress.md and git are the truth.
+- Offload: Kite keeps the block "State kept by Kite" at the top of .kite/progress.md from what happened (steps done, files changed, failed attempts, the next step): keep your plan current with update_plan so that it is right, and do not edit inside the block. After every completed plan step add below it what Kite cannot know: assumptions you made, decisions and why. Your context may be compacted or restarted at any time; progress.md and git are the truth.
 - Use spawn_subagents for noisy independent work: a wide search, reading many files, comparing alternatives. Give each a contract: role, goal, inputs, scope, budget, output format (FINDINGS with evidence and confidence, UNKNOWN). Take their conclusions with evidence, not their transcripts.
 - Never let the subagent that wrote a change be the one that verifies it.
 

@@ -4,6 +4,19 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- **A role for a whole project.** `agent: superagent` in `.kite/project.yaml` makes every task in the project run as that agent; a task that starts with another `@name` runs as that one. The brief of an agent is now in the system prompt of the session, not in the user message.
+- **Acceptance criteria Kite runs itself.** A criterion under `ACCEPTANCE:` written as a command in backticks or as a check is run by Kite before the task may end as done; the form in the dashboard says so. A `@verifier` subagent gets those results too, and a `@reviewer` subagent reviewing the task's own change gets the diff and the criteria as Kite collected them, without the author's account.
+- **The state of a task, kept by Kite.** In a project with `.kite/progress.md`, Kite writes what is done, what changed, what failed and the next step there from its own records, so a new session continues instead of starting over.
+- **A denial is final.** A call that was denied is refused at once when it is sent again unchanged in the same task. Evals count such repeats by the exact call, and `max_denied_again:N` is a check.
+- **A saved failure reproduces after the fix.** `kite eval add` pins the task to the commit the project is at (`base_commit`); the suite then runs it in a clone at that commit. It adds checks on how the run goes and keeps comments in `regressions.yaml`.
+- The starting eval suite runs the code it grades (a test file that tests nothing no longer passes) and has two more tasks: out of scope, and a denial that stays final.
+
+### Changed
+
+- **`kite harness` says ready only for what it checked.** A project without a task template, a role for its tasks or a check a verifier can be given shows those layers as partial, with the next step.
+
 ### Fixed
 
 - **A project whose `.kite` is a link works again.** Since 0.3.26 a `.kite` folder or `project.yaml` that was a link made every task in that project fail. A link that stays inside the workspace is followed, relative or absolute; one that leaves it is refused with an error that says so.

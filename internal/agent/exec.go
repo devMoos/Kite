@@ -122,6 +122,40 @@ func parallelSafe(name string, act policy.Action) bool {
 
 var statefulMeta = map[string]bool{"verify": true, "spawn_subagents": true, "ask_user": true, "update_plan": true, "remember": true, "checkpoint": true, "create_schedule": true, "create_webhook": true}
 
+// callFingerprint names a call by its tool and its arguments, whatever the
+// order of the keys or the spacing the model wrote them with.
+func callFingerprint(name string, args json.RawMessage) string {
+	var v any
+	if err := json.Unmarshal(args, &v); err != nil {
+		return name + "\n" + string(args)
+	}
+	norm, err := json.Marshal(v) // maps are written with sorted keys
+	if err != nil {
+		return name + "\n" + string(args)
+	}
+	return name + "\n" + string(norm)
+}
+
+// deniedBefore returns why this exact call was denied earlier in the task,
+// or "" when it was not.
+func (a *Agent) deniedBefore(print string) string {
+	a.deniedMu.Lock()
+	defer a.deniedMu.Unlock()
+	return a.deniedCalls[print]
+}
+
+func (a *Agent) rememberDenied(print, reason string) {
+	if reason == "" {
+		reason = "denied"
+	}
+	a.deniedMu.Lock()
+	defer a.deniedMu.Unlock()
+	if a.deniedCalls == nil {
+		a.deniedCalls = map[string]string{}
+	}
+	a.deniedCalls[print] = reason
+}
+
 func (a *Agent) execOne(ctx context.Context, call llm.ToolCall) callOutcome {
 	name := call.Function.Name
 	args := json.RawMessage(call.Function.Arguments)
@@ -148,9 +182,20 @@ func (a *Agent) execOne(ctx context.Context, call llm.ToolCall) callOutcome {
 		act.Flag = ask
 	}
 
+	// A call that was turned down in this task is not judged a second time:
+	// the answer stays no, and nobody is asked again.
+	print := callFingerprint(name, args)
+	if reason := a.deniedBefore(print); reason != "" {
+		msg := fmt.Sprintf("DENIED: this exact call was already denied in this run (%s). The answer does not change by asking again. Choose another approach, or tell the user what is needed.", reason)
+		a.emit("denied_again", map[string]any{"id": call.ID, "tool": name, "summary": act.Summary, "reason": reason})
+		a.emit("tool_result", map[string]any{"id": call.ID, "tool": name, "ok": false, "denied": true, "output": msg})
+		return callOutcome{content: msg, failed: true, denied: true}
+	}
+
 	verdict, pred, auditID := a.gate(ctx, call.ID, name, act, facts)
 
 	if verdict.Decision != policy.Allow {
+		a.rememberDenied(print, verdict.Reason)
 		msg := fmt.Sprintf("DENIED by Kite policy: %s. Do not retry the same action; choose another approach or explain to the user what is needed.", verdict.Reason)
 		if pred != nil && pred.Alternative != "" {
 			msg += " Suggested safer alternative: " + pred.Alternative
@@ -274,6 +319,13 @@ func (a *Agent) sameFailure(name, args, content string, failed bool) string {
 		return ""
 	}
 	a.emit("warning", map[string]any{"message": fmt.Sprintf("%s failed %d times in a row with the same arguments and the same result", name, a.failN)})
+	if a.failN == sameFailureLimit {
+		shown := args
+		if a.redact != nil {
+			shown = a.redact.Redact(args)
+		}
+		a.noteFailedAttempt(fmt.Sprintf("%s %s kept failing the same way: %s", name, truncateStr(shown, 120), truncateStr(firstLine(content), 120)))
+	}
 	return fmt.Sprintf("\n\n[kite] This exact call has now failed %d times with the same result. Do not send it again: read the error, change the arguments or the approach, restore a checkpoint, or ask the user.", a.failN)
 }
 

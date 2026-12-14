@@ -159,8 +159,19 @@ type Agent struct {
 	// starts with @name), and personaTask the task without that address
 	persona     *agents.Agent
 	personaTask string
+	// what the progress file of the project is kept from (see progress.go)
+	progressMu     sync.Mutex
+	progressTask   string
+	continued      string
+	failedAttempts []string
+	// systemPersona is the agent whose brief is in this session's system prompt
+	systemPersona string
 	// the last failing tool call and how often it came back unchanged
 	failMu sync.Mutex
+	// deniedCalls are the calls (tool and arguments) turned down in the
+	// task in hand, with the reason: such a call is not judged again
+	deniedMu    sync.Mutex
+	deniedCalls map[string]string
 	// checksMu keeps two verifier subagents from running the checks at once
 	checksMu sync.Mutex
 	failKey  string
@@ -635,6 +646,13 @@ func (a *Agent) Run(ctx context.Context, input string) (*Result, error) {
 	a.persona, a.personaTask = agents.Mention(input)
 	if a.opts.Subagent {
 		a.persona = nil
+	} else if a.persona == nil && a.project.Agent != "" {
+		// the project names the agent its tasks run as
+		if def, ok := agents.Get(a.project.Agent); ok {
+			a.persona, a.personaTask = def, input
+		} else {
+			a.emit("warning", map[string]any{"message": fmt.Sprintf("agent: %s in %s names no built-in agent; the task runs without a role", a.project.Agent, policy.ProjectFile)})
+		}
 	}
 	// An agent that works read-only narrows the run: while the task is its,
 	// no file is changed, whatever permission the run was started with.
@@ -649,6 +667,12 @@ func (a *Agent) Run(ctx context.Context, input string) (*Result, error) {
 	if persona := a.persona; persona != nil {
 		a.emit("agent", map[string]any{"name": persona.Name, "title": persona.Title, "description": persona.Description, "apps": persona.Apps, "writes": persona.Permission != policy.ReadOnly})
 	}
+	// the state of the task is kept in the project's progress file, if it has one
+	a.progressMu.Lock()
+	a.failedAttempts, a.continued = nil, ""
+	a.progressMu.Unlock()
+	a.progressTask = truncateStr(strings.Join(strings.Fields(input), " "), 240)
+	a.keepProgress("running")
 	// what "done" means when the task starts; a change is reported at its end
 	checksBefore := a.checksFingerprint()
 	defer func() {
@@ -718,6 +742,7 @@ func (a *Agent) Run(ctx context.Context, input string) (*Result, error) {
 	}
 	a.emit("trajectory", map[string]any{"phase": "final", "ok": tr.OK, "facts": tr.Facts, "rules": tr.Rules,
 		"invariants": tr.Invariants, "violations": tr.Violations})
+	a.keepProgress(string(res.State))
 	// "claimed" lets a replay of the log reach the same verdict: it is the
 	// state the run had reached before the final check.
 	a.emit("done", map[string]any{"state": res.State, "claimed": claimed, "cost_usd": res.CostUSD, "steps": res.Steps, "repairs": res.Repairs,
@@ -732,6 +757,11 @@ func (a *Agent) resetRunState(ctx context.Context) {
 	}
 	a.fsm = NewFSM(Bounds{MaxSteps: maxSteps, MaxRepairs: a.cfg.Agent.MaxRepairs})
 	a.traj.Store(NewTrajectory(a.opts.Invariants))
+	// a new request starts with a clean slate: the person may have changed
+	// their mind about what was denied
+	a.deniedMu.Lock()
+	a.deniedCalls = nil
+	a.deniedMu.Unlock()
 	a.fsm.OnTransition = func(t Transition) {
 		a.sess.State = string(t.To)
 		ckErr := a.deps.Store.Checkpoint(context.Background(), a.sess.ID, string(t.To), map[string]any{
@@ -797,12 +827,17 @@ func (a *Agent) run(ctx context.Context, input string) (*Result, error) {
 
 	var userMsg strings.Builder
 	if persona := a.persona; persona != nil {
-		// the task is addressed to a built-in agent: its brief goes first
 		rest := a.personaTask
 		if rest == "" {
 			rest = "Say in two sentences what you do, and ask what to work on."
 		}
-		userMsg.WriteString(persona.Brief() + "\n\n## The request\n\n" + rest)
+		if a.systemPersona == persona.Name {
+			// the role is in the system prompt of this session already
+			userMsg.WriteString(rest)
+		} else {
+			// a session that began without this role: the brief goes first
+			userMsg.WriteString(persona.Brief() + "\n\n## The request\n\n" + rest)
+		}
 	} else {
 		userMsg.WriteString(input)
 	}
@@ -1030,6 +1065,13 @@ How to work:
 	}
 	if a.opts.Instructions != "" {
 		fmt.Fprintf(&sb, "\nStanding instructions for this session:\n%s\n", a.opts.Instructions)
+	}
+	// The role of the agent the task is addressed to belongs here, with the
+	// rules, where it is kept for the whole session; the project's own
+	// instructions follow it.
+	if a.persona != nil && !a.opts.Subagent {
+		fmt.Fprintf(&sb, "\n%s\n", a.persona.Brief())
+		a.systemPersona = a.persona.Name
 	}
 	if a.project.Instructions != "" {
 		fmt.Fprintf(&sb, "\nProject instructions (.kite/project.yaml):\n%s\n", a.project.Instructions)
