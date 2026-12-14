@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Changed
+
+- **A new cut of the trailer.** The film in the dashboard and the README now shows what Kite became: the 27 built-in agents and calling one by name (`@superagent` picked from the list as you type), a `@verifier` checking the work, the harness with every layer checked, and the Agents page as it looks today. The opening, the approval scene, the music and the length (54 s) are the same. It plays once more after the update; *Watch the trailer* in the command palette plays it again.
+
 ## [0.3.27] - 2026-12-14
 
 ### Added
