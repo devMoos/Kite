@@ -1216,7 +1216,7 @@ async function renderHome() {
   const [all, setup] = await Promise.all([api("/sessions?limit=60"), api("/setup").catch(() => ({}))]);
   const sessions = all.filter(s => !s.parent_id);
   const recent = recentWorkspaces(sessions);
-  if (!localStorage.getItem("kite_trailer")) openTrailer();
+  if (localStorage.getItem("kite_trailer") !== TRAILER_CUT) openTrailer();
   // First run: one step at a time until a model and a project are set.
   const needKey = !!(setup.needs_setup && !setup.local_ready && setup.local && !setup.locked);
   if (needKey || (!loadOpts().workspace && !recent.length)) return renderWelcome(needKey);
@@ -1368,10 +1368,12 @@ function customProviderForm(key, onDone, base = "") {
 
 // The trailer: once on the first open (new and updated installs alike), then
 // from the palette. Muted autoplay, as browsers require; one click for sound.
+// A new cut of the film gets a new number here, so it is shown once more.
+const TRAILER_CUT = "8";
 function openTrailer() {
   if (document.querySelector(".trailer-back")) return;
-  localStorage.setItem("kite_trailer", "1");
-  const v = h("video", { src: "trailer.mp4", playsinline: true, controls: true, preload: "auto", "aria-label": "Kite trailer" });
+  localStorage.setItem("kite_trailer", TRAILER_CUT);
+  const v = h("video", { src: "trailer.mp4?cut=" + TRAILER_CUT, playsinline: true, controls: true, preload: "auto", "aria-label": "Kite trailer" });
   v.muted = true;
   if (!reduced) v.play().catch(() => {});
   const soundLabel = h("span", {}, "Sound on");
@@ -1385,7 +1387,7 @@ function openTrailer() {
   const back = h("div", { class: "trailer-back", onmousedown: (e) => { if (e.target === back) close(); } },
     h("div", { class: "trailer", role: "dialog", "aria-label": "Meet Kite" }, v,
       h("div", { class: "trailer-foot" },
-        h("div", { class: "trailer-t" }, h("b", {}, "Meet Kite"), h("span", {}, "The agent that does the work, then checks it.")),
+        h("div", { class: "trailer-t" }, h("b", {}, "Meet Kite"), h("span", {}, "Agents you call by name. Work that is checked before it is done.")),
         sound, start)));
   document.body.append(back);
   document.addEventListener("keydown", esc);
