@@ -4,6 +4,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.3.35] - 2026-12-15
+
+### Changed
+
+- **More of the dashboard in one style.** The count or note of a section now sits beside its title on every page, not across the card on some. Notifications, tooltips and messages are frosted glass like the menus, and on a narrow window the bar across the top is glass with the page passing under it.
+
 ## [0.3.34] - 2026-12-15
 
 ### Changed
@@ -398,7 +404,8 @@ The first published release.
 - **SDKs.** Go client in `pkg/client`; TypeScript SDK `@devmoos/kite-sdk`.
 - **Distribution.** Binaries for Linux, macOS and Windows (amd64, arm64); `kite.exe` with icon, version information and manifest; install scripts for shell and PowerShell; container image `ghcr.io/devmoos/kite`.
 
-[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.34...HEAD
+[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.35...HEAD
+[0.3.35]: https://github.com/devmoos/kite/compare/v0.3.34...v0.3.35
 [0.3.34]: https://github.com/devmoos/kite/compare/v0.3.33...v0.3.34
 [0.3.33]: https://github.com/devmoos/kite/compare/v0.3.32...v0.3.33
 [0.3.32]: https://github.com/devmoos/kite/compare/v0.3.31...v0.3.32
