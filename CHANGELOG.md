@@ -4,6 +4,14 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.3.38] - 2026-12-15
+
+### Changed
+
+- **Start here, as small scenes.** The four cards on the home page each play what they open: lessons ticking off, agents stepping forward, the layers of the harness turning ready, the glass Kite over a running timeline.
+- **A band of agent outlines on the Agents page.** Outlined agents turn slowly, and every moment one of them changes its shape and its colour.
+- **The project is picked in the system's folder dialog only.** The arrow beside the project opens the same dialog as the project itself, instead of a panel with lists. Where the system has no dialog (a remote server), the panel still opens.
+
 ## [0.3.37] - 2026-12-15
 
 ### Changed
@@ -421,7 +429,8 @@ The first published release.
 - **SDKs.** Go client in `pkg/client`; TypeScript SDK `@devmoos/kite-sdk`.
 - **Distribution.** Binaries for Linux, macOS and Windows (amd64, arm64); `kite.exe` with icon, version information and manifest; install scripts for shell and PowerShell; container image `ghcr.io/devmoos/kite`.
 
-[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.37...HEAD
+[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.38...HEAD
+[0.3.38]: https://github.com/devmoos/kite/compare/v0.3.37...v0.3.38
 [0.3.37]: https://github.com/devmoos/kite/compare/v0.3.36...v0.3.37
 [0.3.36]: https://github.com/devmoos/kite/compare/v0.3.35...v0.3.36
 [0.3.35]: https://github.com/devmoos/kite/compare/v0.3.34...v0.3.35
