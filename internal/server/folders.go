@@ -363,28 +363,43 @@ func (s *Server) newFolder(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 403, "that folder is outside the folders Kite may work in")
 		return
 	}
-	dir := filepath.Join(req.Parent, req.Name)
-	if _, err := os.Lstat(dir); err == nil {
+	// everything below goes through the root that holds the parent, so no
+	// name or link can lead outside it
+	root, rel, err := s.inRoot(req.Parent)
+	if err != nil {
+		writeErr(w, 403, err.Error())
+		return
+	}
+	rt, err := os.OpenRoot(root)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	defer rt.Close()
+	relNew := filepath.Join(rel, req.Name)
+	if _, err := rt.Lstat(relNew); err == nil {
 		writeErr(w, 409, req.Name+" is already there")
 		return
 	}
+	if err := rt.Mkdir(relNew, 0o755); err != nil {
+		writeErr(w, 500, "the folder could not be made")
+		return
+	}
+	dir := filepath.Join(root, relNew)
 	if req.Git == "" {
-		if err := os.Mkdir(dir, 0o755); err != nil {
-			writeErr(w, 500, err.Error())
-			return
-		}
 		writeJSON(w, 201, map[string]any{"path": dir})
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
 	defer cancel()
 	// the address is data: it follows "--", and nothing the repository names
-	// runs while it is fetched
-	cmd := exec.CommandContext(ctx, "git", "-c", "core.hooksPath="+os.DevNull, "-c", "protocol.file.allow=never", "clone", "--quiet", "--", req.Git, dir)
+	// runs while it is fetched. The clone lands in the folder just made.
+	cmd := exec.CommandContext(ctx, "git", "-c", "core.hooksPath="+os.DevNull, "-c", "protocol.file.allow=never", "clone", "--quiet", "--", req.Git, ".")
+	cmd.Dir = dir
 	cmd.Env = append(sandbox.ScrubEnv(os.Environ()), "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=true")
 	sandbox.NoWindow(cmd)
 	if out, err := cmd.CombinedOutput(); err != nil {
-		_ = os.RemoveAll(dir)
+		_ = rt.RemoveAll(relNew)
 		msg := strings.TrimSpace(string(out))
 		if len(msg) > 300 {
 			msg = msg[:300]

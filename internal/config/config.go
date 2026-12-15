@@ -234,9 +234,9 @@ type Config struct {
 	Server  Server              `yaml:"server"`
 	Updates Updates             `yaml:"updates"`
 	// App configures the desktop app (kite app).
-	App AppWindow `yaml:"app,omitempty"`
-	Plugins Plugins             `yaml:"plugins"`
-	Audit   Audit               `yaml:"audit,omitempty"`
+	App     AppWindow `yaml:"app,omitempty"`
+	Plugins Plugins   `yaml:"plugins"`
+	Audit   Audit     `yaml:"audit,omitempty"`
 	// Telemetry sends traces of runs to an OpenTelemetry collector.
 	Telemetry Telemetry `yaml:"telemetry,omitempty"`
 	// Tenants are groups of API keys kept apart from the installation and

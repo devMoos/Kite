@@ -118,12 +118,12 @@ func ResolveIsolation(asked string) (IsolationPlan, error) {
 		plan.Mode = asked
 	}
 	plan.Detail = map[string]string{
-		IsolationBwrap:    "bubblewrap: the filesystem is read-only outside the workspace and build caches; ~/.ssh, cloud credentials and Kite's own data are hidden",
-		IsolationLandlock: landlockDetail(),
-		IsolationSeatbelt: "sandbox-exec: writes only inside the workspace, temp and build caches; ~/.ssh, cloud credentials and Kite's own data cannot be read",
-		IsolationJob:      "job object: every process a command starts is contained and ends with it; files are not restricted (use strict for that)",
+		IsolationBwrap:     "bubblewrap: the filesystem is read-only outside the workspace and build caches; ~/.ssh, cloud credentials and Kite's own data are hidden",
+		IsolationLandlock:  landlockDetail(),
+		IsolationSeatbelt:  "sandbox-exec: writes only inside the workspace, temp and build caches; ~/.ssh, cloud credentials and Kite's own data cannot be read",
+		IsolationJob:       "job object: every process a command starts is contained and ends with it; files are not restricted (use strict for that)",
 		IsolationContainer: "a machine of its own for every session: a container that sees the workspace and nothing else of this computer; commands may use sudo inside it",
-		IsolationStrict:   "job object and low-integrity token: commands write only inside the workspace, their temp directory and build caches; ~/.ssh, cloud credentials and Kite's own data are labelled unreadable for them",
+		IsolationStrict:    "job object and low-integrity token: commands write only inside the workspace, their temp directory and build caches; ~/.ssh, cloud credentials and Kite's own data are labelled unreadable for them",
 	}[plan.Mode]
 	return plan, nil
 }
