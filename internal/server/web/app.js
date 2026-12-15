@@ -396,6 +396,8 @@ async function paintRecent(activeId) {
 }
 
 window.addEventListener("hashchange", route);
+// the frosted edge at the top appears once the page has moved under it
+addEventListener("scroll", () => document.documentElement.classList.toggle("scrolled", scrollY > 12), { passive: true });
 $("#brand-word").replaceChildren(glassIcon(26), wordmark());
 $("#login-mark").replaceChildren(glassMark(84));
 fetch("/api/health").then(r => r.json()).then(j => { $("#version").textContent = "v" + String(j.version).replace(/^v/, ""); }).catch(() => {});
@@ -428,21 +430,29 @@ async function route() {
   const bar = $("#route-bar");
   const slow = setTimeout(() => bar && bar.classList.add("on"), 160);
   const settle = () => { clearTimeout(slow); if (bar) bar.classList.remove("on"); };
-  // one page fades into the next; the first paint and reduced motion skip it
   const moved = route.last !== undefined && route.last !== name;
   route.last = name;
-  if (moved && !reduced && document.startViewTransition) {
-    try {
-      const vt = document.startViewTransition(paint);
-      vt.finished.catch(() => {});
-      await vt.updateCallbackDone.catch(() => {});
-    } catch (_) {
-      await paint();
-    }
-  } else {
-    await paint();
-  }
+  // a page that is still waiting for its data shows its outline, so nothing
+  // jumps when the data lands; one that has already painted is left alone
+  const before = view() && view().firstChild;
+  const wait = moved ? setTimeout(() => { if (view().firstChild === before) view().replaceChildren(skeleton(name)); }, 180) : 0;
+  await paint();
+  clearTimeout(wait);
+  // the new page eases in; the first paint and reduced motion skip it
+  if (moved && !reduced) { const v = view(); v.classList.remove("view-in"); void v.offsetWidth; v.classList.add("view-in"); }
   settle();
+}
+
+// The outline of a page while it loads: flat blocks where its parts will be.
+function skeleton(name) {
+  const bar = (w, ht = 10) => h("i", { class: "sk", style: `width:${w};height:${ht}px` });
+  const card = (i, ...rows) => h("div", { class: "sk-card", style: `--i:${i}` }, bar("22%", 12), ...rows.map(w => bar(w)));
+  const page = (...kids) => h("div", { class: "sk-page sk-" + name, role: "status", "aria-label": "Loading" }, ...kids);
+  if (name === "session") return page(bar("52%", 18), h("div", { class: "sk-turn" }, bar("18%", 12), bar("64%")),
+    h("div", { class: "sk-turn", style: "--i:1" }, bar("14%", 12), bar("88%"), bar("76%"), bar("42%")), h("div", { class: "sk-turn", style: "--i:2" }, bar("14%", 12), bar("70%"), bar("58%")));
+  if (name === "home" || name === "sessions" || name === "new") return page(bar("44px", 44), bar("34%", 22), bar("100%", 30), h("div", { class: "sk-card tall" }, bar("30%", 12), bar("52%")), h("div", { class: "sk-row" }, bar("9%", 34), bar("9%", 34), bar("9%", 34), bar("9%", 34)));
+  if (name === "agents") return page(bar("16%", 20), bar("48%"), card(0, "62%", "100%"), h("div", { class: "sk-grid" }, ...Array.from({ length: 10 }, (_, i) => h("div", { class: "sk-card", style: `--i:${i % 5}` }, bar("40%", 12), bar("92%"), bar("70%")))));
+  return page(bar("16%", 20), bar("42%"), card(0, "100%", "86%"), card(1, "100%", "92%", "64%"), card(2, "78%", "100%"));
 }
 
 // ---------- prompt box ----------
@@ -3285,7 +3295,7 @@ async function renderSettings() {
       p.source = p.source || "";
       const status = h("span", { class: "conn-last" }, p.local ? tag(p.ready ? "local" : "off", p.ready ? "ok" : "") : p.ready ? tag("ready", "ok", true) : tag("no key", "warn"));
       // a local server: whether it answers right now
-      if (p.local && d.local) scanLocal().then(l => { const s = (l.servers || []).find(x => x.provider === p.name); if (s) status.replaceChildren(s.running ? tag("running", "ok", true) : tag("not running", "")); });
+      if (p.local && d.local) scanLocal().then(l => { const s = (l.servers || []).find(x => x.provider === p.name); if (s) status.replaceChildren(s.running ? tag("running", "ok", true) : tag("not running", "off")); });
       const result = h("div", { class: "app-test", hidden: true });
       const show = (ok, msg) => { result.hidden = false; result.className = "app-test " + (ok ? "ok" : "bad"); result.replaceChildren(...[ok ? h("b", {}, "Works") : null, msg ? h("span", {}, msg) : null].filter(Boolean)); };
       const test = () => api(`/setup/providers/${encodeURIComponent(p.name)}/test`, { method: "POST" }).then(r => show(r.ok, r.error)).catch(ex => show(false, ex.message));
