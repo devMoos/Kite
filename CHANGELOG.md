@@ -4,6 +4,13 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.3.37] - 2026-12-15
+
+### Changed
+
+- **Lighter marks in a task.** Finished stages and plan steps are marked in blue instead of solid black blocks, and the progress line is thin and blue. The column beside a task has the same plain section headers as every card.
+- The numbers at the top of Stats sit on the same surface as the cards below. Table rows answer the pointer. Code that wraps keeps its rounded ends. On a narrow window the top bar fades at its right edge to show that it scrolls.
+
 ## [0.3.36] - 2026-12-15
 
 ### Fixed
@@ -414,7 +421,8 @@ The first published release.
 - **SDKs.** Go client in `pkg/client`; TypeScript SDK `@devmoos/kite-sdk`.
 - **Distribution.** Binaries for Linux, macOS and Windows (amd64, arm64); `kite.exe` with icon, version information and manifest; install scripts for shell and PowerShell; container image `ghcr.io/devmoos/kite`.
 
-[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.36...HEAD
+[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.37...HEAD
+[0.3.37]: https://github.com/devmoos/kite/compare/v0.3.36...v0.3.37
 [0.3.36]: https://github.com/devmoos/kite/compare/v0.3.35...v0.3.36
 [0.3.35]: https://github.com/devmoos/kite/compare/v0.3.34...v0.3.35
 [0.3.34]: https://github.com/devmoos/kite/compare/v0.3.33...v0.3.34

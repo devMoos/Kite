@@ -2000,3 +2000,22 @@ body:has(.inspector, .side, .chat-foot) .frost-edge { display: none; }
 .tip, .toast:not(.bad) { background: color-mix(in srgb, var(--ink) 78%, transparent); -webkit-backdrop-filter: blur(14px) saturate(1.6); backdrop-filter: blur(14px) saturate(1.6); }
 /* on a narrow window the bar across the top is glass too, and the page passes under it */
 @media (max-width: 860px) { .sidebar { background: color-mix(in srgb, var(--side) 72%, transparent); -webkit-backdrop-filter: blur(18px) saturate(1.6); backdrop-filter: blur(18px) saturate(1.6); } }
+
+/* ---------- third pass: lighter marks, one accent for progress ---------- */
+/* finished stages and steps are marked in soft blue, not solid black blocks */
+.pipe-node.done .pipe-dot { background: var(--blue-soft); color: var(--blue); }
+.pipe-line i, .progress > i { background: var(--blue); }
+.progress { height: 3px; background: var(--surface-2); }
+li.done .box { background: var(--blue); }
+/* the column beside a task uses the same plain section header as every card */
+.inspector .dock-title { margin-bottom: 12px; padding: 0 2px 8px; border-radius: 0; background: none; border-bottom: 1px solid var(--line); }
+.inspector .dock-title h3 { font-size: 13px; font-weight: 600; }
+/* the numbers at the top of Stats sit on the same white surface as the cards below */
+.kpis { background: var(--surface); }
+.kpi-v { font-weight: 500; }
+/* a row of a table answers the pointer */
+tbody tr:hover td, tr:not(:first-child):hover td { background: color-mix(in srgb, var(--text) 2.5%, transparent); }
+/* code that wraps keeps its rounded ends on both lines */
+code, .md code { -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+/* on a narrow window the bar fades at its right edge, to show that it scrolls */
+@media (max-width: 860px) { .sidebar { scrollbar-width: none; -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 44px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 44px), transparent); } }
