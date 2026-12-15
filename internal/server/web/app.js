@@ -1856,6 +1856,8 @@ async function renderSession(id) {
   let openPanel = null;
   const sheet = h("div", { class: "dock-sheet", hidden: true });
   const togglePanel = (key) => {
+    // a panel docked in the side column is already open there: show it, and leave the sheet closed
+    if (panels[key] && panels[key].docked && openPanel !== key) { panels[key].body.scrollIntoView({ block: "nearest", behavior: reduced ? "auto" : "smooth" }); return; }
     openPanel = openPanel === key ? null : key;
     for (const [k, p] of Object.entries(panels)) { if (!p.docked) p.body.hidden = k !== openPanel; p.btn.classList.toggle("on", k === openPanel); p.btn.setAttribute("aria-expanded", String(k === openPanel)); }
     sheet.hidden = !openPanel;
