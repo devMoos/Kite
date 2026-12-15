@@ -75,6 +75,7 @@ var routeDocs = map[string]routeDoc{
 	"GET /folders":                             {"project", "Folders under the workspace roots.", "path", "", ""},
 	"GET /folders/projects":                    {"project", "Workspaces used before.", "", "", ""},
 	"POST /folders/pick":                       {"project", "Open the system folder dialog. This machine only.", "", "", ""},
+	"POST /folders/new":                        {"project", "Make a project folder inside the workspace roots, empty or cloned from an https Git address.", "", "", ""},
 	"GET /skills":                              {"project", "Skills available to a workspace.", "workspace", "", ""},
 	"GET /harness":                             {"project", "Which layers of the agent harness are in place in a project, and the next step for the rest.", "workspace", "", ""},
 	"POST /harness/init":                       {"project", "Write the files a project needs for the superagent; never changes one that is there. Local requests only.", "", "", ""},

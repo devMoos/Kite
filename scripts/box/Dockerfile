@@ -1,0 +1,17 @@
+# The machine an agent gets under sandbox.isolation: container.
+#
+#   docker build -t kite-box scripts/box
+#
+# It holds what most projects need to build and test; an agent adds the rest
+# itself with sudo apt-get, pip or npm, inside its own machine.
+FROM ubuntu:24.04
+ENV DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      bash ca-certificates curl wget git openssh-client sudo util-linux procps less \
+      build-essential pkg-config make cmake \
+      python3 python3-pip python3-venv \
+      nodejs npm golang-go \
+      ripgrep jq unzip zip xz-utils sqlite3 \
+ && rm -rf /var/lib/apt/lists/*
+CMD ["sleep", "infinity"]

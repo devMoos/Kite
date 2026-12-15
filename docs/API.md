@@ -232,6 +232,7 @@ For picking a workspace. Only folders inside `server.workspace_roots` (the home 
 | `GET /folders?path=` | the folders in `path` (the first root without one): `{path, parent, project, dirs[{name, path, project}], places[{name, path}], can_pick}`. Hidden folders and ones that never hold code (`node_modules`, `AppData`…) are left out; `project` marks a folder with `.git`, `go.mod`, `package.json` and the like |
 | `GET /folders/projects` | project folders found under the roots, up to four levels deep and three seconds of looking, most recently changed first: `{projects[{name, path, project, changed}], complete}` |
 | `POST /folders/pick?start=` | opens the system's folder dialog on the screen of the computer Kite runs on and answers `{path}` or `{cancelled: true}`; `403` for a folder outside the roots or a request from elsewhere, `501` where there is no dialog |
+| `POST /folders/new` | body `{parent, name, git}`: makes the folder `name` inside `parent` (a folder within the roots; empty: the first root) and answers `{path}`. With `git`, an `https://` address without a sign-in, the repository is cloned into it (`name` then defaults to the repository's). `409` when the folder exists, `502` when the clone fails |
 
 ## Settings
 

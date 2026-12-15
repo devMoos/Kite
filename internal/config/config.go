@@ -104,12 +104,27 @@ type Policy struct {
 	MaxOutputBytes int `yaml:"max_output_bytes"`
 }
 
+// AppWindow configures the desktop app.
+type AppWindow struct {
+	// Remote is the address of a Kite that runs on a server
+	// (https://kite.example.com). With it the app opens that Kite and starts
+	// nothing on this computer.
+	Remote string `yaml:"remote,omitempty"`
+}
+
 // Sandbox configures optional OS-level isolation for shell commands.
 type Sandbox struct {
 	// Isolation: auto (default), none, bwrap (Linux), seatbelt (macOS),
-	// job or strict (Windows). auto uses what the platform offers and
-	// falls back to none with a warning.
+	// job or strict (Windows), or container (a machine of its own for every
+	// session, with Docker). auto uses what the platform offers and falls
+	// back to none with a warning.
 	Isolation string `yaml:"isolation"`
+	// Image is the image a session's machine is made from under container
+	// isolation (empty: kite-box). Memory and CPUs limit one machine, as
+	// docker run takes them ("2g", "1.5"); empty: no limit.
+	Image  string `yaml:"image,omitempty"`
+	Memory string `yaml:"memory,omitempty"`
+	CPUs   string `yaml:"cpus,omitempty"`
 	// Writable extra directories inside the sandbox (e.g. build caches). ~ is expanded.
 	Writable []string `yaml:"writable,omitempty"`
 }
@@ -218,6 +233,8 @@ type Config struct {
 	Agent   Agent               `yaml:"agent"`
 	Server  Server              `yaml:"server"`
 	Updates Updates             `yaml:"updates"`
+	// App configures the desktop app (kite app).
+	App AppWindow `yaml:"app,omitempty"`
 	Plugins Plugins             `yaml:"plugins"`
 	Audit   Audit               `yaml:"audit,omitempty"`
 	// Telemetry sends traces of runs to an OpenTelemetry collector.
@@ -306,6 +323,10 @@ type Plugins struct {
 func (c *Config) PluginIsolation() string {
 	if c.Plugins.Isolation == "none" {
 		return "none"
+	}
+	if c.Sandbox.Isolation == "container" {
+		// an app serves every session; it is not put into the machine of one
+		return "auto"
 	}
 	return c.Sandbox.Isolation
 }

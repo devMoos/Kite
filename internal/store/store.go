@@ -190,6 +190,10 @@ var migrations = []migration{
 		_, err := s.db.Exec(schemaKeyScope)
 		return err
 	}},
+	{"passwords", func(s *Store) error {
+		_, err := s.db.Exec(schemaPasswords)
+		return err
+	}},
 }
 
 // SchemaVersion is the schema this binary reads and writes.

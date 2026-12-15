@@ -43,6 +43,12 @@ type Executor struct {
 	GuardReadOnly bool
 	// AllowNetwork controls whether isolated commands have a network.
 	AllowNetwork bool
+	// Box names the machine commands run in under container isolation (a
+	// session ID). Empty: one machine per workspace.
+	Box string
+	// BoxImage, BoxMemory and BoxCPUs are the image the machine is made
+	// from and its limits (as docker run takes them; empty: no limit).
+	BoxImage, BoxMemory, BoxCPUs string
 
 	planOnce sync.Once
 	planned  IsolationPlan
@@ -156,7 +162,7 @@ func (e *Executor) RunArgv(ctx context.Context, argv []string, timeout time.Dura
 }
 
 func (e *Executor) run(ctx context.Context, argv []string, timeout time.Duration, shellName string, env ...string) (*Result, error) {
-	cmd, started, err := e.build(argv)
+	cmd, started, err := e.build(argv, env...)
 	if err != nil {
 		return nil, err
 	}

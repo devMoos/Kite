@@ -26,7 +26,7 @@ const (
 
 // Isolations are the values sandbox.isolation accepts. The default in the
 // configuration is auto.
-var Isolations = []string{IsolationAuto, IsolationNone, IsolationBwrap, IsolationLandlock, IsolationSeatbelt, IsolationJob, IsolationStrict}
+var Isolations = []string{IsolationAuto, IsolationNone, IsolationBwrap, IsolationLandlock, IsolationSeatbelt, IsolationJob, IsolationStrict, IsolationContainer}
 
 // IsolationPlan is what a configured isolation turns into on this machine.
 type IsolationPlan struct {
@@ -40,7 +40,7 @@ type IsolationPlan struct {
 // ConfinesWrites reports whether commands under this plan cannot write
 // outside the workspace, temp and build caches.
 func (p IsolationPlan) ConfinesWrites() bool {
-	return p.EnforcesReadOnly() || p.Mode == IsolationLandlock || p.Mode == IsolationStrict
+	return p.EnforcesReadOnly() || p.Mode == IsolationLandlock || p.Mode == IsolationStrict || p.Mode == IsolationContainer
 }
 
 // EnforcesReadOnly reports whether the paths a run forbids writing are
@@ -99,6 +99,11 @@ func ResolveIsolation(asked string) (IsolationPlan, error) {
 			return plan, nil
 		}
 		plan.Mode = native
+	case IsolationContainer:
+		if err := probe(asked); err != nil {
+			return plan, fmt.Errorf("sandbox.isolation=%s: %w", asked, err)
+		}
+		plan.Mode = asked
 	default:
 		want := map[string]string{IsolationBwrap: "linux", IsolationLandlock: "linux", IsolationSeatbelt: "darwin", IsolationJob: "windows", IsolationStrict: "windows"}[asked]
 		if want == "" {
@@ -117,6 +122,7 @@ func ResolveIsolation(asked string) (IsolationPlan, error) {
 		IsolationLandlock: landlockDetail(),
 		IsolationSeatbelt: "sandbox-exec: writes only inside the workspace, temp and build caches; ~/.ssh, cloud credentials and Kite's own data cannot be read",
 		IsolationJob:      "job object: every process a command starts is contained and ends with it; files are not restricted (use strict for that)",
+		IsolationContainer: "a machine of its own for every session: a container that sees the workspace and nothing else of this computer; commands may use sudo inside it",
 		IsolationStrict:   "job object and low-integrity token: commands write only inside the workspace, their temp directory and build caches; ~/.ssh, cloud credentials and Kite's own data are labelled unreadable for them",
 	}[plan.Mode]
 	return plan, nil
@@ -143,6 +149,8 @@ func probe(mode string) error {
 		err = landlockProbe()
 	case IsolationStrict:
 		err = strictProbe()
+	case IsolationContainer:
+		err = containerProbe()
 	case IsolationSeatbelt:
 		if _, err = os.Stat("/usr/bin/sandbox-exec"); err != nil {
 			err = errors.New("/usr/bin/sandbox-exec is missing")
@@ -283,12 +291,21 @@ func (e *Executor) Plan() (IsolationPlan, error) { return e.plan() }
 
 // build turns an argv into a command that runs under the executor's
 // isolation. started must be called once the command has been started.
-func (e *Executor) build(argv []string) (cmd *exec.Cmd, started func(*exec.Cmd) error, err error) {
+//
+// env is what the caller will add to the command's environment: a machine
+// has to be told which variables to pass in.
+func (e *Executor) build(argv []string, env ...string) (cmd *exec.Cmd, started func(*exec.Cmd) error, err error) {
 	plan, err := e.plan()
 	if err != nil {
 		return nil, nil, err
 	}
 	switch plan.Mode {
+	case IsolationContainer:
+		name, err := e.ensureBox()
+		if err != nil {
+			return nil, nil, err
+		}
+		argv = e.boxArgs(name, argv, append(append([]string{}, e.ExtraEnv...), env...))
 	case IsolationBwrap:
 		if argv, err = e.bwrapArgs(argv); err != nil {
 			return nil, nil, err
@@ -422,7 +439,18 @@ func (e *Executor) seatbeltProfile() string {
 // pipes and its lifetime. started must be called once the process has been
 // started.
 func (e *Executor) Command(argv, env []string) (cmd *exec.Cmd, started func(*exec.Cmd) error, err error) {
-	cmd, started, err = e.build(argv)
+	// what the caller set beyond this process's own environment goes into a machine
+	own := map[string]bool{}
+	for _, kv := range os.Environ() {
+		own[kv] = true
+	}
+	var added []string
+	for _, kv := range env {
+		if !own[kv] {
+			added = append(added, kv)
+		}
+	}
+	cmd, started, err = e.build(argv, added...)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -434,7 +462,7 @@ func (e *Executor) Command(argv, env []string) (cmd *exec.Cmd, started func(*exe
 // when it was not allowed one, on this machine.
 func RestrictsNetwork(mode string) bool {
 	switch mode {
-	case IsolationBwrap, IsolationSeatbelt:
+	case IsolationBwrap, IsolationSeatbelt, IsolationContainer:
 		return true
 	case IsolationLandlock:
 		return restrictsNetwork(mode)

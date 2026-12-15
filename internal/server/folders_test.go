@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -151,4 +152,49 @@ func TestHelperEcho(t *testing.T) {
 	}
 	os.Stdout.WriteString(os.Getenv("KITE_HELPER_TEXT") + "\n")
 	os.Exit(0)
+}
+
+// A project is made on the server from the browser: inside the roots only,
+// with a plain name, and a repository address that cannot carry options.
+func TestNewFolder(t *testing.T) {
+	root := t.TempDir()
+	cfg := config.Default()
+	cfg.Server.RatePerMinute = 100000
+	cfg.Server.WorkspaceRoots = []string{root}
+	st, err := store.Open(filepath.Join(t.TempDir(), "kite.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	s := New(agent.Deps{Config: cfg, Store: st, KiteDir: t.TempDir()})
+	defer s.Shutdown()
+	_, key, err := st.CreateAPIKey(context.Background(), "t")
+	if err != nil {
+		t.Fatal(err)
+	}
+	post := func(body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("POST", "/folders/new", strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+key)
+		rec := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rec, req)
+		return rec
+	}
+	if rec := post(`{"name":"shop"}`); rec.Code != 201 {
+		t.Fatalf("new folder: %d %s", rec.Code, rec.Body)
+	}
+	if st, err := os.Stat(filepath.Join(root, "shop")); err != nil || !st.IsDir() {
+		t.Fatal("the folder was not made in the first root")
+	}
+	if rec := post(`{"name":"shop"}`); rec.Code != 409 {
+		t.Fatalf("an existing folder: %d", rec.Code)
+	}
+	for _, body := range []string{`{"name":"../up"}`, `{"name":"a/b"}`, `{"name":""}`, `{"name":"-x"}`,
+		`{"name":"x","git":"ssh://host/repo"}`, `{"name":"x","git":"--upload-pack=touch /tmp/x"}`, `{"name":"x","git":"https://user:pw@host/repo"}`, `{"name":"x","git":"file:///etc"}`} {
+		if rec := post(body); rec.Code != 400 {
+			t.Fatalf("%s: %d %s", body, rec.Code, rec.Body)
+		}
+	}
+	if rec := post(`{"name":"y","parent":` + strconv.Quote(filepath.Dir(root)) + `}`); rec.Code != 403 {
+		t.Fatalf("a folder outside the roots: %d %s", rec.Code, rec.Body)
+	}
 }

@@ -18,6 +18,7 @@ func setProcessGroup(cmd *exec.Cmd) {
 
 // killTree kills the whole process group so background children die too.
 func killTree(cmd *exec.Cmd) {
+	boxStop(cmd)
 	if cmd.Process == nil {
 		return
 	}

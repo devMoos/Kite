@@ -2,11 +2,15 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"sort"
 	"strings"
@@ -316,4 +320,80 @@ func (s *Server) findProjects(w http.ResponseWriter, r *http.Request) {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Changed.After(out[j].Changed) })
 	writeJSON(w, 200, map[string]any{"projects": out, "complete": time.Now().Before(deadline) && visited < 6000})
+}
+
+// ---------- a new project on the server ----------
+
+var folderNameRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
+
+// newFolder answers POST /folders/new {parent, name, git}: it makes the
+// folder name inside parent (a folder within the workspace roots; empty: the
+// first root) and, with git, clones that repository into it. On a server
+// nobody has a file manager for, this is how a project gets there.
+func (s *Server) newFolder(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Parent string `json:"parent"`
+		Name   string `json:"name"`
+		Git    string `json:"git"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&req); err != nil {
+		writeErr(w, 400, "send {\"name\": ..., \"git\": ...}")
+		return
+	}
+	req.Git = strings.TrimSpace(req.Git)
+	req.Name = strings.TrimSpace(req.Name)
+	if req.Git != "" {
+		u, err := url.Parse(req.Git)
+		if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
+			writeErr(w, 400, "the repository address must start with https:// and carry no sign-in")
+			return
+		}
+		if req.Name == "" {
+			req.Name = strings.TrimSuffix(path.Base(u.Path), ".git")
+		}
+	}
+	if !folderNameRE.MatchString(req.Name) || req.Name == "." || req.Name == ".." {
+		writeErr(w, 400, "the name may hold letters, digits, dots, dashes and underscores")
+		return
+	}
+	if roots := s.workspaceRoots(); req.Parent == "" && len(roots) > 0 {
+		req.Parent = roots[0]
+	}
+	if !s.mayUseWorkspace(r, req.Parent) {
+		writeErr(w, 403, "that folder is outside the folders Kite may work in")
+		return
+	}
+	dir := filepath.Join(req.Parent, req.Name)
+	if _, err := os.Lstat(dir); err == nil {
+		writeErr(w, 409, req.Name+" is already there")
+		return
+	}
+	if req.Git == "" {
+		if err := os.Mkdir(dir, 0o755); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		writeJSON(w, 201, map[string]any{"path": dir})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
+	defer cancel()
+	// the address is data: it follows "--", and nothing the repository names
+	// runs while it is fetched
+	cmd := exec.CommandContext(ctx, "git", "-c", "core.hooksPath="+os.DevNull, "-c", "protocol.file.allow=never", "clone", "--quiet", "--", req.Git, dir)
+	cmd.Env = append(sandbox.ScrubEnv(os.Environ()), "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=true")
+	sandbox.NoWindow(cmd)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		_ = os.RemoveAll(dir)
+		msg := strings.TrimSpace(string(out))
+		if len(msg) > 300 {
+			msg = msg[:300]
+		}
+		if msg == "" {
+			msg = err.Error()
+		}
+		writeErr(w, 502, "git clone failed: "+msg)
+		return
+	}
+	writeJSON(w, 201, map[string]any{"path": dir})
 }
