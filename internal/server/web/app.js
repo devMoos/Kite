@@ -1537,7 +1537,7 @@ const TRAILER_CUT = "8";
 function openTrailer() {
   if (document.querySelector(".trailer-back")) return;
   localStorage.setItem("kite_trailer", TRAILER_CUT);
-  const v = h("video", { src: "trailer.mp4?v=10", playsinline: true, controls: true, preload: "auto", "aria-label": "Kite trailer" });
+  const v = h("video", { src: "trailer.mp4?v=12", playsinline: true, controls: true, preload: "auto", "aria-label": "Kite trailer" });
   v.muted = true;
   if (!reduced) v.play().catch(() => {});
   const soundLabel = h("span", {}, "Sound on");
