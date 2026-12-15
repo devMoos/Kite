@@ -225,7 +225,7 @@ func boxStop(cmd *exec.Cmd) {
 		}
 		name, pidFile := a[i-3], a[i-1]
 		_, _ = boxDo(20*time.Second, "exec", "-u", "0", name, "sh", "-c",
-			`p=$(cat "$0" 2>/dev/null) || exit 0; kill -9 -- "-$p" 2>/dev/null; kill -9 "$p" 2>/dev/null; rm -f "$0"`, pidFile)
+			`p=$(cat "$0" 2>/dev/null) || exit 0; kill -9 "-$p" 2>/dev/null; kill -9 "$p" 2>/dev/null; rm -f "$0"`, pidFile)
 		return
 	}
 }

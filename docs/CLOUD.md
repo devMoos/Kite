@@ -39,7 +39,7 @@ The first command of a session starts a container named `kite-<session id>`. It 
 
 A machine nobody has used for 30 minutes is stopped and wakes with the next command, with everything installed still there. Deleting the session deletes its machine. Stopping a command ends it inside the machine, with everything it started.
 
-What this mode does not do: files inside the workspace that the policy protects (`.env`) are still readable by a command in the machine, as under Landlock; the policy gate is what refuses those. Apps (MCP servers) are not put into a session's machine; they run under the system's own isolation. The mode needs Docker and is not available when Kite itself runs on Windows. It is not exercised in CI.
+What this mode does not do: files inside the workspace that the policy protects (`.env`) are still readable by a command in the machine, as under Landlock; the policy gate is what refuses those. Apps (MCP servers) are not put into a session's machine; they run under the system's own isolation. The mode needs Docker and is not available when Kite itself runs on Windows. CI does not have Docker with the image, so its test (`TestMachineRunsCommands`) runs only where `KITE_TEST_CONTAINER=1` is set; it was run on an Ubuntu 24.04 server.
 
 ## Azure, step by step
 
