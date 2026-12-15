@@ -4,6 +4,20 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.3.39] - 2026-12-15
+
+### Added
+
+- **A timeline on Stats.** The latest tasks on one time axis: a row for each, a bar from its start to its end, coloured by how it ended. Quiet time between tasks is folded, so a task of thirty seconds is still a bar you can see. A row opens its task.
+- **Status as an icon.** A dashed square has not started, a square that fills is running, a tick is done, a slash failed. Used in the list of recent tasks, in the timeline and for the steps of a plan.
+- **A quick choice for the theme.** The theme button opens Light, Dark and Auto side by side right above it, instead of stepping through them.
+
+### Changed
+
+- **The working line thinks in dots.** While Kite works, the line is a small pill with a grid of dots in motion, and a new label comes in through a short blur.
+- The numbers at the top of Stats each sit in their own framed tile, and the Tasks tile shows one dot per task for how the recent ones ended.
+- Menus can carry a title, and the chosen row stands out with a tick at its end.
+
 ## [0.3.38] - 2026-12-15
 
 ### Changed
@@ -429,7 +443,8 @@ The first published release.
 - **SDKs.** Go client in `pkg/client`; TypeScript SDK `@devmoos/kite-sdk`.
 - **Distribution.** Binaries for Linux, macOS and Windows (amd64, arm64); `kite.exe` with icon, version information and manifest; install scripts for shell and PowerShell; container image `ghcr.io/devmoos/kite`.
 
-[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.38...HEAD
+[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.39...HEAD
+[0.3.39]: https://github.com/devmoos/kite/compare/v0.3.38...v0.3.39
 [0.3.38]: https://github.com/devmoos/kite/compare/v0.3.37...v0.3.38
 [0.3.37]: https://github.com/devmoos/kite/compare/v0.3.36...v0.3.37
 [0.3.36]: https://github.com/devmoos/kite/compare/v0.3.35...v0.3.36
