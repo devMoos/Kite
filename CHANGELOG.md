@@ -4,6 +4,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.3.34] - 2026-12-15
+
+### Changed
+
+- **A calmer, more even dashboard.** Page titles share one size and a firmer weight. Section headers are plain with a hairline under them, and the count sits beside the title as a small badge. Bars and the per-day chart are the brand blue instead of heavy black. On the home page the agents stand still in one row; the rest are behind "All". A local model server that is off now reads "not running" in grey, not in the blue used for work in progress.
+
 ## [0.3.33] - 2026-12-15
 
 ### Changed
@@ -386,7 +392,8 @@ The first published release.
 - **SDKs.** Go client in `pkg/client`; TypeScript SDK `@devmoos/kite-sdk`.
 - **Distribution.** Binaries for Linux, macOS and Windows (amd64, arm64); `kite.exe` with icon, version information and manifest; install scripts for shell and PowerShell; container image `ghcr.io/devmoos/kite`.
 
-[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.33...HEAD
+[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.34...HEAD
+[0.3.34]: https://github.com/devmoos/kite/compare/v0.3.33...v0.3.34
 [0.3.33]: https://github.com/devmoos/kite/compare/v0.3.32...v0.3.33
 [0.3.32]: https://github.com/devmoos/kite/compare/v0.3.31...v0.3.32
 [0.3.31]: https://github.com/devmoos/kite/compare/v0.3.30...v0.3.31

@@ -1911,3 +1911,22 @@ a.card:hover, .scard:hover { transform: translateY(-2px); }
   .tour-side { display: none; }
   .tour-foot { flex-wrap: wrap; }
 }
+
+/* ---------- polish: a calmer, more even product look ---------- */
+/* page titles: one size, a firmer weight, a little more room under them */
+.page-head { margin: 4px 0 18px; }
+.page-head h1, .subnav-title { font-size: 22px; font-weight: 600; letter-spacing: -.02em; margin: 0 0 4px; }
+.page-head p { font-size: 13px; color: var(--muted); max-width: 72ch; }
+/* section headers: white, a hairline under them, the count beside the title */
+.card > .card-head:first-child { background: transparent; }
+.card-head h3 { font-size: 13px; font-weight: 600; letter-spacing: 0; }
+.card-head:has(> .spacer) > h3 { flex: none; }
+.card-head > h3 + .faint { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 6px; background: var(--surface-2); color: var(--muted); font-size: 11px; font-weight: 500; font-variant-numeric: tabular-nums; }
+/* data: thin bars in the brand blue instead of heavy black */
+.barlist-track { height: 4px; background: var(--surface-2); }
+.barlist-track i, .barlist.dark .barlist-track i { background: var(--blue); }
+.bars .b { background: var(--blue); border-radius: 4px 4px 2px 2px; }
+.bars .b.zero { background: var(--surface-2); }
+/* home: the agents sit still in one clean row; the ones that do not fit wait behind "All" */
+.agent-strip .agent-track { animation: none; flex-wrap: wrap; row-gap: 12px; height: 30px; padding: 1px; box-sizing: border-box; overflow: hidden; width: auto; }
+.agent-run { overflow: hidden; padding: 0; }

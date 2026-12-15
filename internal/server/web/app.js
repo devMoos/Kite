@@ -3285,7 +3285,7 @@ async function renderSettings() {
       p.source = p.source || "";
       const status = h("span", { class: "conn-last" }, p.local ? tag(p.ready ? "local" : "off", p.ready ? "ok" : "") : p.ready ? tag("ready", "ok", true) : tag("no key", "warn"));
       // a local server: whether it answers right now
-      if (p.local && d.local) scanLocal().then(l => { const s = (l.servers || []).find(x => x.provider === p.name); if (s) status.replaceChildren(s.running ? tag("running", "ok", true) : tag("not running", "")); });
+      if (p.local && d.local) scanLocal().then(l => { const s = (l.servers || []).find(x => x.provider === p.name); if (s) status.replaceChildren(s.running ? tag("running", "ok", true) : tag("not running", "off")); });
       const result = h("div", { class: "app-test", hidden: true });
       const show = (ok, msg) => { result.hidden = false; result.className = "app-test " + (ok ? "ok" : "bad"); result.replaceChildren(...[ok ? h("b", {}, "Works") : null, msg ? h("span", {}, msg) : null].filter(Boolean)); };
       const test = () => api(`/setup/providers/${encodeURIComponent(p.name)}/test`, { method: "POST" }).then(r => show(r.ok, r.error)).catch(ex => show(false, ex.message));
