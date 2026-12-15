@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/devmoos/kite/internal/sandbox"
 	"github.com/devmoos/kite/internal/version"
 )
 
@@ -107,6 +108,7 @@ func Start(ctx context.Context, name, command string, args []string, env []strin
 // wrapped in OS isolation. started, when not nil, is called once the process
 // runs; if it fails the process is ended.
 func StartCommand(ctx context.Context, name string, cmd *exec.Cmd, started func(*exec.Cmd) error) (*Client, error) {
+	sandbox.NoWindow(cmd)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err

@@ -20,7 +20,21 @@ import (
 )
 
 func setProcessGroup(cmd *exec.Cmd) {
-	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: syscall.CREATE_NEW_PROCESS_GROUP}
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: syscall.CREATE_NEW_PROCESS_GROUP | createNoWindow}
+}
+
+// createNoWindow starts a console program without a console window. Kite
+// started from the Start menu has no console of its own, and Windows would
+// otherwise open a new one, on screen, for every command.
+const createNoWindow = 0x08000000
+
+// NoWindow keeps cmd from opening a console window. Windows the program
+// itself shows, such as a dialog, still appear.
+func NoWindow(cmd *exec.Cmd) {
+	if cmd.SysProcAttr == nil {
+		cmd.SysProcAttr = &syscall.SysProcAttr{}
+	}
+	cmd.SysProcAttr.CreationFlags |= createNoWindow
 }
 
 // killTree terminates the process and all its children.
@@ -28,7 +42,9 @@ func killTree(cmd *exec.Cmd) {
 	if cmd.Process == nil {
 		return
 	}
-	_ = exec.Command("taskkill", "/T", "/F", "/PID", strconv.Itoa(cmd.Process.Pid)).Run()
+	kill := exec.Command("taskkill", "/T", "/F", "/PID", strconv.Itoa(cmd.Process.Pid))
+	NoWindow(kill)
+	_ = kill.Run()
 	_ = cmd.Process.Kill()
 }
 
@@ -133,7 +149,7 @@ func lowRun(name string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Token: syscall.Token(tok), CreationFlags: syscall.CREATE_NEW_PROCESS_GROUP}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Token: syscall.Token(tok), CreationFlags: syscall.CREATE_NEW_PROCESS_GROUP | createNoWindow}
 	if tmp, err := lowTemp(); err == nil {
 		cmd.Dir = tmp
 		cmd.Env = append(os.Environ(), "TEMP="+tmp, "TMP="+tmp)

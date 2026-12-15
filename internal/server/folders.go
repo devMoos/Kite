@@ -11,6 +11,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/devmoos/kite/internal/sandbox"
 )
 
 // ---------- choosing a project folder ----------
@@ -175,6 +177,7 @@ public static class KitePick {
 [KitePick]::Pick($env:KITE_PICK_START)`
 		cmd := exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-STA", "-Command", ps)
 		cmd.Env = append(os.Environ(), "KITE_PICK_START="+start)
+		sandbox.NoWindow(cmd)
 		return cmd, strings.TrimSpace
 	case "darwin":
 		script := `POSIX path of (choose folder with prompt "Choose a project folder for Kite")`
