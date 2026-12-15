@@ -1987,3 +1987,16 @@ body:has(.inspector, .side, .chat-foot) .frost-edge { display: none; }
 @keyframes icoLeave { 0% { transform: translateX(0); } 45% { transform: translateX(3px); } 100% { transform: translateX(0); } }
 @keyframes icoLift { 0% { transform: translateY(0); } 45% { transform: translateY(-3px); } 100% { transform: translateY(0); } }
 @media (prefers-reduced-motion: reduce) { .side-nav a svg, .side-search svg, #bell svg, #theme svg, #logout svg, #help, .send svg, .btn > .ico, .start .ico { animation: none !important; } }
+
+/* ---------- second pass: the same header everywhere, more glass ---------- */
+/* a section title always has its count or note right beside it, never across the card */
+.card-head > h3 { flex: none; }
+.card-head > h3 + .faint { margin-right: auto; }
+.card-head > h3:not(:has(+ .faint)) { margin-right: auto; }
+/* notifications, tooltips and messages are panes of the same frosted glass */
+.notif-pop { background: color-mix(in srgb, var(--surface) 74%, transparent); -webkit-backdrop-filter: blur(24px) saturate(1.8); backdrop-filter: blur(24px) saturate(1.8); }
+.notif-item:hover { background: color-mix(in srgb, var(--text) 7%, transparent); }
+.notif-ico { background: color-mix(in srgb, var(--text) 7%, transparent); }
+.tip, .toast:not(.bad) { background: color-mix(in srgb, var(--ink) 78%, transparent); -webkit-backdrop-filter: blur(14px) saturate(1.6); backdrop-filter: blur(14px) saturate(1.6); }
+/* on a narrow window the bar across the top is glass too, and the page passes under it */
+@media (max-width: 860px) { .sidebar { background: color-mix(in srgb, var(--side) 72%, transparent); -webkit-backdrop-filter: blur(18px) saturate(1.6); backdrop-filter: blur(18px) saturate(1.6); } }
