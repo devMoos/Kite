@@ -2197,3 +2197,21 @@ code, .md code { -webkit-box-decoration-break: clone; box-decoration-break: clon
 /* the timeline above the list of all tasks */
 .cards > .timeline { grid-column: 1 / -1; margin-bottom: 4px; }
 .kpis + .band .band-grid { margin-top: 0; padding-top: 0; border-top: 0; }
+
+/* ---------- numbers in tiles everywhere, tiles that answer, quieter empty states ---------- */
+.home-stats { gap: 8px; padding-top: 18px; }
+.hs { min-width: 112px; padding: 9px 13px 11px; border-radius: 10px; background: var(--surface); box-shadow: 0 0 0 1px var(--line); transition: transform .25s var(--spring), box-shadow .2s; }
+.home-stats:hover .hs { background: var(--surface); box-shadow: 0 0 0 1px var(--line-strong); }
+.home-stats .hs:hover { transform: translateY(-2px); }
+.stat-grid { gap: 6px; }
+.stat-grid .mini-stat { min-width: 0; padding: 6px 9px 7px; border-radius: 8px; background: var(--tray); }
+.stat-grid .mini-stat .k { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stat-grid .mini-stat .v { font-size: 18px; }
+/* a tile you can connect says so when the pointer is on it */
+.cat { position: relative; }
+.cat::after { content: "+"; position: absolute; right: 10px; top: 50%; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 7px; background: var(--ink); color: var(--ink-text); font-size: 15px; line-height: 1; opacity: 0; transform: translateY(-50%) scale(.5) rotate(-90deg); transition: opacity .15s, transform .3s var(--spring); pointer-events: none; }
+.cat:hover::after, .cat:focus-visible::after { opacity: 1; transform: translateY(-50%) scale(1) rotate(0); }
+.cat.picked::after { content: none; }
+/* nothing here yet: an outline, not a grey slab */
+.card .empty, .card .empty-scene, .empty-scene { background: none; box-shadow: none; border: 1px dashed var(--line-strong); }
+.empty-scene p { color: var(--faint); }
