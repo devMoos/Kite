@@ -389,6 +389,7 @@ func cloneAt(ctx context.Context, src, dir, commit string) error {
 		{"-C", dir, "-c", "advice.detachedHead=false", "checkout", "--quiet", "--detach", commit},
 	} {
 		cmd := exec.CommandContext(ctx, "git", args...)
+		sandbox.NoWindow(cmd)
 		cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
 		if out, err := cmd.CombinedOutput(); err != nil {
 			return fmt.Errorf("git %s: %v: %s", args[0], err, strings.TrimSpace(string(out)))

@@ -8,6 +8,10 @@ import (
 	"syscall"
 )
 
+// NoWindow does nothing here: only Windows opens a console window for a
+// program started by one that has none.
+func NoWindow(cmd *exec.Cmd) {}
+
 func setProcessGroup(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 }

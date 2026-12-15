@@ -275,6 +275,7 @@ func runGit(ctx context.Context, env *Env, args []string) (out string, exit int,
 		cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
 		cmd := exec.CommandContext(cctx, "git", args...)
+		sandbox.NoWindow(cmd)
 		cmd.Dir = env.WS.Root
 		cmd.Env = append(sandbox.ScrubEnv(os.Environ()), gitEnv...)
 		b, runErr := cmd.CombinedOutput()
@@ -1054,6 +1055,7 @@ func renderAttempt(ctx context.Context, chrome, pageURL string, waitMs int) (out
 	cmd := exec.CommandContext(actx, chrome, append(args, pageURL)...)
 	cmd.Env = sandbox.ScrubEnv(os.Environ())
 	browserProcessTree(cmd)
+	sandbox.NoWindow(cmd)
 	cmd.WaitDelay = 2 * time.Second // children still holding the pipes do not keep Wait waiting
 	var outBuf, errBuf bytes.Buffer
 	cmd.Stdout = &outBuf

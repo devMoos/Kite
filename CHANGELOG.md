@@ -4,6 +4,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.3.43] - 2026-12-15
+
+### Fixed
+
+- On Windows, the app started from the Start menu no longer opens a console window for each command an agent runs (PowerShell, git, bash, MCP apps).
+
 ## [0.3.42] - 2026-12-15
 
 ### Changed
@@ -467,7 +473,8 @@ The first published release.
 - **SDKs.** Go client in `pkg/client`; TypeScript SDK `@devmoos/kite-sdk`.
 - **Distribution.** Binaries for Linux, macOS and Windows (amd64, arm64); `kite.exe` with icon, version information and manifest; install scripts for shell and PowerShell; container image `ghcr.io/devmoos/kite`.
 
-[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.42...HEAD
+[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.43...HEAD
+[0.3.43]: https://github.com/devmoos/kite/compare/v0.3.42...v0.3.43
 [0.3.42]: https://github.com/devmoos/kite/compare/v0.3.41...v0.3.42
 [0.3.41]: https://github.com/devmoos/kite/compare/v0.3.40...v0.3.41
 [0.3.40]: https://github.com/devmoos/kite/compare/v0.3.39...v0.3.40
