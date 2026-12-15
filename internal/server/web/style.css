@@ -2019,3 +2019,55 @@ tbody tr:hover td, tr:not(:first-child):hover td { background: color-mix(in srgb
 code, .md code { -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 /* on a narrow window the bar fades at its right edge, to show that it scrolls */
 @media (max-width: 860px) { .sidebar { scrollbar-width: none; -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 44px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 44px), transparent); } }
+
+/* ---------- start here: four small scenes that play ---------- */
+.start-grid { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; margin-top: 6px; }
+.start-card { display: flex; flex-direction: column; align-items: stretch; gap: 0; padding: 6px 6px 12px; border-radius: 12px; box-shadow: 0 0 0 1px var(--line); overflow: hidden; }
+.start-card:hover { transform: translateY(-2px); box-shadow: 0 0 0 1px var(--line-strong), 0 10px 24px -14px rgba(20, 40, 90, .35); }
+.start-card b { margin: 10px 8px 2px; font-weight: 600; font-size: 13px; }
+.start-card > .start-text { margin: 0 8px; color: var(--muted); font-size: 12.5px; line-height: 1.35; }
+.start-scene { position: relative; display: grid; place-items: center; height: 84px; border-radius: 8px; background: var(--tray); overflow: hidden; }
+.start-scene * { animation-play-state: paused; }
+.start-card:is(:hover, :focus-visible) .start-scene *, .start-row.play .start-scene * { animation-play-state: running; }
+/* tutorial: three lessons tick off, the bar under them fills */
+.ss-tour { display: grid; gap: 7px; width: 62%; }
+.ss-tour i { display: flex; align-items: center; gap: 7px; }
+.ss-tour u { display: grid; place-items: center; width: 13px; height: 13px; flex: none; border-radius: 4px; box-shadow: inset 0 0 0 1.5px var(--line-strong); color: #fff; text-decoration: none; animation: ssTick 4.5s ease-in-out infinite; animation-delay: calc(var(--i) * .7s); }
+.ss-tour u svg { width: 9px; height: 9px; }
+.ss-tour s { flex: 1; height: 6px; border-radius: 3px; background: var(--surface-3); text-decoration: none; }
+.ss-tour i:nth-child(2) s { flex: .7; } .ss-tour i:nth-child(3) s { flex: .85; }
+.ss-tour em { height: 3px; border-radius: 2px; background: var(--blue); transform-origin: left; animation: ssFill 4.5s ease-in-out infinite; }
+@keyframes ssTick { 0%, 8% { background: transparent; box-shadow: inset 0 0 0 1.5px var(--line-strong); } 16%, 78% { background: var(--blue); box-shadow: none; transform: scale(1); } 12% { transform: scale(1.25); } 88%, 100% { background: transparent; box-shadow: inset 0 0 0 1.5px var(--line-strong); } }
+@keyframes ssFill { 0% { transform: scaleX(0); } 55%, 80% { transform: scaleX(1); } 100% { transform: scaleX(0); } }
+/* agents: faces take turns stepping forward */
+.ss-agents { display: flex; align-items: center; gap: 7px; }
+.ss-agents .agent-ico { animation: ssStep 3.5s var(--spring) infinite; animation-delay: calc(var(--i) * .7s); }
+@keyframes ssStep { 0%, 14%, 100% { transform: translateY(0) scale(1) rotate(0); } 6% { transform: translateY(-9px) scale(1.25) rotate(-8deg); } }
+/* harness: layers turn ready one by one, the ring closes */
+.ss-harness { display: flex; align-items: center; gap: 14px; }
+.ss-ring { width: 38px; height: 38px; border-radius: 50%; border: 4px solid var(--surface-3); border-top-color: var(--green); border-right-color: var(--green); animation: ssRing 4s ease-in-out infinite; }
+.ss-layers { display: grid; gap: 5px; width: 74px; }
+.ss-layers i { height: 5px; border-radius: 3px; background: var(--surface-3); animation: ssLayer 4s ease-in-out infinite; animation-delay: calc(var(--i) * .45s); }
+@keyframes ssRing { 0% { transform: rotate(0); } 70%, 100% { transform: rotate(360deg); } }
+@keyframes ssLayer { 0%, 6% { background: var(--surface-3); } 14%, 80% { background: var(--green); } 92%, 100% { background: var(--surface-3); } }
+/* trailer: the glass Kite floats, the play button breathes, time runs */
+.ss-trailer { position: relative; display: grid; place-items: center; width: 100%; height: 100%; }
+.ss-trailer .glass-ico { animation: ssFloat 3.2s ease-in-out infinite; }
+.ss-play { position: absolute; right: 10px; bottom: 14px; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--ink); color: var(--ink-text); animation: ssPulse 1.6s ease-in-out infinite; }
+.ss-play svg { width: 10px; height: 10px; }
+.ss-time { position: absolute; left: 10px; right: 10px; bottom: 6px; height: 3px; border-radius: 2px; background: var(--surface-3); overflow: hidden; }
+.ss-time i { display: block; height: 100%; background: var(--blue); transform-origin: left; animation: ssRun 6s linear infinite; }
+@keyframes ssFloat { 0%, 100% { transform: translateY(1px) rotate(-3deg); } 50% { transform: translateY(-4px) rotate(3deg); } }
+@keyframes ssPulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.14); } }
+@keyframes ssRun { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+
+/* ---------- agents: a band of outlines that turn, and change shape and colour ---------- */
+.agent-pattern { display: flex; justify-content: space-between; align-items: center; gap: 10px; height: 60px; margin: 0 0 12px; padding: 0 6px; overflow: hidden; -webkit-mask-image: linear-gradient(to right, transparent, #000 12%, #000 88%, transparent); mask-image: linear-gradient(to right, transparent, #000 12%, #000 88%, transparent); }
+.agent-pattern i { flex: none; width: 34px; height: 34px; transition: transform .32s var(--ease-out), opacity .32s; }
+.agent-pattern i:nth-child(3n) { width: 26px; height: 26px; } .agent-pattern i:nth-child(4n + 1) { width: 42px; height: 42px; }
+.agent-pattern i.swap { transform: scale(.35) rotate(90deg); opacity: 0; }
+.agent-pattern svg { display: block; width: 100%; height: 100%; overflow: visible; fill: color-mix(in srgb, var(--c) 9%, transparent); stroke: var(--c); stroke-width: 1.3; stroke-linejoin: round; transition: stroke .5s, fill .5s; animation: apTurn var(--d, 20s) linear infinite; }
+.agent-pattern svg .e { fill: var(--c); stroke: none; }
+.agent-pattern i:nth-child(even) svg { animation-direction: reverse; }
+@keyframes apTurn { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .agent-pattern svg, .start-scene * { animation: none !important; } }

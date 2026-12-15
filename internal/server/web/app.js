@@ -46,6 +46,7 @@ function icon(name, cls) {
 }
 // a few more Lucide icons (ISC) used by the composer
 Object.assign(ICONS, {
+  play: '<path d="M6 3.5v17l14-8.5Z"/>',
   file: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/>',
   bot: '<path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/>',
 });
@@ -551,7 +552,7 @@ async function renderAgents() {
   search.addEventListener("input", paint);
   paint();
   view().replaceChildren(pageHead("Agents", "Start a task with @ and a name, and it runs under that agent's brief. The permission of the task stays as you set it.",
-    h("a", { class: "btn", href: "#/harness" }, icon("layers"), "Harness"), search), superForm(), grid);
+    h("a", { class: "btn", href: "#/harness" }, icon("layers"), "Harness"), search), agentPattern(), superForm(), grid);
 }
 // The superagent takes a task as a small contract: what must be true at the
 // end, and the commands that prove it. The form writes that contract.
@@ -787,12 +788,12 @@ function promptBox({ placeholder, onSubmit, recent = [], compact = false, note, 
     try {
       const r = await api("/folders/pick" + (o.workspace ? "?start=" + encodeURIComponent(o.workspace) : ""), { method: "POST" });
       if (r.path) choose(r.path);
-    } catch (ex) { toast(ex.message, true); togglePicker(true); }
+    } catch (ex) { toast(ex.message, true); }
     finally { wsBtn.classList.remove("busy"); }
   };
   const wsName = h("b", {}, o.workspace ? base(o.workspace) : "Pick project");
   const wsPath = h("span", { class: "path" }, o.workspace || "");
-  const chev = h("span", { class: "chev", role: "button", "aria-label": "More ways to choose", onclick: (e) => { e.stopPropagation(); togglePicker(); } }, icon("chevron"));
+  const chev = h("span", { class: "chev", role: "button", "aria-label": "More ways to choose", onclick: (e) => { e.stopPropagation(); pickNative(); } }, icon("chevron"));
   const wsBtn = h("button", { type: "button", class: "ctx-project" + (o.workspace ? "" : " empty"), "data-tip": "Opens your folders: pick the project Kite works in", onclick: () => pickNative() }, icon("folder"), wsName, wsPath, chev);
   const togglePicker = (open) => {
     const isOpen = !pickerFold.classList.contains("closed");
@@ -1296,17 +1297,48 @@ async function renderHome() {
 // Four ways in for someone new, under the prompt until it is hidden.
 function startRow() {
   if (localStorage.getItem("kite_start") === "0") return null;
-  const card = (ico, title, text, go) => h(typeof go === "string" ? "a" : "button", typeof go === "string" ? { class: "start-card", href: go } : { class: "start-card", type: "button", onclick: go },
-    h("span", { class: "start-ico" }, icon(ico)), h("b", {}, title), h("span", {}, text));
-  const row = h("div", { class: "start-row rise" },
+  const card = (scene, title, text, go) => h(typeof go === "string" ? "a" : "button", typeof go === "string" ? { class: "start-card", href: go } : { class: "start-card", type: "button", onclick: go },
+    h("span", { class: "start-scene", "aria-hidden": "true" }, scene), h("b", {}, title), h("span", { class: "start-text" }, text));
+  // each card shows what it opens, as a small scene that plays in a loop
+  const sTour = h("span", { class: "ss-tour" }, ...[0, 1, 2].map(i => h("i", { style: `--i:${i}` }, h("u", {}, icon("check")), h("s", {}))), h("em", {}));
+  const sAgents = h("span", { class: "ss-agents" }, ...[[2, "#16a34a"], [5, "#7c5cff"], [6, "#f97316"], [0, "#0ea5e9"], [3, "#ec4899"]].map(([shape, color], i) => { const a = agentIcon({ shape, color }, 26); a.style.setProperty("--i", i); return a; }));
+  const sHarness = h("span", { class: "ss-harness" }, h("span", { class: "ss-ring" }), h("span", { class: "ss-layers" }, ...[0, 1, 2, 3, 4].map(i => h("i", { style: `--i:${i}` }))));
+  const sTrailer = h("span", { class: "ss-trailer" }, glassIcon(34), h("span", { class: "ss-play" }, icon("play")), h("span", { class: "ss-time" }, h("i", {})));
+  const row = h("div", { class: "start-row rise play" },
     h("div", { class: "start-head" }, h("span", {}, "Start here"),
       h("button", { type: "button", class: "icon-btn", title: "Hide", "aria-label": "Hide these cards", onclick: () => { localStorage.setItem("kite_start", "0"); row.remove(); } }, icon("x"))),
     h("div", { class: "start-grid" },
-      card("spark", "Tutorial", "Eight short lessons with animated demos", () => openTour()),
-      card("bot", "Agents", "27 built in. Call one with @ and its name", "#/agents"),
-      card("layers", "Harness", "Check what this project gives its agents", "#/harness"),
-      card("window", "Trailer", "Kite in 54 seconds, with sound", openTrailer)));
+      card(sTour, "Tutorial", "Eight short lessons with animated demos", () => openTour()),
+      card(sAgents, "Agents", "27 built in. Call one with @ and its name", "#/agents"),
+      card(sHarness, "Harness", "Check what this project gives its agents", "#/harness"),
+      card(sTrailer, "Trailer", "Kite in 54 seconds, with sound", openTrailer)));
   return row;
+}
+
+// A band of agent outlines across the Agents page: each one turns slowly, and
+// now and then one of them changes its shape and its colour.
+function agentPattern() {
+  const N = 22;
+  const draw = (el, shape, color) => {
+    const [body, ey] = AGENT_SHAPES[shape];
+    el.style.setProperty("--c", color);
+    el.innerHTML = `<svg viewBox="-1 -1 26 26">${body}<rect class="e" x="9.9" y="${ey - 2.6}" width="2.4" height="5.2" rx="1.2"/><rect class="e" x="14.3" y="${ey - 2.6}" width="2.4" height="5.2" rx="1.2"/></svg>`;
+  };
+  const tiles = Array.from({ length: N }, (_, i) => {
+    const el = h("i", { style: `--d:${16 + (i * 7) % 13}s;--r:${i % 2 ? -1 : 1};--i:${i}` });
+    draw(el, i % AGENT_SHAPES.length, AGENT_COLORS[(i * 3) % AGENT_COLORS.length]);
+    return el;
+  });
+  const band = h("div", { class: "agent-pattern rise", "aria-hidden": "true" }, ...tiles);
+  if (!reduced) {
+    const tick = setInterval(() => {
+      if (!band.isConnected) return clearInterval(tick);
+      const el = tiles[Math.floor(Math.random() * N)];
+      el.classList.add("swap");
+      setTimeout(() => { draw(el, Math.floor(Math.random() * AGENT_SHAPES.length), AGENT_COLORS[Math.floor(Math.random() * AGENT_COLORS.length)]); el.classList.remove("swap"); }, 320);
+    }, 700);
+  }
+  return band;
 }
 
 // The models Kite can use right now, as a row of logos under the home title:
