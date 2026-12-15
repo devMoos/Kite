@@ -197,16 +197,17 @@ function closeMenu() {
 }
 function onDocDown(e) { if (openMenu && !openMenu.contains(e.target)) closeMenu(); }
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenu(); });
-function menu(anchor, items, align) {
+function menu(anchor, items, align, title) {
   closeMenu();
   const m = h("div", { class: "menu", role: "menu" });
+  if (title) m.append(h("div", { class: "menu-title" }, title));
   for (const it of items) {
     if (it === "-") { m.append(h("hr")); continue; }
     m.append(h("button", { type: "button", role: "menuitem", class: (it.on ? "on " : "") + (it.red ? "red" : ""), onclick: () => { closeMenu(); it.pick(); } },
-      it.icon ? icon(it.icon, "chk") : icon("check", "chk"),
+      it.icon ? icon(it.icon, "lead") : null,
       it.logo || null,
-      h("span", {}, it.label, it.desc ? h("span", { class: "d" }, it.desc) : null)));
-    if (it.icon) m.lastChild.firstChild.style.opacity = ".7";
+      h("span", { class: "menu-t" }, it.label, it.desc ? h("span", { class: "d" }, it.desc) : null),
+      it.on ? icon("check", "menu-sel") : null));
   }
   document.body.append(m);
   const r = anchor.getBoundingClientRect();
@@ -357,9 +358,42 @@ function paintTheme() {
   $("#theme").replaceChildren(icon(t === "light" ? "sun" : t === "dark" ? "moon" : "auto"));
   $("#theme").title = "Theme: " + t;
 }
+// A small choice that opens right above its button: a few options side by side.
+let quickEl = null;
+const quickDown = (e) => { if (quickEl && !quickEl.contains(e.target) && !quickEl.anchor.contains(e.target)) closeQuick(); };
+const quickKey = (e) => { if (e.key === "Escape") closeQuick(); };
+function closeQuick() {
+  if (!quickEl) return;
+  const q = quickEl;
+  quickEl = null;
+  q.classList.add("out");
+  setTimeout(() => q.remove(), 190);
+  document.removeEventListener("pointerdown", quickDown, true);
+  document.removeEventListener("keydown", quickKey, true);
+}
+function quick(anchor, opts) {
+  if (quickEl && quickEl.anchor === anchor) return closeQuick();
+  closeQuick();
+  const q = h("div", { class: "quick", role: "radiogroup", "aria-label": anchor.getAttribute("aria-label") || "" },
+    ...opts.map(o => h("button", { type: "button", role: "radio", "aria-checked": String(!!o.on), class: o.on ? "on" : "", onclick: () => { closeQuick(); o.pick(); } }, icon(o.icon), o.label)));
+  q.anchor = anchor;
+  document.body.append(q);
+  const r = anchor.getBoundingClientRect(), w = q.offsetWidth, hh = q.offsetHeight;
+  const left = Math.max(8, Math.min(r.left + r.width / 2 - w / 2, innerWidth - w - 8));
+  const above = r.top - hh - 8 >= 8;
+  q.style.left = left + "px";
+  q.style.top = (above ? r.top - hh - 8 : r.bottom + 8) + "px";
+  q.style.setProperty("--ox", (r.left + r.width / 2 - left) + "px");
+  q.classList.toggle("below", !above);
+  quickEl = q;
+  setTimeout(() => { document.addEventListener("pointerdown", quickDown, true); document.addEventListener("keydown", quickKey, true); });
+}
 $("#theme").addEventListener("click", () => {
-  const t = localStorage.getItem("kite_theme") || "system";
-  localStorage.setItem("kite_theme", THEMES[(THEMES.indexOf(t) + 1) % THEMES.length]);
+  const now = localStorage.getItem("kite_theme") || "system";
+  quick($("#theme"), [["light", "sun", "Light"], ["dark", "moon", "Dark"], ["system", "auto", "Auto"]].map(([t, ico, label]) => ({ icon: ico, label, on: t === now, pick: () => setTheme(t) })));
+});
+function setTheme(t) {
+  localStorage.setItem("kite_theme", t);
   // colours ease over for a moment instead of snapping
   const root = document.documentElement;
   if (!reduced) {
@@ -368,7 +402,7 @@ $("#theme").addEventListener("click", () => {
     paintTheme.t = setTimeout(() => root.classList.remove("theming"), 320);
   }
   paintTheme();
-});
+}
 paintTheme();
 
 // The active nav row has a highlight that slides between rows.
@@ -391,7 +425,7 @@ async function paintRecent(activeId) {
       const st = statusOf(s);
       return h("a", { href: "#/session/" + s.id, "data-session": s.id, class: "side-item" + (s.id === activeId ? " active" : ""), "data-tip": st + " · " + rel(s.updated_at) },
         agentIcon(s.id, 16), h("span", { class: "ell" }, s.title || "Untitled task"),
-        st === "running" || st === "failed" ? h("span", { class: "sdot " + st }) : null);
+        st === "done" ? null : statusIcon(st, 13));
     }));
   } catch { /* the page itself reports errors */ }
 }
@@ -996,7 +1030,7 @@ function promptBox({ placeholder, onSubmit, recent = [], compact = false, note, 
   const permLabel = h("span", { class: "ell" }, PERMS[o.permission]?.label || o.permission);
   const permMenu = (anchor) => menu(anchor, Object.entries(PERMS).map(([p, d]) => ({
     label: d.label, desc: d.desc, on: o.permission === p, red: p === "full", pick: () => setPerm(p),
-  })));
+  })), null, "What Kite may do");
   const permIco = h("span", { class: "chip-ico" }, icon(PERM_ICON[o.permission] || "shield"));
   const front = h("button", { type: "button", class: "chip face", onclick: (e) => permMenu(e.currentTarget) }, permIco, permLabel);
   const back = h("button", { type: "button", class: "chip face back", onclick: (e) => permMenu(e.currentTarget) }, icon("alert"), "Full access");
@@ -1031,7 +1065,7 @@ function promptBox({ placeholder, onSubmit, recent = [], compact = false, note, 
     const avail = ms.models.filter(m => m.available);
     menu(modelChip, [{ label: "Router decides", icon: "route", desc: "By task, budget, provider health and cache", on: !o.model, pick: () => setModel("") }, "-",
       ...avail.map(m => ({ label: m.name, logo: modelLogo(m.name, 16), desc: `${m.provider} · $${m.price.input} / $${m.price.output} per 1M`, on: o.model === m.name, pick: () => setModel(m.name) })),
-      ...(avail.length ? [] : [{ label: "No models ready", icon: "key", desc: "Add a key: kite auth set deepseek", pick: () => {} }])]);
+      ...(avail.length ? [] : [{ label: "No models ready", icon: "key", desc: "Add a key: kite auth set deepseek", pick: () => {} }])], null, "Model");
   } }, modelIco, modelLabel);
 
   // ---- textarea with a rotating example placeholder
@@ -1220,6 +1254,17 @@ function summarize(events) {
 // nothing checked the result, which is not the same as a failure.
 const statusLabel = (st) => st === "unverified" ? "not verified" : st;
 
+// A status as an icon that needs no word beside it: a dashed square has not
+// started, a square that fills is running, a tick is done, a slash failed.
+const STATUS_KIND = { running: "run", done: "ok", failed: "bad", unverified: "half", cancelled: "off", waiting: "ask" };
+function statusIcon(st, size = 16) {
+  const kind = STATUS_KIND[st] || "idle";
+  const el = h("span", { class: "st-ico st-" + kind, role: "img", "aria-label": statusLabel(st), style: `--s:${size}px` });
+  if (kind === "ok") el.append(tickSvg());
+  if (kind === "off") el.append(icon("x"));
+  return el;
+}
+
 function statusOf(s) {
   if (s.status === "running") return "running";
   if (s.state === "unverified" || s.status === "unverified") return "unverified";
@@ -1313,6 +1358,56 @@ function startRow() {
       card(sHarness, "Harness", "Check what this project gives its agents", "#/harness"),
       card(sTrailer, "Trailer", "Kite in 54 seconds, with sound", openTrailer)));
   return row;
+}
+
+// The latest tasks on one time axis: a row for each, a bar from its start to
+// its end, coloured by how it ended. A task still running reaches "now".
+function taskTimeline(sessions) {
+  const list = sessions.slice(0, 8);
+  if (list.length < 2) return null;
+  const now = Date.now();
+  const spans = list.map(s => { const a = Date.parse(s.created_at), st = statusOf(s); return { s, st, a, b: st === "running" ? now : Math.max(Date.parse(s.updated_at) || a, a) }; });
+  // Tasks take seconds and the pauses between them hours, so the quiet
+  // stretches are folded: each busy stretch keeps its true length, and a
+  // dashed line marks where time was cut out.
+  const busy = [];
+  for (const x of [...spans].sort((p, q) => p.a - q.a)) {
+    const last = busy[busy.length - 1];
+    if (last && x.a <= last.b + Math.max((last.b - last.a) * .5, 15000)) last.b = Math.max(last.b, x.b);
+    else busy.push({ a: x.a, b: x.b });
+  }
+  const work = busy.reduce((n, c) => n + Math.max(c.b - c.a, 1000), 0);
+  const gap = busy.length > 1 ? work * .12 / (busy.length - 1) + work * .03 : 0;
+  let at0 = 0;
+  for (const c of busy) { c.x = at0; c.w = Math.max(c.b - c.a, 1000); at0 += c.w + gap; }
+  const total = at0 - gap;
+  const pos = (t) => { const c = busy.find(k => t <= k.b) || busy[busy.length - 1]; return (c.x + Math.min(Math.max(t - c.a, 0), c.w)) / total * 100; };
+  const day = (t) => new Date(t).toDateString();
+  const clock = (t) => new Date(t).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  const stamp = (t, prev) => prev != null && day(t) === day(prev) ? clock(t) : new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric" }) + " " + clock(t);
+  const live = spans.some(x => x.st === "running");
+  const ticks = [];
+  let lastAt = -100;
+  busy.forEach((c, i) => { const at = c.x / total * 100; if (at - lastAt >= 13 && at < 90) { ticks.push(h("span", { style: `left:${at.toFixed(2)}%` }, stamp(c.a, i ? busy[i - 1].a : null))); lastAt = at; } });
+  const cuts = busy.slice(1).map(c => ((c.x - gap / 2) / total * 100).toFixed(2));
+  const rows = spans.map((x, i) => {
+    const left = pos(x.a), width = Math.max(pos(x.b) - left, 0);
+    const note = h("span", { class: "tl-note" }, fmtDur(x.b - x.a), x.s.cost_usd ? " · " + usd(x.s.cost_usd) : "");
+    return h("a", { class: "tl-row", href: "#/session/" + x.s.id, style: `--i:${i}`, "data-tip": statusLabel(x.st) + " · " + rel(x.s.updated_at) },
+      h("span", { class: "tl-who" }, agentIcon(x.s.id, 18), h("span", { class: "ell" }, x.s.title || "Untitled task"), statusIcon(x.st, 14)),
+      h("span", { class: "tl-track" }, ...cuts.map(c => h("i", { style: `left:${c}%` })),
+        h("span", { class: "tl-bar tl-" + (STATUS_KIND[x.st] || "idle") + (left > 62 ? " flip" : ""), style: `left:${left.toFixed(2)}%;width:${width.toFixed(2)}%` }, note)));
+  });
+  const running = spans.filter(x => x.st === "running").length, failed = spans.filter(x => x.st === "failed").length;
+  return h("div", { class: "card rise timeline", style: "--i:2" },
+    h("div", { class: "card-head" }, h("h3", {}, "Timeline"),
+      h("span", { class: "faint" }, `latest ${list.length} tasks`),
+      running ? h("span", { class: "tl-count run" }, h("i", {}), running + " running") : null,
+      failed ? h("span", { class: "tl-count bad" }, h("i", {}), failed + " failed") : null,
+      cuts.length ? h("span", { class: "tl-legend" }, h("i", {}), "quiet time folded") : null),
+    h("div", { class: "tl" },
+      h("div", { class: "tl-axis" }, h("span", { class: "tl-who" }), h("span", { class: "tl-track" }, ...ticks, live ? h("b", {}, "now") : null)),
+      ...rows));
 }
 
 // A band of agent outlines across the Agents page: each one turns slowly, and
@@ -2168,7 +2263,7 @@ async function renderSession(id) {
     const meta = h("span", { class: "work-meta" });
     const body = h("div", { class: "work-body" });
     const fd = fold(body, false);
-    const head = h("button", { type: "button", class: "work-head", "aria-expanded": "false" }, h("span", { class: "work-dot" }), label, meta, icon("chevron"));
+    const head = h("button", { type: "button", class: "work-head", "aria-expanded": "false" }, h("span", { class: "work-grid", "aria-hidden": "true" }, ...Array.from({ length: 16 }, (_, i) => h("i", { style: `--d:${(i % 4) + Math.floor(i / 4)}` }))), h("span", { class: "work-dot" }), label, meta, icon("chevron"));
     const el = h("div", { class: "work live" }, head, fd);
     const g = { el, head, label, meta, body, fold: fd, n: 0, issues: 0 };
     head.addEventListener("click", () => openGroup(g, fd.classList.contains("closed")));
@@ -2176,11 +2271,24 @@ async function renderSession(id) {
     group = g;
     return g;
   };
-  const say = (text) => { if (group && text) group.label.textContent = text; };
+  // a new label comes in through a short blur, so the change is seen
+  const say = (text) => {
+    if (!group || !text) return;
+    const g = group, l = g.label;
+    // while earlier events are replayed nothing waits: only a live change is animated
+    if (reduced || !l.isConnected || Date.now() - (g.said || 0) < 400) { clearTimeout(g.swap); l.classList.remove("swap"); l.textContent = text; g.said = Date.now(); return; }
+    if (l.textContent === text) return;
+    g.said = Date.now();
+    l.classList.add("swap");
+    clearTimeout(g.swap);
+    g.swap = setTimeout(() => { l.textContent = text; l.classList.remove("swap"); }, 150);
+  };
   const closeGroup = () => {
     if (!group) return;
     const g = group;
     g.el.classList.remove("live");
+    clearTimeout(g.swap);
+    g.label.classList.remove("swap");
     g.label.textContent = g.done ? g.done : g.n ? `Worked through ${g.n} step${g.n === 1 ? "" : "s"}` : "Thought it through";
     group = null;
   };
@@ -2522,13 +2630,17 @@ async function renderCost() {
   const kpi = (value, fmt, label, sub) => {
     const v = h("div", { class: "kpi-v" }, fmt(0));
     typeof value === "number" ? ticker(v, value, fmt) : (v.textContent = value);
-    return h("div", { class: "kpi" }, h("div", { class: "kpi-k" }, label), v, sub ? h("div", { class: "kpi-s" }, sub) : null);
+    return h("div", { class: "kpi" }, h("div", { class: "kpi-k" }, label), h("div", { class: "kpi-in" }, v, sub ? h("div", { class: "kpi-s" }, sub) : null));
   };
+  // one dot per task, newest last: how the recent ones ended
+  const tops = sessions.filter(s => !s.parent_id);
+  const dots = tops.length > 1 ? h("div", { class: "kpi-dots", "aria-hidden": "true" }, ...tops.slice(0, 72).reverse().map((s, i) => h("i", { class: "kd-" + (STATUS_KIND[statusOf(s)] || "idle"), style: `--i:${i}`, "data-tip": (s.title || "Untitled task") + " · " + statusLabel(statusOf(s)) }))) : null;
   const kpis = h("div", { class: "kpis rise", style: "--i:1" },
     kpi(t.cost_usd || 0, usd, "Spent", S.cost_per_done_usd ? usd(S.cost_per_done_usd) + " per finished task" : num(t.calls || 0) + " model calls"),
     kpi(S.runs || 0, num, "Tasks", `${num(S.done || 0)} done · ${num(S.failed || 0)} failed`),
     kpi(S.verified_rate || 0, pct, "Verified", `${num(S.verified || 0)} checked by tests`),
     kpi(dur(S.median_seconds), (x) => x, "Median time", `${num(S.files_changed || 0)} files changed`));
+  if (dots) kpis.children[1].querySelector(".kpi-in").append(dots);
 
   // the router: lines from your tasks to each model that answered
   const models = [...c.model].filter(m => m.calls > 0).sort((a, b) => b.calls - a.calls);
@@ -2632,7 +2744,7 @@ async function renderCost() {
   const period = segmented([[7, "7 days"], [30, "30 days"], [90, "90 days"]], days, (v) => { statsDays = v; renderCost(); });
   view().replaceChildren(
     pageHead("Stats", `The last ${days} days.`, period.el),
-    ...[kpis, router, chartCard, budgetCard, topCard, details].filter(Boolean));
+    ...[kpis, taskTimeline(tops), router, chartCard, budgetCard, topCard, details].filter(Boolean));
 }
 // ---------- simple list pages ----------
 function pageHead(title, lead, ...actions) {
