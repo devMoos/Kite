@@ -4,6 +4,15 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.3.40] - 2026-12-15
+
+### Changed
+
+- **The sidebar is in three named groups.** Work (Tasks, Agents, Automations), Insight (Stats, Activity) and Setup (Integrations, Settings), each on a thin rail that darkens beside the page you are on.
+- **The same marks across the app.** A task card and the header of a task show the status icon; status tags are small, even capitals; the numbers on Activity are the same framed tiles as on Stats.
+- **The timeline is on the home page too,** above the list of all tasks.
+- The help button opens Tutorial, Trailer and Search side by side above it.
+
 ## [0.3.39] - 2026-12-15
 
 ### Added
@@ -443,7 +452,8 @@ The first published release.
 - **SDKs.** Go client in `pkg/client`; TypeScript SDK `@devmoos/kite-sdk`.
 - **Distribution.** Binaries for Linux, macOS and Windows (amd64, arm64); `kite.exe` with icon, version information and manifest; install scripts for shell and PowerShell; container image `ghcr.io/devmoos/kite`.
 
-[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.39...HEAD
+[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.40...HEAD
+[0.3.40]: https://github.com/devmoos/kite/compare/v0.3.39...v0.3.40
 [0.3.39]: https://github.com/devmoos/kite/compare/v0.3.38...v0.3.39
 [0.3.38]: https://github.com/devmoos/kite/compare/v0.3.37...v0.3.38
 [0.3.37]: https://github.com/devmoos/kite/compare/v0.3.36...v0.3.37
