@@ -4,6 +4,13 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.3.41] - 2026-12-15
+
+### Changed
+
+- **The trailer shows the app as it is now.** While Kite works, a pill with a grid of dots names what it is doing and turns green when the result is verified; the steps carry the status icons; the closing shot is the Agents page with its band of outlines and the grouped sidebar.
+- README screenshots retaken.
+
 ## [0.3.40] - 2026-12-15
 
 ### Changed
@@ -452,7 +459,8 @@ The first published release.
 - **SDKs.** Go client in `pkg/client`; TypeScript SDK `@devmoos/kite-sdk`.
 - **Distribution.** Binaries for Linux, macOS and Windows (amd64, arm64); `kite.exe` with icon, version information and manifest; install scripts for shell and PowerShell; container image `ghcr.io/devmoos/kite`.
 
-[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.40...HEAD
+[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.41...HEAD
+[0.3.41]: https://github.com/devmoos/kite/compare/v0.3.40...v0.3.41
 [0.3.40]: https://github.com/devmoos/kite/compare/v0.3.39...v0.3.40
 [0.3.39]: https://github.com/devmoos/kite/compare/v0.3.38...v0.3.39
 [0.3.38]: https://github.com/devmoos/kite/compare/v0.3.37...v0.3.38
