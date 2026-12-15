@@ -255,7 +255,11 @@ $("#login-form").addEventListener("submit", (e) => {
   $("#login").hidden = true;
   route();
 });
-$("#help").addEventListener("click", () => openTour());
+$("#help").addEventListener("click", () => quick($("#help"), [
+  { icon: "spark", label: "Tutorial", pick: () => openTour() },
+  { icon: "play", label: "Trailer", pick: () => openTrailer() },
+  { icon: "search", label: "Search", pick: () => $("#side-search").click() },
+]));
 $("#logout").append(icon("logout"));
 $("#logout").addEventListener("click", () => {
   if (state.key.startsWith("kses_")) fetch("/auth/oidc/signout", { method: "POST", headers: { "Authorization": "Bearer " + state.key } }).catch(() => {});
@@ -1298,7 +1302,7 @@ async function renderHome() {
     },
   });
   // The home is the prompt. Earlier tasks are in the sidebar and one click away here.
-  const cards = h("div", { class: "cards" }, ...sessions.map((s, i) => sessionCard(s, i)));
+  const cards = h("div", { class: "cards" }, ...[taskTimeline(sessions)].filter(Boolean), ...sessions.map((s, i) => sessionCard(s, i)));
   const more = fold(cards, false);
   const moreBtn = h("button", { type: "button", class: "dock-chip home-more", "aria-expanded": "false", onclick: () => {
     const open = more.classList.contains("closed");
@@ -1678,8 +1682,7 @@ async function renderWelcome(needKey) {
 
 function sessionCard(s, i) {
   const st = statusOf(s);
-  const r = ring(st === "done" || st === "failed" || st === "unverified" ? 1 : st === "running" ? .3 : 0, st);
-  if (st === "running" && !reduced) r.style.animation = "spin 1.4s linear infinite";
+  const r = statusIcon(st, 20);
   const bodyInner = h("div", {}, h("p", { class: "muted", style: "margin:0;font-size:12px" }, "Loading…"));
   const body = fold(bodyInner, false);
   body.classList.add("scard-body");
@@ -1692,7 +1695,7 @@ function sessionCard(s, i) {
     ];
     if (st === "running") items.push("-", { label: "Stop run", icon: "stop", red: true, pick: () => api(`/sessions/${s.id}/cancel`, { method: "POST" }).then(() => toast("Stopping…")).catch(ex => toast(ex.message, true)) });
     else items.push("-", { label: "Delete task", icon: "x", red: true, desc: "Removes it and its history. Spending stays counted.", pick: () => deleteTask(s.id) });
-    menu(moreBtn, items, "right");
+    menu(moreBtn, items, "right", "Task");
   } }, icon("more"));
   const card = h("div", { class: "scard rise", "data-session": s.id, style: `--i:${Math.min(i, 8) + 4}` },
     h("div", { class: "scard-head", role: "button", tabindex: "0" },
@@ -1700,7 +1703,7 @@ function sessionCard(s, i) {
       h("div", { style: "min-width:0" },
         h("div", { class: "scard-title" }, s.title || "Untitled task"),
         h("div", { class: "scard-meta" },
-          tag(statusLabel(st), st, st === "running"),
+          h("span", { class: "st-word st-w-" + (STATUS_KIND[st] || "idle") }, statusLabel(st)), h("span", { class: "sep" }, "·"),
           h("span", {}, base(s.workspace)), h("span", { class: "sep" }, "·"),
           h("span", {}, s.mode), h("span", { class: "sep" }, "·"), h("span", {}, rel(s.updated_at)))),
       h("div", { class: "scard-side" }, h("span", { class: "cost" }, usd(s.cost_usd)), moreBtn)),
@@ -1762,9 +1765,10 @@ async function renderSession(id) {
   const s = info.session;
   let st = info.busy ? "running" : statusOf(s);
 
-  const statusSlot = h("span", {}, tag(statusLabel(st), st, st === "running"));
+  const statusTag = (x) => h("span", { class: "tag " + x, "data-tip-key": statusLabel(x) }, statusIcon(x, 13), statusLabel(x));
+  const statusSlot = h("span", {}, statusTag(st));
   const stopBtn = h("button", { class: "btn small danger", hidden: st !== "running", onclick: () => api(`/sessions/${s.id}/cancel`, { method: "POST" }).then(() => toast("Stopping…")).catch(ex => toast(ex.message, true)) }, icon("stop"), "Stop");
-  const setStatus = (x) => { st = x; statusSlot.replaceChildren(tag(statusLabel(x), x, x === "running")); stopBtn.hidden = x !== "running"; };
+  const setStatus = (x) => { st = x; statusSlot.replaceChildren(statusTag(x)); stopBtn.hidden = x !== "running"; };
 
   const feed = h("div", { class: "feed" });
   // Approvals: one card from the agent, a checklist of what it wants to do.
@@ -2779,7 +2783,7 @@ async function renderAudit() {
   const who = {};
   for (const r of recs) who[r.decided_by || "policy"] = (who[r.decided_by || "policy"] || 0) + 1;
   const byWho = Object.entries(who).sort((a, b) => b[1] - a[1]);
-  const stat = (v, k, cls) => { const el = h("div", { class: "v" + (cls ? " " + cls : "") }, "0"); ticker(el, v, num); return h("div", { class: "stat dark" }, el, h("div", { class: "k" }, k)); };
+  const stat = (v, label, sub, cls) => { const el = h("div", { class: "kpi-v" + (cls ? " " + cls : "") }, "0"); ticker(el, v, num); return h("div", { class: "kpi" }, h("div", { class: "kpi-k" }, label), h("div", { class: "kpi-in" }, el, h("div", { class: "kpi-s" }, sub))); };
   const tools = {};
   for (const r of recs) tools[r.tool] = (tools[r.tool] || 0) + 1;
   const topTools = Object.entries(tools).sort((a, b) => b[1] - a[1]).slice(0, 5);
@@ -2798,12 +2802,12 @@ async function renderAudit() {
 
   view().replaceChildren(
     pageHead("Activity", "Every action the agent tried and what the policy gate decided, newest first."),
-    h("div", { class: "band rise", style: "--i:1" },
-      h("div", { class: "stats" },
-        stat(recs.length, "decisions"),
-        stat(count("allow"), "allowed by policy or grant", "g"),
-        stat(count("ask"), "asked you first", "a"),
-        stat(count("deny"), "denied by policy", "r")),
+    h("div", { class: "kpis rise", style: "--i:1" },
+      stat(recs.length, "Decisions", "every action the agent tried"),
+      stat(count("allow"), "Allowed", "by policy or a grant", "g"),
+      stat(count("ask"), "Asked", "you decided first", "a"),
+      stat(count("deny"), "Denied", "stopped by policy", "r")),
+    h("div", { class: "band rise", style: "--i:2" },
       h("div", { class: "band-grid" },
         h("div", {}, h("div", { class: "band-sub" }, "Most gated tools"),
           topTools.length ? h("div", { class: "barlist dark" }, ...topTools.map(([tool, n], i) => h("div", { class: "barlist-row", style: `--i:${i}` },

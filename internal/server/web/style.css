@@ -2176,3 +2176,24 @@ code, .md code { -webkit-box-decoration-break: clone; box-decoration-break: clon
 @keyframes tlGrow { from { transform: scaleX(0); opacity: 0; } }
 @media (max-width: 700px) { .tl-axis, .tl-row { grid-template-columns: 120px 1fr; column-gap: 10px; } .tl-note { display: none; } }
 @media (prefers-reduced-motion: reduce) { .st-run::after, .work-grid i, .tl-bar, .kpi-dots i, .quick, .checklist li.in_progress .box::after { animation: none !important; } }
+
+/* ---------- the whole app in the same language ---------- */
+/* sidebar: three named groups, each on a thin rail */
+.nav-group { display: block; padding: 12px 8px 5px; color: var(--faint); font-size: 11px; font-weight: 500; }
+.nav-group:first-of-type { padding-top: 4px; }
+.side-nav a { margin-left: 10px; }
+.side-nav a::before { content: ""; position: absolute; left: -7px; top: -1px; bottom: 0; width: 1px; background: var(--line-strong); opacity: .7; transition: background .2s, opacity .2s; }
+.side-nav a.active::before { background: var(--text); opacity: 1; }
+@media (max-width: 860px) { .nav-group { display: none; } .side-nav a { margin-left: 0; } .side-nav a::before { display: none; } }
+/* a status in words, small and even, where an icon already carries the colour */
+.tag { height: 20px; padding: 0 7px; border-radius: 5px; font-family: var(--mono); font-size: 10.5px; font-weight: 500; letter-spacing: .04em; text-transform: uppercase; box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 14%, transparent); }
+.tag .st-ico { border-width: 1.3px; }
+.st-word { font-size: 12px; }
+.st-w-ok { color: var(--green); } .st-w-bad { color: var(--red); } .st-w-run { color: var(--blue); } .st-w-half, .st-w-ask { color: var(--amber); }
+.scard-head > .st-ico { margin: 1px 2px 0 0; align-self: flex-start; }
+/* the numbers on Activity are the same tiles as on Stats */
+.kpi-v.g { color: var(--green); } .kpi-v.a { color: var(--amber); } .kpi-v.r { color: var(--red); }
+.kpis + .band { margin-top: 0; padding: 16px 18px; }
+/* the timeline above the list of all tasks */
+.cards > .timeline { grid-column: 1 / -1; margin-bottom: 4px; }
+.kpis + .band .band-grid { margin-top: 0; padding-top: 0; border-top: 0; }
