@@ -17,6 +17,18 @@ function glassMark(size) {
   return n;
 }
 
+// The same glass, rendered straight on, for the small places: the logo in the
+// sidebar and Kite's own face in a task.
+function glassIcon(size) {
+  const n = document.createElement("span");
+  n.className = "mark glass-ico";
+  n.style.width = n.style.height = size + "px";
+  const i = document.createElement("img");
+  i.src = "mascot-icon.png"; i.alt = ""; i.decoding = "async"; i.draggable = false;
+  n.append(i);
+  return n;
+}
+
 function mark(size) {
   const n = document.createElement("span");
   n.className = "mark";
@@ -200,7 +212,7 @@ function agentIcon(seed, size = 20) {
 }
 // The lead agent is Kite itself, so it wears the mark.
 function leadIcon(size = 20) {
-  const n = mark(size);
+  const n = glassIcon(size);
   n.classList.add("agent-ico", "lead");
   return n;
 }

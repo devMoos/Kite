@@ -396,7 +396,7 @@ async function paintRecent(activeId) {
 }
 
 window.addEventListener("hashchange", route);
-$("#brand-word").replaceChildren(mark(22), wordmark());
+$("#brand-word").replaceChildren(glassIcon(26), wordmark());
 $("#login-mark").replaceChildren(glassMark(84));
 fetch("/api/health").then(r => r.json()).then(j => { $("#version").textContent = "v" + String(j.version).replace(/^v/, ""); }).catch(() => {});
 
@@ -1269,7 +1269,7 @@ async function renderHome() {
   });
   view().replaceChildren(
     h("div", { class: "hero clean stagger" },
-      h("div", { class: "agent-av" }, ...(sessions.length > 1 ? sessions.slice(0, 4).map((s, i) => h("a", { href: "#/session/" + s.id, title: s.title || "Untitled task", style: `--i:${i}` }, agentIcon(s.id, i === 1 ? 34 : i === 2 ? 30 : 22))) : [mark(40)])),
+      h("div", { class: "agent-av" }, glassMark(56), ...(sessions.length > 1 ? sessions.slice(0, 4).map((s, i) => h("a", { href: "#/session/" + s.id, title: s.title || "Untitled task", style: `--i:${i}` }, agentIcon(s.id, i === 1 ? 34 : i === 2 ? 30 : 22))) : [])),
       h("h1", {}, sessions.length ? "What should Kite do?" : "Your first task"),
       gallery,
       apps,
