@@ -246,7 +246,7 @@ function showLogin(msg) {
   view().replaceChildren();
   $("#logout").hidden = true;
   $("#sidebar").hidden = true;
-  setTimeout(() => $("#key-input").focus(), 50);
+  setTimeout(() => $($("#pw-form").hidden ? "#key-input" : "#pw-email").focus(), 50);
 }
 $("#login-form").addEventListener("submit", (e) => {
   e.preventDefault();
@@ -270,6 +270,41 @@ fetch("/auth/oidc").then(r => r.json()).then(j => {
   $("#sso").textContent = j.label;
   $("#sso").hidden = false;
 }).catch(() => {});
+// A server with accounts asks for an email and a password; the key form
+// stays one click away.
+function loginMode(pw) {
+  $("#pw-form").hidden = !pw;
+  $("#login-form").hidden = pw;
+  $("#login-title").textContent = pw ? "Sign in to Kite" : "Connect to your Kite";
+  $("#login-sub").hidden = pw;
+  $("#login-switch").textContent = pw ? "Use an API key instead" : "Sign in with email and password";
+  $("#login-error").textContent = "";
+  if (!$("#login").hidden) setTimeout(() => $(pw ? "#pw-email" : "#key-input").focus(), 50);
+}
+fetch("/auth/password").then(r => r.json()).then(j => {
+  if (!j.enabled) return;
+  $("#login-switch").hidden = false;
+  loginMode(true);
+}).catch(() => {});
+$("#login-switch").addEventListener("click", () => loginMode($("#pw-form").hidden));
+$("#pw-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const btn = $("#pw-submit");
+  btn.disabled = true; btn.textContent = "Signing in…"; $("#login-error").textContent = "";
+  try {
+    const res = await fetch("/auth/password/login", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: $("#pw-email").value, password: $("#pw-pass").value }) });
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(j.error || "Sign-in failed");
+    state.key = j.token; localStorage.setItem("kite_key", j.token);
+    $("#pw-pass").value = ""; $("#login").hidden = true;
+    route();
+  } catch (ex) {
+    $("#login-error").textContent = ex.message;
+    const c = document.querySelector(".login-card"); c.classList.remove("shake"); void c.offsetWidth; c.classList.add("shake");
+    $("#pw-pass").select();
+  } finally { btn.disabled = false; btn.textContent = "Sign in"; }
+});
 
 // ---------- notifications: a bell, a live stream, optional desktop alerts ----------
 const notif = { items: [], unread: 0, es: null, pop: null };
@@ -811,11 +846,25 @@ function promptBox({ placeholder, onSubmit, recent = [], compact = false, note, 
       const head = h("div", { class: "picker-here" },
         d.parent ? h("button", { type: "button", class: "icon-btn", "aria-label": "Up", onclick: () => browse(d.parent) }, icon("back")) : null,
         h("code", { class: "ell" }, d.path),
+        h("button", { type: "button", class: "btn small", onclick: () => { make.hidden = !make.hidden; if (!make.hidden) makeName.focus(); } }, icon("plus"), "New"),
         h("button", { type: "button", class: "btn small primary", onclick: () => choose(d.path) }, "Use this folder"));
+      // a new project here: an empty folder, or a clone of a repository
+      const makeName = h("input", { type: "text", placeholder: "Name", "aria-label": "Project name", autocomplete: "off" });
+      const makeGit = h("input", { type: "url", placeholder: "https://github.com/you/repo (optional)", "aria-label": "Git repository to clone", autocomplete: "off" });
+      const makeBtn = h("button", { type: "submit", class: "btn small primary" }, "Create");
+      const make = h("form", { class: "picker-new", hidden: true, onsubmit: async (e) => {
+        e.preventDefault();
+        if (!makeName.value.trim() && !makeGit.value.trim()) return makeName.focus();
+        makeBtn.disabled = true; makeBtn.textContent = makeGit.value.trim() ? "Cloning…" : "Creating…";
+        try {
+          const r = await api("/folders/new", { method: "POST", body: JSON.stringify({ parent: d.path, name: makeName.value.trim(), git: makeGit.value.trim() }) });
+          choose(r.path);
+        } catch (ex) { toast(ex.message, true); makeBtn.disabled = false; makeBtn.textContent = "Create"; }
+      } }, makeName, makeGit, makeBtn);
       const list = h("div", { class: "picker-dirs" }, ...d.dirs.map(x => h("button", { type: "button", class: "picker-dir", onclick: () => browse(x.path), ondblclick: () => choose(x.path) },
         icon(x.project ? "folderOpen" : "folder"), h("span", { class: "ell" }, x.name), x.project ? h("span", { class: "tag ok" }, "project") : null)),
         d.dirs.length ? null : h("p", { class: "faint" }, "No folders here."));
-      browser.replaceChildren(crumbs, head, list);
+      browser.replaceChildren(crumbs, head, make, list);
     } catch (ex) { browser.replaceChildren(h("p", { class: "error-text" }, ex.message)); }
   };
   let browsed = false;

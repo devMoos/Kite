@@ -1,0 +1,70 @@
+# Kite on a server
+
+Kite can run on a server instead of your computer: agents work there, each in a machine of its own, and you reach the dashboard in a browser (or in the desktop app) after signing in. Nothing runs on your computer.
+
+## What changes on a server
+
+| | On your computer | On a server |
+|---|---|---|
+| Who gets in | the app's own key | an account: email and password (`kite users add`), or single sign-on |
+| Where commands run | on your system, under OS isolation | in a container made for the session (`sandbox.isolation: container`) |
+| Projects | your folders | folders under `server.workspace_roots`; the project picker makes one or clones a Git repository |
+| Model keys | the vault | `KITE_<PROVIDER>_API_KEY` in the service's environment, or the vault |
+
+## Accounts
+
+```sh
+kite users add you@example.com            # asks for a password (10+ characters); role admin
+kite users add ann@example.com --role operator
+kite users list
+kite users password you@example.com
+kite users remove ann@example.com
+```
+
+Accounts are made on the server only; nobody can register over the network. A password is stored as a PBKDF2-SHA256 hash with its own salt. A sign-in lasts seven days or until the server restarts, and every sign-in, refusal and sign-out is in the audit log. Failed sign-ins are counted per address, like requests with a wrong key.
+
+With at least one account the dashboard asks for an email and a password; the API key form stays one click away.
+
+## A machine for every session
+
+```yaml
+sandbox:
+  isolation: container
+  image: kite-box     # built from scripts/box/Dockerfile
+  memory: 2g          # per machine; leave out for no limit
+  cpus: "1.5"
+```
+
+The first command of a session starts a container named `kite-<session id>`. It sees the session's workspace (mounted at the same path) and nothing else of the server. Commands run as the user Kite runs as, so files keep their owner, and that user may use `sudo` inside the machine: an agent installs what a task needs there, and no other session sees it. A session without the network permission gets a machine without a network.
+
+A machine nobody has used for 30 minutes is stopped and wakes with the next command, with everything installed still there. Deleting the session deletes its machine. Stopping a command ends it inside the machine, with everything it started.
+
+What this mode does not do: files inside the workspace that the policy protects (`.env`) are still readable by a command in the machine, as under Landlock; the policy gate is what refuses those. Apps (MCP servers) are not put into a session's machine; they run under the system's own isolation. The mode needs Docker and is not available when Kite itself runs on Windows. CI does not have Docker with the image, so its test (`TestMachineRunsCommands`) runs only where `KITE_TEST_CONTAINER=1` is set; it was run on an Ubuntu 24.04 server.
+
+## Azure, step by step
+
+`scripts/azure/setup-vm.sh` sets up a fresh Ubuntu 24.04 VM: Docker, the machine image, Kite as a systemd service that listens on localhost, Caddy in front of it with a certificate from Let's Encrypt, and the first account.
+
+```sh
+az group create -n kite -l westeurope
+az vm create -g kite -n kite --image Ubuntu2404 --size Standard_B2s \
+  --admin-username azureuser --generate-ssh-keys --public-ip-sku Standard \
+  --public-ip-address-dns-name <a-name-of-yours>
+az vm open-port -g kite -n kite --port 80,443 --priority 900
+# on the VM (ssh azureuser@<a-name-of-yours>.westeurope.cloudapp.azure.com):
+sudo KITE_HOST=<a-name-of-yours>.westeurope.cloudapp.azure.com KITE_VERSION=v0.3.44 \
+     KITE_ADMIN_EMAIL=you@example.com KITE_ADMIN_PASSWORD_FILE=/root/kite-admin-password \
+     bash setup-vm.sh
+```
+
+Model provider keys go into `/etc/kite/env` (readable by root only), one `KITE_<PROVIDER>_API_KEY=...` per line, followed by `sudo systemctl restart kite`. Run the script again with another `KITE_VERSION` to update.
+
+## The desktop app
+
+```yaml
+# config.yaml on your computer
+app:
+  remote: https://<a-name-of-yours>.westeurope.cloudapp.azure.com
+```
+
+With `app.remote` set, `kite app` opens that Kite in the app window and starts no server on your computer.

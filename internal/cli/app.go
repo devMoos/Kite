@@ -40,6 +40,22 @@ func cmdApp(ctx context.Context, app *App, args []string) error {
 }
 
 func openApp(ctx context.Context, app *App, noWindow, background bool) error {
+	if remote := strings.TrimRight(strings.TrimSpace(app.Cfg.App.Remote), "/"); remote != "" {
+		// a Kite on a server: nothing runs on this computer, and the
+		// server asks who is there
+		u, err := url.Parse(remote)
+		if err != nil || u.Host == "" || (u.Scheme != "https" && !(u.Scheme == "http" && (u.Hostname() == "127.0.0.1" || u.Hostname() == "localhost"))) {
+			return fmt.Errorf("app.remote in config.yaml must be an https:// address, not %q", remote)
+		}
+		if noWindow {
+			fmt.Fprintln(app.Out, remote)
+			return nil
+		}
+		if background {
+			return nil
+		}
+		return openWindow(remote + "/#app")
+	}
 	base := localBase(app.Cfg.Server.Addr)
 	if !healthy(base) {
 		if err := startServer(); err != nil {

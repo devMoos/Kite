@@ -39,6 +39,7 @@ func NoWindow(cmd *exec.Cmd) {
 
 // killTree terminates the process and all its children.
 func killTree(cmd *exec.Cmd) {
+	boxStop(cmd)
 	if cmd.Process == nil {
 		return
 	}

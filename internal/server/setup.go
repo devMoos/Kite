@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/devmoos/kite/internal/config"
+	"github.com/devmoos/kite/internal/sandbox"
 	"github.com/devmoos/kite/internal/vault"
 )
 
@@ -34,6 +35,9 @@ func (s *Server) deleteSession(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	delete(s.runs, id)
 	s.mu.Unlock()
+	if s.deps.Config.Sandbox.Isolation == sandbox.IsolationContainer {
+		go sandbox.RemoveBox(sandbox.BoxName(id)) // the session's machine goes with it
+	}
 	writeJSON(w, 200, map[string]any{"deleted": true})
 }
 

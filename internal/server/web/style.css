@@ -2215,3 +2215,21 @@ code, .md code { -webkit-box-decoration-break: clone; box-decoration-break: clon
 /* nothing here yet: an outline, not a grey slab */
 .card .empty, .card .empty-scene, .empty-scene { background: none; box-shadow: none; border: 1px dashed var(--line-strong); }
 .empty-scene p { color: var(--faint); }
+
+/* ---------- signing in with an email and a password ---------- */
+.login-fields { display: grid; gap: 6px; margin-top: 18px; text-align: left; }
+.login-fields label { font-size: 12px; color: var(--muted); margin-top: 8px; }
+.login-fields input { height: 42px; border-radius: 10px; border: 0; background: var(--surface); color: inherit; box-shadow: 0 0 0 1px var(--line-strong); padding: 0 14px; outline: none; font: inherit; font-size: 14px; transition: box-shadow .15s; }
+.login-fields input:focus { box-shadow: 0 0 0 2px var(--blue); }
+.login-fields .btn { height: 42px; margin-top: 14px; }
+.login-switch { margin-top: 14px; border: 0; background: none; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.login-switch:hover { color: var(--text); }
+.login-card .error-text { margin: 12px 0 0; }
+.login-card.shake { animation: loginShake .35s; }
+@keyframes loginShake { 20% { transform: translateX(-6px); } 50% { transform: translateX(5px); } 80% { transform: translateX(-3px); } }
+@media (prefers-reduced-motion: reduce) { .login-card.shake { animation: none; } }
+.picker-new { display: grid; grid-template-columns: minmax(110px, 1fr) minmax(0, 2fr) auto; gap: 6px; margin: 8px 0; }
+.picker-new[hidden] { display: none; }
+.picker-new input { height: 32px; min-width: 0; border-radius: 8px; border: 0; background: var(--surface); color: inherit; box-shadow: 0 0 0 1px var(--line-strong); padding: 0 10px; outline: none; font: inherit; font-size: 13px; }
+.picker-new input:focus { box-shadow: 0 0 0 2px var(--blue); }
+@media (max-width: 620px) { .picker-new { grid-template-columns: 1fr; } }

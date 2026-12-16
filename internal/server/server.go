@@ -128,6 +128,8 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /auth/oidc/login", s.oidcLogin)
 	m.HandleFunc("GET /auth/oidc/callback", s.oidcCallback)
 	m.HandleFunc("POST /auth/oidc/signout", s.oidcSignout)
+	m.HandleFunc("GET /auth/password", s.passwordInfo)
+	m.HandleFunc("POST /auth/password/login", s.passwordLogin)
 	m.HandleFunc("POST /hooks/{name}", s.deliver)
 	m.HandleFunc("GET /openapi.json", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, s.openAPI()) })
 	api := func(pattern string, h http.HandlerFunc) {

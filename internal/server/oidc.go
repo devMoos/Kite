@@ -55,7 +55,10 @@ type oidcPending struct {
 }
 
 type oidcSignin struct {
-	keyID   string
+	keyID string
+	// owner is the created_by of the account: oidcOwner ("" too) or
+	// store.PasswordOwner
+	owner   string
 	expires time.Time
 }
 
@@ -503,7 +506,14 @@ func (s *Server) signedIn(ctx context.Context, tok string) *store.APIKey {
 		ok = false
 	}
 	st.mu.Unlock()
-	if !ok || !s.deps.Config.Server.OIDC.Enabled() {
+	if !ok {
+		return nil
+	}
+	owner := v.owner
+	if owner == "" {
+		owner = oidcOwner
+	}
+	if owner == oidcOwner && !s.deps.Config.Server.OIDC.Enabled() {
 		return nil
 	}
 	keys, err := s.deps.Store.ListAPIKeys(ctx)
@@ -511,7 +521,7 @@ func (s *Server) signedIn(ctx context.Context, tok string) *store.APIKey {
 		return nil
 	}
 	for _, k := range keys {
-		if k.ID == v.keyID && !k.Revoked && k.CreatedBy == oidcOwner {
+		if k.ID == v.keyID && !k.Revoked && k.CreatedBy == owner {
 			k := k
 			return &k
 		}
@@ -522,8 +532,13 @@ func (s *Server) signedIn(ctx context.Context, tok string) *store.APIKey {
 // oidcAudit writes a sign-in, a refused one or a sign-out to the audit log.
 // The record belongs to no session; administrators of the whole server see it.
 func (s *Server) oidcAudit(r *http.Request, account, decision, reason string) bool {
+	return s.signinAudit(r, account, decision, reason, oidcOwner)
+}
+
+// signinAudit is oidcAudit for any way of signing in.
+func (s *Server) signinAudit(r *http.Request, account, decision, reason, by string) bool {
 	_, err := s.deps.Store.Audit(r.Context(), store.AuditRecord{Tool: "sign_in", Kind: "account",
-		Summary: account + " from " + s.clientIP(r), Decision: decision, Reason: reason, DecidedBy: oidcOwner})
+		Summary: account + " from " + s.clientIP(r), Decision: decision, Reason: reason, DecidedBy: by})
 	return err == nil
 }
 
@@ -531,7 +546,7 @@ func (s *Server) oidcAudit(r *http.Request, account, decision, reason string) bo
 func (s *Server) oidcSignout(w http.ResponseWriter, r *http.Request) {
 	tok := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if k := s.signedIn(r.Context(), tok); k != nil {
-		s.oidcAudit(r, strings.TrimPrefix(k.Name, "user:"), "allow", "signed out")
+		s.signinAudit(r, strings.TrimPrefix(k.Name, "user:"), "allow", "signed out", k.CreatedBy)
 	}
 	s.oidc.mu.Lock()
 	delete(s.oidc.signins, tok)

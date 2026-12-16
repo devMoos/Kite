@@ -4,6 +4,16 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.3.44] - 2026-12-15
+
+### Added
+
+- Accounts with an email and a password for a Kite that runs on a server: `kite users add|list|password|remove`, a sign-in form on the dashboard, `GET /auth/password` and `POST /auth/password/login`. See `docs/CLOUD.md`.
+- `sandbox.isolation: container`: every session gets a machine of its own, a Docker container that sees the workspace only and in which commands may use `sudo`. `sandbox.image`, `sandbox.memory` and `sandbox.cpus` set its image and limits.
+- `POST /folders/new` and a New button in the project picker: make a project folder on the server, or clone a Git repository into it.
+- `app.remote` in `config.yaml`: the desktop app opens a Kite that runs on a server and starts nothing on this computer.
+- `scripts/azure/setup-vm.sh` and `scripts/box/Dockerfile`: Kite on an Azure VM behind HTTPS, and the image of an agent's machine.
+
 ## [0.3.43] - 2026-12-15
 
 ### Fixed
@@ -473,7 +483,8 @@ The first published release.
 - **SDKs.** Go client in `pkg/client`; TypeScript SDK `@devmoos/kite-sdk`.
 - **Distribution.** Binaries for Linux, macOS and Windows (amd64, arm64); `kite.exe` with icon, version information and manifest; install scripts for shell and PowerShell; container image `ghcr.io/devmoos/kite`.
 
-[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.43...HEAD
+[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.44...HEAD
+[0.3.44]: https://github.com/devmoos/kite/compare/v0.3.43...v0.3.44
 [0.3.43]: https://github.com/devmoos/kite/compare/v0.3.42...v0.3.43
 [0.3.42]: https://github.com/devmoos/kite/compare/v0.3.41...v0.3.42
 [0.3.41]: https://github.com/devmoos/kite/compare/v0.3.40...v0.3.41

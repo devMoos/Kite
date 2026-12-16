@@ -75,6 +75,7 @@ func (s *Server) extraRoutes(api func(string, http.HandlerFunc)) {
 	api("GET /folders", s.listFolders)
 	api("GET /folders/projects", s.findProjects)
 	api("POST /folders/pick", s.pickFolder)
+	api("POST /folders/new", s.newFolder)
 	api("GET /setup", s.getSetup)
 	api("PATCH /setup/settings", s.updateSettings)
 	api("POST /setup/providers", s.addProvider)
@@ -258,6 +259,22 @@ func (s *Server) checkUpdate(ctx context.Context, maxAge time.Duration) update.I
 // returns at once.
 func (s *Server) StartBackground(ctx context.Context) {
 	go s.runScheduler(ctx)
+	if s.deps.Config.Sandbox.Isolation == sandbox.IsolationContainer {
+		// a machine nobody uses is stopped; it wakes with the next command
+		go func() {
+			t := time.NewTicker(5 * time.Minute)
+			defer t.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					sandbox.StopBoxes()
+					return
+				case <-t.C:
+					sandbox.StopIdleBoxes(30 * time.Minute)
+				}
+			}
+		}()
+	}
 	if s.deps.Config.Audit.ExportTo != "" {
 		go s.runAuditExport(ctx)
 	}

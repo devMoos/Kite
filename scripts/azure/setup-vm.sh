@@ -1,0 +1,118 @@
+#!/usr/bin/env bash
+# Sets up Kite on a fresh Ubuntu server: Docker, a machine image for agents,
+# Kite as a service behind Caddy (HTTPS), and the first account.
+#
+#   sudo KITE_HOST=kite.example.com KITE_VERSION=v0.3.44 \
+#        KITE_ADMIN_EMAIL=you@example.com KITE_ADMIN_PASSWORD_FILE=/root/kite-admin-password \
+#        bash setup-vm.sh
+#
+# Run it again to update Kite to another KITE_VERSION; data in /home/kite is kept.
+set -euo pipefail
+
+: "${KITE_HOST:?set KITE_HOST to the name people open, e.g. kite.example.com}"
+: "${KITE_VERSION:?set KITE_VERSION to a release tag, e.g. v0.3.44}"
+REPO="${KITE_REPO:-devMoos/Kite}"
+
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -q
+apt-get install -y -q docker.io caddy git curl ca-certificates
+
+id kite >/dev/null 2>&1 || useradd -m -s /bin/bash kite
+usermod -aG docker kite
+install -d -o kite -g kite -m 700 /home/kite/.kite
+install -d -o kite -g kite -m 755 /home/kite/work
+
+arch="$(dpkg --print-architecture)"   # amd64 or arm64
+tmp="$(mktemp -d)"
+if [ -n "${KITE_BINARY:-}" ]; then
+  # a binary that is already on this machine (a build of your own)
+  install -m 755 "$KITE_BINARY" /usr/local/bin/kite
+else
+  base="https://github.com/${REPO}/releases/download/${KITE_VERSION}"
+  curl -fsSL -o "$tmp/kite" "$base/kite_${KITE_VERSION}_linux_${arch}"
+  curl -fsSL -o "$tmp/checksums.txt" "$base/checksums.txt"
+  want="$(grep " kite_${KITE_VERSION}_linux_${arch}\$" "$tmp/checksums.txt" | cut -d' ' -f1)"
+  got="$(sha256sum "$tmp/kite" | cut -d' ' -f1)"
+  [ -n "$want" ] && [ "$want" = "$got" ] || { echo "checksum mismatch for the Kite binary" >&2; exit 1; }
+  install -m 755 "$tmp/kite" /usr/local/bin/kite
+fi
+
+# the machine image agents work in
+if [ -n "${KITE_BOX_DOCKERFILE:-}" ]; then
+  cp "$KITE_BOX_DOCKERFILE" "$tmp/Dockerfile"
+else
+  curl -fsSL -o "$tmp/Dockerfile" "https://raw.githubusercontent.com/${REPO}/${KITE_VERSION}/scripts/box/Dockerfile"
+fi
+mkdir "$tmp/box" && mv "$tmp/Dockerfile" "$tmp/box/"
+docker build -q -t kite-box "$tmp/box" >/dev/null
+rm -rf "$tmp"
+
+if [ ! -f /home/kite/.kite/config.yaml ]; then
+  sudo -u kite -H env KITE_HOME=/home/kite/.kite kite config >/dev/null 2>&1 || true
+fi
+# settings of a server: only the proxy talks to Kite, every session gets a
+# machine of its own, and projects live under /home/kite/work
+sudo -u kite -H env KITE_HOME=/home/kite/.kite python3 - <<'PY'
+import os, re
+p = "/home/kite/.kite/config.yaml"
+s = open(p).read() if os.path.exists(p) else ""
+def block(name, body):
+    global s
+    # the block and its indented lines; "." must not cross lines here
+    s = re.sub(r"(?m)^%s:\n(?:[ \t]+.*\n|\n)*" % name, "", s)
+    s = s.rstrip("\n") + "\n" + name + ":\n" + body
+block("server", "  addr: 127.0.0.1:7878\n  rate_per_minute: 600\n  max_permission: full\n  workspace_roots: [/home/kite/work]\n  trusted_proxies: [127.0.0.1, \"::1\"]\n")
+block("sandbox", "  isolation: container\n  image: kite-box\n  memory: 2g\n  cpus: \"1.5\"\n")
+open(p, "w").write(s)
+PY
+
+install -d -m 700 /etc/kite
+[ -f /etc/kite/env ] || { umask 077; printf '# KEY=value lines: model provider keys, e.g. KITE_DEEPSEEK_API_KEY=...\n' > /etc/kite/env; }
+chmod 600 /etc/kite/env
+
+cat > /etc/systemd/system/kite.service <<UNIT
+[Unit]
+Description=Kite agent runtime
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+User=kite
+Group=kite
+SupplementaryGroups=docker
+Environment=KITE_HOME=/home/kite/.kite
+EnvironmentFile=/etc/kite/env
+WorkingDirectory=/home/kite/work
+ExecStart=/usr/local/bin/kite serve
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+
+cat > /etc/caddy/Caddyfile <<CADDY
+${KITE_HOST} {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:7878 {
+		flush_interval -1
+	}
+}
+CADDY
+
+systemctl daemon-reload
+systemctl enable -q docker caddy kite
+systemctl restart kite
+systemctl reload caddy || systemctl restart caddy
+
+if [ -n "${KITE_ADMIN_EMAIL:-}" ] && [ -n "${KITE_ADMIN_PASSWORD_FILE:-}" ] && [ -f "$KITE_ADMIN_PASSWORD_FILE" ]; then
+  if ! sudo -u kite -H env KITE_HOME=/home/kite/.kite kite users list | grep -q "^${KITE_ADMIN_EMAIL} "; then
+    KITE_NEW_PASSWORD="$(cat "$KITE_ADMIN_PASSWORD_FILE")" \
+      sudo -u kite -H --preserve-env=KITE_NEW_PASSWORD env KITE_HOME=/home/kite/.kite kite users add "$KITE_ADMIN_EMAIL" --role admin --password-env KITE_NEW_PASSWORD
+  fi
+  shred -u "$KITE_ADMIN_PASSWORD_FILE" 2>/dev/null || rm -f "$KITE_ADMIN_PASSWORD_FILE"
+fi
+
+for i in $(seq 1 30); do curl -fsS http://127.0.0.1:7878/api/health && break; sleep 1; done
+echo
+echo "Kite ${KITE_VERSION} runs at https://${KITE_HOST}"
