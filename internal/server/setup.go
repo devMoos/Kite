@@ -17,6 +17,7 @@ import (
 
 	"github.com/devmoos/kite/internal/config"
 	"github.com/devmoos/kite/internal/sandbox"
+	"github.com/devmoos/kite/internal/store"
 	"github.com/devmoos/kite/internal/vault"
 )
 
@@ -72,8 +73,107 @@ func (s *Server) sessionMachine(w http.ResponseWriter, r *http.Request) {
 			left = 0
 		}
 		out["sleeps_in_seconds"] = int(left.Seconds())
+		out["memory_used_bytes"] = sandbox.BoxMemory(name)
 	}
 	writeJSON(w, 200, out)
+}
+
+// machineAction puts a session's machine to sleep, wakes it, or resets it
+// (removes it, so the next command starts in a fresh one). The workspace is
+// not part of the machine and is never touched. Sleep and reset end what
+// runs in the machine, so a session with a task running refuses them.
+func (s *Server) machineAction(w http.ResponseWriter, r *http.Request) {
+	sess, err := s.deps.Store.GetSession(r.Context(), r.PathValue("id"))
+	if err != nil {
+		notFoundOr(w, err)
+		return
+	}
+	if s.deps.Config.Sandbox.Isolation != sandbox.IsolationContainer {
+		writeErr(w, 409, "sessions have no machine of their own on this server")
+		return
+	}
+	var req struct {
+		Action string `json:"action"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&req); err != nil {
+		writeErr(w, 400, "send {\"action\": \"sleep\" | \"wake\" | \"reset\"}")
+		return
+	}
+	name := sandbox.BoxName(sess.ID)
+	state, _ := sandbox.BoxState(name)
+	if req.Action == "sleep" || req.Action == "reset" {
+		s.mu.Lock()
+		rn := s.runs[sess.ID]
+		s.mu.Unlock()
+		if rn != nil {
+			rn.mu.Lock()
+			busy := rn.busy
+			rn.mu.Unlock()
+			if busy {
+				writeErr(w, 409, "a task is running in this machine; cancel it first")
+				return
+			}
+		}
+	}
+	switch req.Action {
+	case "sleep":
+		if state == "running" {
+			err = sandbox.StopBox(name)
+		}
+	case "wake":
+		switch state {
+		case "none":
+			writeErr(w, 409, "this session has no machine yet; it gets one with its first command")
+			return
+		case "asleep":
+			err = sandbox.StartBox(name)
+		}
+	case "reset":
+		sandbox.RemoveBox(name)
+	default:
+		writeErr(w, 400, "action must be sleep, wake or reset")
+		return
+	}
+	if err != nil {
+		writeErr(w, 502, err.Error())
+		return
+	}
+	by := "user"
+	if k := apiKey(r); k.Name != "" {
+		by = k.Name
+	}
+	_, _ = s.deps.Store.Audit(r.Context(), store.AuditRecord{SessionID: sess.ID, Tool: "machine", Kind: "session",
+		Summary: req.Action + " " + name, Decision: "allow", Reason: "asked in the dashboard or over the API", DecidedBy: by})
+	state, _ = sandbox.BoxState(name)
+	writeJSON(w, 200, map[string]any{"ok": true, "state": state})
+}
+
+// listMachines lists every session's machine, for an administrator of the
+// server (tenants never reach this route).
+func (s *Server) listMachines(w http.ResponseWriter, r *http.Request) {
+	if k := apiKey(r); k.Role != "" && k.Role != store.RoleAdmin {
+		writeErr(w, 403, "the list of machines is for an admin key")
+		return
+	}
+	if s.deps.Config.Sandbox.Isolation != sandbox.IsolationContainer {
+		writeJSON(w, 200, map[string]any{"own": false, "machines": []any{}})
+		return
+	}
+	list := []map[string]any{}
+	for _, b := range sandbox.Boxes() {
+		id := strings.TrimPrefix(b.Name, "kite-")
+		sess, err := s.deps.Store.GetSession(r.Context(), id)
+		if err != nil || sandbox.BoxName(sess.ID) != b.Name {
+			continue // a machine without its session
+		}
+		m := map[string]any{"name": b.Name, "session_id": sess.ID, "title": sess.Title, "workspace": sess.Workspace, "state": "asleep"}
+		if b.Running {
+			m["state"] = "running"
+			m["memory_used_bytes"] = sandbox.BoxMemory(b.Name)
+		}
+		list = append(list, m)
+	}
+	writeJSON(w, 200, map[string]any{"own": true, "machines": list, "memory": s.deps.Config.Sandbox.Memory})
 }
 
 // ---------- setup: model providers and agent settings ----------

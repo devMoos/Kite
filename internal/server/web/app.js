@@ -306,6 +306,9 @@ $("#pw-form").addEventListener("submit", async (e) => {
   } finally { btn.disabled = false; btn.textContent = "Sign in"; }
 });
 
+// memory of a machine, in the unit a person reads
+function machineMem(n) { return n >= 1 << 30 ? (n / (1 << 30)).toFixed(1) + " GB" : Math.max(1, Math.round(n / (1 << 20))) + " MB"; }
+
 // ---------- notifications: a bell, a live stream, optional desktop alerts ----------
 const notif = { items: [], unread: 0, es: null, pop: null };
 const NOTIF_ICON = { approval: "shield", done: "check", failed: "x", violation: "alert", deferred: "clock", update: "spark" };
@@ -2056,17 +2059,34 @@ async function renderSession(id) {
   // whether this session's machine is up
   const machineRow = h("div", { class: "machine-row", hidden: true });
   let machineAt = 0;
+  const machineDo = (action, btn) => {
+    btn.disabled = true;
+    api("/sessions/" + id + "/machine", { method: "POST", body: JSON.stringify({ action }) })
+      .then(() => toast(action === "sleep" ? "The machine is asleep" : action === "wake" ? "The machine is awake" : "The next command starts in a fresh machine"))
+      .catch(ex => toast(ex.message, true))
+      .finally(() => { machineAt = 0; paintMachine(); });
+  };
   const paintMachine = () => {
     if (Date.now() - machineAt < 15000) return;
     machineAt = Date.now();
     api("/sessions/" + id + "/machine").then(m => {
       if (!m.own) return;
       const mins = Math.max(1, Math.round((m.sleeps_in_seconds || 0) / 60));
-      const text = m.state === "running" ? "running" + (m.sleeps_in_seconds ? ", sleeps after " + mins + " min unused" : "")
+      const used = m.memory_used_bytes ? machineMem(m.memory_used_bytes) + (m.memory ? " of " + m.memory : "") + " memory, " : "";
+      const text = m.state === "running" ? "running, " + used + "sleeps after " + mins + " min unused"
         : m.state === "asleep" ? "asleep, wakes with the next command" : "starts with the first command";
+      const act = (label, action, tip) => h("button", { type: "button", class: "btn small ghost", "data-tip": tip, onclick: (e) => machineDo(action, e.currentTarget) }, label);
+      // a reset throws away what was installed, so it asks twice
+      const reset = h("button", { type: "button", class: "btn small ghost", "data-tip": "Remove the machine; the next command starts in a fresh one. The project stays.", onclick: () => {
+        if (reset.dataset.sure) return machineDo("reset", reset);
+        reset.dataset.sure = "1"; reset.textContent = "Really reset?"; reset.classList.add("bad-text");
+        setTimeout(() => { delete reset.dataset.sure; reset.textContent = "Reset"; reset.classList.remove("bad-text"); }, 4000);
+      } }, "Reset");
       machineRow.className = "machine-row " + m.state;
       machineRow.replaceChildren(h("span", { class: "machine-dot" }), h("b", {}, "Own machine"),
-        h("code", { class: "faint", "data-tip": "Image " + m.image + (m.memory ? ", " + m.memory + " memory" : "") + (m.cpus ? ", " + m.cpus + " CPUs" : "") }, m.name), h("span", { class: "muted" }, text));
+        h("code", { class: "faint", "data-tip": "Image " + m.image + (m.memory ? ", " + m.memory + " memory" : "") + (m.cpus ? ", " + m.cpus + " CPUs" : "") }, m.name), h("span", { class: "muted" }, text),
+        m.state === "none" ? null : h("div", { class: "machine-acts" },
+          m.state === "running" ? act("Sleep", "sleep", "Stop the machine now. What was installed stays.") : act("Wake", "wake", "Start the machine now."), reset));
       machineRow.hidden = false;
     }).catch(() => {});
   };
@@ -3486,11 +3506,34 @@ async function renderSettings() {
         h("div", {}, h("b", {}, acc.email), h("div", { class: "muted" }, "Signed in with a password · " + acc.role)), open),
       form);
   };
+  // the machines of all sessions, on a server that gives each one its own
+  let machines = await api("/machines").catch(() => null);
+  const machinesCard = (ms) => {
+    const up = ms.machines.filter(m => m.state === "running");
+    const total = up.reduce((n, m) => n + (m.memory_used_bytes || 0), 0);
+    return h("div", { class: "card rise" },
+      h("div", { class: "acct-head" },
+        h("div", {}, h("b", {}, "Machines"), h("div", { class: "muted" }, up.length + " running" + (total ? ", " + machineMem(total) + " memory in use" : "") + " \u00b7 " + (ms.machines.length - up.length) + " asleep"))),
+      h("div", { class: "mach-list" }, ...ms.machines.map(m => {
+        const btn = h("button", { type: "button", class: "btn small", onclick: () => {
+          btn.disabled = true;
+          api("/sessions/" + m.session_id + "/machine", { method: "POST", body: JSON.stringify({ action: m.state === "running" ? "sleep" : "wake" }) })
+            .catch(ex => toast(ex.message, true))
+            .finally(async () => { machines = await api("/machines").catch(() => null); paint(); });
+        } }, m.state === "running" ? "Sleep" : "Wake");
+        return h("div", { class: "mach-row machine-row " + m.state },
+          h("span", { class: "machine-dot" }),
+          h("a", { href: "#/session/" + m.session_id, class: "mach-title" }, m.title || m.session_id),
+          h("span", { class: "muted" }, m.state === "running" ? (m.memory_used_bytes ? machineMem(m.memory_used_bytes) : "running") : "asleep"),
+          btn);
+      })));
+  };
   const paint = async () => {
     const d = await api("/setup");
     const cards = [];
     if (d.locked) cards.push(h("div", { class: "card rise" }, h("p", { class: "muted" }, "The vault is locked, so keys cannot be saved. Unlock it on the Secrets page.")));
     if (account) cards.push(accountCard(account));
+    if (machines && machines.own && machines.machines.length) cards.push(machinesCard(machines));
 
     // one field for any key: Kite finds the provider and the models
     if (d.local) {

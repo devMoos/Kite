@@ -268,7 +268,6 @@ func (s *Server) StartBackground(ctx context.Context) {
 			for {
 				select {
 				case <-ctx.Done():
-					sandbox.StopBoxes()
 					return
 				case <-t.C:
 					sandbox.StopIdleBoxes(machineIdle)

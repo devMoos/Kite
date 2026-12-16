@@ -124,4 +124,13 @@ func TestSignInSurvivesRestartAndPasswordChange(t *testing.T) {
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"own": false`) {
 		t.Fatalf("machine: %d %s", rec.Code, rec.Body)
 	}
+	// and has no machine to steer or to list
+	tok := login("another long password")
+	if rec := call("POST", "/sessions/"+sess.ID+"/machine", tok, `{"action":"sleep"}`); rec.Code != 409 {
+		t.Fatalf("machine action without machines: %d %s", rec.Code, rec.Body)
+	}
+	// the list of machines is for an admin; ann is an operator
+	if rec := call("GET", "/machines", tok, ""); rec.Code != 403 {
+		t.Fatalf("an operator listed the machines: %d", rec.Code)
+	}
 }

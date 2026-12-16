@@ -141,6 +141,8 @@ func (s *Server) routes() {
 	api("GET /sessions", s.listSessions)
 	api("GET /sessions/{id}", s.getSession)
 	api("GET /sessions/{id}/machine", s.sessionMachine)
+	api("POST /sessions/{id}/machine", s.machineAction)
+	api("GET /machines", s.listMachines)
 	api("POST /sessions/{id}/messages", s.postMessage)
 	api("GET /sessions/{id}/events", s.events)
 	api("GET /sessions/{id}/cost", s.sessionCost)

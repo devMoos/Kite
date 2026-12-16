@@ -4,6 +4,18 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.3.47] - 2026-12-16
+
+### Added
+
+- `POST /sessions/{id}/machine` with `sleep`, `wake` or `reset`, and buttons for them in a task's Stats. A reset removes the machine, so the next command starts in a fresh one; the project stays. Sleep and reset are refused while a task runs.
+- `GET /machines` and a Machines card under Settings for an admin: every session's machine, whether it runs and the memory it uses.
+- A running machine reports the memory it uses (`memory_used_bytes`).
+
+### Changed
+
+- A server that ends leaves the machines of its sessions running, so a restart or an update does not end what an agent started there. They are still stopped after 30 minutes without use.
+
 ## [0.3.46] - 2026-12-16
 
 ### Added
@@ -506,7 +518,8 @@ The first published release.
 - **SDKs.** Go client in `pkg/client`; TypeScript SDK `@devmoos/kite-sdk`.
 - **Distribution.** Binaries for Linux, macOS and Windows (amd64, arm64); `kite.exe` with icon, version information and manifest; install scripts for shell and PowerShell; container image `ghcr.io/devmoos/kite`.
 
-[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.46...HEAD
+[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.47...HEAD
+[0.3.47]: https://github.com/devmoos/kite/compare/v0.3.46...v0.3.47
 [0.3.46]: https://github.com/devmoos/kite/compare/v0.3.45...v0.3.46
 [0.3.45]: https://github.com/devmoos/kite/compare/v0.3.44...v0.3.45
 [0.3.44]: https://github.com/devmoos/kite/compare/v0.3.43...v0.3.44

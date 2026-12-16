@@ -25,6 +25,8 @@ var routeDocs = map[string]routeDoc{
 	"GET /sessions":                            {"sessions", "Sessions the key may see, newest change first. The Next-Cursor response header, when present, is the value of before for the next page.", "limit,before", "", "[]Session"},
 	"GET /sessions/{id}":                       {"sessions", "One session and whether a task is running in it.", "", "", "SessionDetail"},
 	"GET /sessions/{id}/machine":               {"sessions", "Where the session's commands run: in a machine of its own (running, asleep or not made yet) or on the server.", "", "", ""},
+	"POST /sessions/{id}/machine":              {"sessions", "Put the session's machine to sleep, wake it, or reset it to a fresh one.", "", "", ""},
+	"GET /machines":                            {"sessions", "Every session's machine and what it uses (admin keys).", "", "", ""},
 	"DELETE /sessions/{id}":                    {"sessions", "Delete a session and what belongs to it.", "", "", ""},
 	"POST /sessions/{id}/messages":             {"sessions", "Send a follow-up message; 409 while a task runs.", "", "Message", ""},
 	"POST /sessions/{id}/cancel":               {"sessions", "Cancel the running task.", "", "", ""},

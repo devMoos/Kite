@@ -115,4 +115,46 @@ func TestMachineRunsCommands(t *testing.T) {
 	if res := run("cat /usr/local/share/kite-test", time.Minute); !strings.Contains(res.Output, "tool") {
 		t.Fatalf("after waking: %q", res.Output)
 	}
+
+	// what a person can do with the machine: see it, put it to sleep, wake it
+	if st, _ := BoxState(name); st != "running" {
+		t.Fatalf("state of a machine in use: %q", st)
+	}
+	if n := BoxMemory(name); n <= 0 {
+		t.Fatalf("memory of a running machine: %d", n)
+	}
+	listed := func() (found, running bool) {
+		for _, b := range Boxes() {
+			if b.Name == name {
+				return true, b.Running
+			}
+		}
+		return false, false
+	}
+	if found, running := listed(); !found || !running {
+		t.Fatalf("the machine is not listed as running: %v %v", found, running)
+	}
+	if err := StopBox(name); err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := BoxState(name); st != "asleep" {
+		t.Fatalf("state after sleep: %q", st)
+	}
+	if found, running := listed(); !found || running {
+		t.Fatalf("a sleeping machine is listed wrongly: %v %v", found, running)
+	}
+	if err := StartBox(name); err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := BoxState(name); st != "running" {
+		t.Fatalf("state after waking: %q", st)
+	}
+	// a reset gives a fresh machine: what was installed is gone, the workspace is not
+	RemoveBox(name)
+	if st, _ := BoxState(name); st != "none" {
+		t.Fatalf("state after a reset: %q", st)
+	}
+	if res := run("cat /usr/local/share/kite-test 2>&1; ls", time.Minute); strings.Contains(res.Output, "tool") {
+		t.Fatalf("a fresh machine has what the old one installed: %q", res.Output)
+	}
 }
