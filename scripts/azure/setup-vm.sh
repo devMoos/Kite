@@ -58,7 +58,8 @@ p = "/home/kite/.kite/config.yaml"
 s = open(p).read() if os.path.exists(p) else ""
 def block(name, body):
     global s
-    s = re.sub(r"(?ms)^%s:\n(?:[ \t]+.*\n|\n)*" % name, "", s)
+    # the block and its indented lines; "." must not cross lines here
+    s = re.sub(r"(?m)^%s:\n(?:[ \t]+.*\n|\n)*" % name, "", s)
     s = s.rstrip("\n") + "\n" + name + ":\n" + body
 block("server", "  addr: 127.0.0.1:7878\n  rate_per_minute: 600\n  max_permission: full\n  workspace_roots: [/home/kite/work]\n  trusted_proxies: [127.0.0.1, \"::1\"]\n")
 block("sandbox", "  isolation: container\n  image: kite-box\n  memory: 2g\n  cpus: \"1.5\"\n")
