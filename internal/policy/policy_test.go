@@ -440,3 +440,22 @@ func TestProjectFileAndReadOnlyAgents(t *testing.T) {
 		t.Errorf("a write after the limit is lifted: %+v", v)
 	}
 }
+
+// In a machine made for the session a command may become root; every other
+// deny rule still holds there, and nothing changes on this computer.
+func TestRootInOwnMachine(t *testing.T) {
+	e, _ := newEngine(t, Full)
+	if got := e.Evaluate(Action{Kind: KindExec, Command: "sudo apt-get install -y cowsay"}); got.Decision != Deny {
+		t.Fatalf("sudo on this computer: %v (%s)", got.Decision, got.Reason)
+	}
+	e.InOwnMachine(true)
+	if got := e.Evaluate(Action{Kind: KindExec, Command: "sudo apt-get install -y cowsay"}); got.Decision == Deny {
+		t.Fatalf("sudo in a machine of its own is refused: %s", got.Reason)
+	}
+	for _, cmd := range []string{"git push --force", "mkfs /dev/sda1", "sudo mkfs /dev/sda1", "sudo -n -u root mkfs /dev/sda1", "sudo sudo rm -rf /",
+		"sudo DEBIAN_FRONTEND=noninteractive shutdown now", "doas -- reboot", "shutdown now", "su -c 'apt-get install x'"} {
+		if got := e.Evaluate(Action{Kind: KindExec, Command: cmd}); got.Decision != Deny {
+			t.Fatalf("%q in a machine of its own: %v", cmd, got.Decision)
+		}
+	}
+}

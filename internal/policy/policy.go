@@ -86,6 +86,11 @@ type Engine struct {
 	// read-only (a reviewer, a verifier): it names who refuses a change
 	noWrite string
 
+	// ownMachine is set when commands run in a machine made for the session
+	// (container isolation): becoming root there reaches nothing of this
+	// computer, so the deny rules against it do not apply.
+	ownMachine bool
+
 	mu     sync.Mutex
 	grants map[string]bool
 }
@@ -107,6 +112,49 @@ func New(mode string, cfg config.Policy, ws *sandbox.Workspace) (*Engine, error)
 	}
 	return &Engine{mode: mode, cfg: cfg, ws: ws, grants: map[string]bool{}}, nil
 }
+
+// rootRules are the deny rules that keep a command from becoming root with
+// a program that takes the command as its arguments. "su" is not among
+// them: it takes the command as text, which the rules could not read.
+var rootRules = map[string]bool{"sudo": true, "doas": true}
+
+// rootFlagsWithValue are the flags of sudo and doas that take a value.
+var rootFlagsWithValue = map[string]bool{"-u": true, "-g": true, "-h": true, "-p": true, "-C": true, "-D": true, "-R": true, "-T": true, "-U": true, "-r": true, "-t": true}
+
+// unwrapRoot returns seg without a leading sudo or doas and its flags, so
+// that every rule judges the command that would run as root exactly as it
+// judges the same command without it.
+func unwrapRoot(seg Segment) Segment {
+	w := seg.Words
+	for len(w) > 0 && rootRules[CommandName(w[0])] {
+		w = w[1:]
+		for len(w) > 0 && strings.HasPrefix(w[0], "-") {
+			f := w[0]
+			w = w[1:]
+			if f == "--" {
+				break
+			}
+			if rootFlagsWithValue[f] && len(w) > 0 {
+				w = w[1:]
+			}
+		}
+		// VAR=value before the command
+		for len(w) > 0 && !strings.HasPrefix(w[0], "-") && strings.Contains(w[0], "=") && !strings.ContainsAny(w[0][:strings.Index(w[0], "=")], "/. ") {
+			w = w[1:]
+		}
+	}
+	if len(w) == len(seg.Words) {
+		return seg
+	}
+	out := seg
+	out.Words = w
+	out.Raw = strings.Join(w, " ")
+	return out
+}
+
+// InOwnMachine tells the engine that commands run in a machine made for
+// the session. Every other rule stays as it is.
+func (e *Engine) InOwnMachine(on bool) { e.ownMachine = on }
 
 // Mode returns the permission mode.
 func (e *Engine) Mode() string { return e.mode }
@@ -401,9 +449,19 @@ func (e *Engine) evalParsed(command string, info ShellInfo, noShell bool) Verdic
 	if e.mode == ReadOnly {
 		return deny("permission mode is read-only: commands cannot run")
 	}
+	if e.ownMachine {
+		segs := make([]Segment, len(info.Segments))
+		for i, seg := range info.Segments {
+			segs[i] = unwrapRoot(seg)
+		}
+		info.Segments = segs
+	}
 	// Hard denies apply in every mode, including full.
 	for _, seg := range info.Segments {
 		for _, rule := range e.cfg.DenyCommands {
+			if e.ownMachine && rootRules[rule] {
+				continue
+			}
 			if matchDeny(seg, rule) {
 				return deny(fmt.Sprintf("command matches deny rule %q", rule))
 			}
