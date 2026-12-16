@@ -2247,3 +2247,9 @@ code, .md code { -webkit-box-decoration-break: clone; box-decoration-break: clon
 .acct-form[hidden] { display: none; }
 .acct-actions { display: flex; gap: 8px; }
 @media (prefers-reduced-motion: reduce) { .machine-row, .machine-dot, .acct-form { animation: none !important; } }
+.machine-acts { grid-column: 2 / -1; grid-row: 3; display: flex; gap: 6px; margin-top: 4px; }
+.mach-list { display: grid; gap: 6px; margin-top: 12px; }
+.mach-row.machine-row { grid-template-columns: auto minmax(0, 1fr) auto auto; margin: 0; }
+.mach-row .muted { grid-column: auto; grid-row: auto; font-variant-numeric: tabular-nums; }
+.mach-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); text-decoration: none; }
+.mach-title:hover { text-decoration: underline; }

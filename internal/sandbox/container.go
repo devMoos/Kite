@@ -278,9 +278,10 @@ func StopIdleBoxes(idle time.Duration) {
 	}
 }
 
-// AdoptBoxes counts the machines that already run (left by a server that
-// ended without stopping them) as used now, so that StopIdleBoxes stops
-// them too once nobody uses them.
+// AdoptBoxes counts the machines that already run as used now, so that
+// StopIdleBoxes stops them too once nobody uses them. A server that ends
+// leaves its machines running: a restart or an update takes seconds, and
+// what an agent started in its machine should not end with it.
 func AdoptBoxes() {
 	if _, err := exec.LookPath(boxCLI()); err != nil {
 		return
@@ -322,18 +323,68 @@ func BoxState(name string) (state string, idle time.Duration) {
 	return "running", idle
 }
 
-// StopBoxes stops every machine Kite made (when the server ends).
-func StopBoxes() {
-	if _, err := exec.LookPath(boxCLI()); err != nil {
-		return
-	}
-	out, err := boxDo(20*time.Second, "ps", "-q", "--filter", "label="+boxLabel)
-	if err != nil || out == "" {
-		return
-	}
-	_, _ = boxDo(2*time.Minute, append([]string{"stop", "-t", "5"}, strings.Fields(out)...)...)
+// StopBox puts the machine with this name to sleep. What was installed in
+// it stays, what was running in it ends; it wakes with the next command.
+func StopBox(name string) error {
+	l := boxLock(name)
+	l.Lock()
+	defer l.Unlock()
 	boxMu.Lock()
-	boxSeen = map[string]time.Time{}
-	boxUsed = map[string]time.Time{}
+	delete(boxUsed, name)
+	delete(boxSeen, name)
 	boxMu.Unlock()
+	if out, err := boxDo(time.Minute, "stop", "-t", "5", name); err != nil {
+		return errors.New(firstLine(out))
+	}
+	return nil
+}
+
+// StartBox wakes a machine that is asleep.
+func StartBox(name string) error {
+	l := boxLock(name)
+	l.Lock()
+	defer l.Unlock()
+	if out, err := boxDo(time.Minute, "start", name); err != nil {
+		return errors.New(firstLine(out))
+	}
+	boxMu.Lock()
+	boxUsed[name] = time.Now()
+	boxMu.Unlock()
+	return nil
+}
+
+// BoxMemory is the memory a running machine uses now, in bytes (0 when it
+// cannot be read).
+func BoxMemory(name string) int64 {
+	out, err := boxDo(5*time.Second, "exec", name, "cat", "/sys/fs/cgroup/memory.current")
+	if err != nil {
+		return 0
+	}
+	n, _ := strconv.ParseInt(strings.TrimSpace(out), 10, 64)
+	return n
+}
+
+// Box is one machine Kite made.
+type Box struct {
+	Name    string
+	Running bool
+}
+
+// Boxes lists the machines Kite made, running or asleep.
+func Boxes() []Box {
+	if _, err := exec.LookPath(boxCLI()); err != nil {
+		return nil
+	}
+	out, err := boxDo(20*time.Second, "ps", "-a", "--filter", "label="+boxLabel, "--format", "{{.Names}} {{.State}}")
+	if err != nil {
+		return nil
+	}
+	var boxes []Box
+	for _, line := range strings.Split(out, "\n") {
+		f := strings.Fields(line)
+		if len(f) == 2 {
+			boxes = append(boxes, Box{Name: f[0], Running: f[1] == "running"})
+		}
+	}
+	return boxes
 }

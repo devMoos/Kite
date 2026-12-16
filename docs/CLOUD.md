@@ -37,7 +37,7 @@ sandbox:
 
 The first command of a session starts a container named `kite-<session id>`. It sees the session's workspace (mounted at the same path) and nothing else of the server. Commands run as the user Kite runs as, so files keep their owner, and that user may use `sudo` inside the machine: an agent installs what a task needs there, and no other session sees it. The deny rules `sudo` and `doas` of `policy.deny_commands` therefore do not apply under this isolation; the command behind them is judged by every other rule as if it stood alone (`sudo mkfs` is refused like `mkfs`), and `su` stays refused. A session without the network permission gets a machine without a network.
 
-A machine nobody has used for 30 minutes is stopped and wakes with the next command, with everything installed still there. Deleting the session deletes its machine. Stopping a command ends it inside the machine, with everything it started.
+A machine nobody has used for 30 minutes is stopped and wakes with the next command, with everything installed still there. A task's Stats in the dashboard show the machine, the memory it uses, and buttons to put it to sleep, wake it, or reset it to a fresh one; Settings list all machines for an admin. A restart or an update of the server leaves the machines running. Deleting the session deletes its machine. Stopping a command ends it inside the machine, with everything it started.
 
 What this mode does not do: files inside the workspace that the policy protects (`.env`) are still readable by a command in the machine, as under Landlock; the policy gate is what refuses those. Apps (MCP servers) are not put into a session's machine; they run under the system's own isolation. The mode needs Docker and is not available when Kite itself runs on Windows. CI does not have Docker with the image, so its test (`TestMachineRunsCommands`) runs only where `KITE_TEST_CONTAINER=1` is set; it was run on an Ubuntu 24.04 server.
 
@@ -52,7 +52,7 @@ az vm create -g kite -n kite --image Ubuntu2404 --size Standard_B2s \
   --public-ip-address-dns-name <a-name-of-yours>
 az vm open-port -g kite -n kite --port 80,443 --priority 900
 # on the VM (ssh azureuser@<a-name-of-yours>.westeurope.cloudapp.azure.com):
-sudo KITE_HOST=<a-name-of-yours>.westeurope.cloudapp.azure.com KITE_VERSION=v0.3.46 \
+sudo KITE_HOST=<a-name-of-yours>.westeurope.cloudapp.azure.com KITE_VERSION=v0.3.47 \
      KITE_ADMIN_EMAIL=you@example.com KITE_ADMIN_PASSWORD_FILE=/root/kite-admin-password \
      bash setup-vm.sh
 ```
