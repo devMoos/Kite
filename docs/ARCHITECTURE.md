@@ -60,7 +60,7 @@ Kite is one Go binary (`cmd/kite`) with no cgo. It builds for Linux, Windows and
    - the project's verify commands (these also pass the policy gate);
    - an LLM review of the diff against the spec.
 
-   On failure the report becomes the next user message, the FSM moves to `repair`, and the loop continues until `MaxRepairs`.
+   On failure the report becomes the next user message, the FSM moves to `repair`, and the loop continues until `MaxRepairs`. A review that could not run is neither a pass nor a failure: the run ends `unverified`.
 9. **Learn.** After the run, a reflection call turns failures and repairs into lessons. These go into procedural memory with links to the episode. Lessons that were in the prompt of a successful run are reinforced (+0.2); lessons from a failed run are weakened (−0.3). The next run's prompt contains the best-scoring lessons, preferences, relevant facts and recent runs.
 
 ## Packages

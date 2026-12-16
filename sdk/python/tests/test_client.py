@@ -59,6 +59,10 @@ class Handler(BaseHTTPRequestHandler):
                 'event: done\ndata: {"seq": 3, "type": "done"}\n\n'
             ).encode()
             return self._send(200, lines, ctype="text/event-stream")
+        if self.path == "/v1/sessions/ses_1/machine":
+            return self._send(200, {"own": True, "name": "kite-ses_1", "state": "running"})
+        if self.path == "/v1/machines":
+            return self._send(200, {"own": True, "memory": "2g", "machines": [{"session_id": "ses_1", "state": "running"}]})
         if self.path == "/v1/metrics":
             return self._send(200, b"kite_runs_active 0\n", ctype="text/plain")
         if self.path == "/v1/slow":
@@ -72,6 +76,10 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         body = self._body()
         Handler.seen.append(("POST", self.path, dict(self.headers), body))
+        if self.path == "/v1/auth/password/login":  # the one POST without a key
+            if body != {"email": "ann@example.com", "password": "correct horse"}:
+                return self._send(401, {"error": "wrong email or password"})
+            return self._send(200, {"token": "kite_test", "email": body["email"], "hours": 168})
         if self.headers.get("Authorization") != "Bearer kite_test":
             return self._send(401, {"error": "missing or invalid API key"})
         if self.path == "/v1/sessions":
@@ -88,6 +96,12 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, body)
         if self.path == "/v1/keys":
             return self._send(201, {"key": body, "token": "kite_secret"})
+        if self.path == "/v1/auth/password/change":
+            return self._send(200, {"ok": True, "got": body})
+        if self.path == "/v1/sessions/ses_1/machine":
+            if body == {"action": "reset"}:
+                return self._send(409, {"error": "a task is running in this machine; cancel it first"})
+            return self._send(200, {"ok": True, "state": "asleep", "got": body})
         if self.path == "/v1/sessions/ses_1/cancel":
             return self._send(200, b"", ctype="application/json")
         return self._send(404, {"error": "no such route"})
@@ -153,6 +167,37 @@ class ClientTest(unittest.TestCase):
         self.assertEqual(self.kite.deny("ses_1", "apr_1")["got"], {"decision": "deny"})
         self.assertEqual(self.kite.answer("ses_1", "apr_1", "yes")["got"], {"answer": "yes"})
         self.assertEqual(self.kite.set_key_budget("key_1", 2.5), {"budget_usd_daily": 2.5})
+
+    def test_sign_in_and_change_password(self):
+        anon = Kite(self.url)
+        with self.assertRaises(KiteError) as ctx:
+            anon.sign_in("ann@example.com", "wrong")
+        self.assertEqual((ctx.exception.status, ctx.exception.message), (401, "wrong email or password"))
+        answer = anon.sign_in("ann@example.com", "correct horse")
+        self.assertEqual(answer, {"token": "kite_test", "email": "ann@example.com", "hours": 168})
+        _, path, headers, _ = Handler.seen[-1]
+        self.assertEqual(path, "/v1/auth/password/login")
+        self.assertNotIn("Authorization", headers)
+        self.assertIsNone(anon.api_key)  # the token is the caller's to use
+        signed_in = Kite(self.url, api_key=answer["token"])
+        self.assertEqual(signed_in.change_password("correct horse", "battery staple")["got"],
+                         {"current": "correct horse", "new": "battery staple"})
+        self.assertEqual(Handler.seen[-1][1], "/v1/auth/password/change")
+        with self.assertRaises(KiteError) as ctx:
+            anon.change_password("a", "b")
+        self.assertEqual(ctx.exception.status, 401)
+
+    def test_machines(self):
+        self.assertEqual(self.kite.machine("ses_1")["state"], "running")
+        self.assertEqual(Handler.seen[-1][:2], ("GET", "/v1/sessions/ses_1/machine"))
+        done = self.kite.machine_action("ses_1", "sleep")
+        self.assertEqual((done["state"], done["got"]), ("asleep", {"action": "sleep"}))
+        self.assertEqual(Handler.seen[-1][:2], ("POST", "/v1/sessions/ses_1/machine"))
+        with self.assertRaises(KiteError) as ctx:
+            self.kite.machine_action("ses_1", "reset")
+        self.assertEqual(ctx.exception.status, 409)
+        self.assertEqual(self.kite.list_machines()["machines"], [{"session_id": "ses_1", "state": "running"}])
+        self.assertEqual(Handler.seen[-1][:2], ("GET", "/v1/machines"))
 
     def test_empty_answer_and_text_answer(self):
         self.assertIsNone(self.kite.cancel("ses_1"))

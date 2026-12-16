@@ -390,3 +390,27 @@ test("connections use the documented routes", async () => {
     ["DELETE", "/schedules/nightly", undefined],
   ]);
 });
+
+test("sign-in and machines use the documented routes", async () => {
+  const seen = [];
+  const fetchFn = async (url, init) => {
+    seen.push([init.method, new URL(url).pathname, init.body ? JSON.parse(init.body) : undefined, init.headers["Authorization"]]);
+    return new Response(JSON.stringify({ ok: true, token: "kses_1", state: "asleep" }), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  const anon = new KiteClient({ baseUrl: "http://kite.test", fetch: fetchFn });
+  const signedIn = await anon.signIn("ann@example.com", "correct horse");
+  assert.equal(signedIn.token, "kses_1");
+  assert.equal(anon.apiKey, undefined);
+  const c = new KiteClient({ baseUrl: "http://kite.test", apiKey: signedIn.token, fetch: fetchFn });
+  await c.changePassword("correct horse", "battery staple");
+  await c.machine("ses_1");
+  assert.equal((await c.machineAction("ses_1", "sleep")).state, "asleep");
+  await c.machines();
+  assert.deepEqual(seen, [
+    ["POST", "/auth/password/login", { email: "ann@example.com", password: "correct horse" }, undefined],
+    ["POST", "/auth/password/change", { current: "correct horse", new: "battery staple" }, "Bearer kses_1"],
+    ["GET", "/sessions/ses_1/machine", undefined, "Bearer kses_1"],
+    ["POST", "/sessions/ses_1/machine", { action: "sleep" }, "Bearer kses_1"],
+    ["GET", "/machines", undefined, "Bearer kses_1"],
+  ]);
+});

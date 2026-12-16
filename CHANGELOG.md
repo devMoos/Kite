@@ -4,6 +4,22 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- The Go client, the Python client and the TypeScript SDK have methods for signing in with a password and changing it (`POST /auth/password/login`, `POST /auth/password/change`) and for the machines of sessions (`GET` and `POST /sessions/{id}/machine`, `GET /machines`).
+- The `verify` event carries `unreviewed: true` when the diff review was due and could not run.
+
+### Fixed
+
+- A diff review that could not run (the model call failed, or its answer was not readable) no longer counts as passed. The report says `[NOT RUN]`, the run ends `unverified` instead of `done`, and it is not sent into a repair.
+- A run whose API key's daily budget cannot be read from the database stops with that reason instead of going on without a limit.
+- The global daily budget is read again before every step, so a run stops when other runs have used it up, not only when it was used up before the run began.
+- A sleep or reset of a session's machine and the start of a task exclude each other: a task can no longer start between the check for a running task and the stop of the machine. A message sent in that moment gets `409`.
+- An app (MCP server) that answers `initialize` with a protocol version Kite does not speak is refused with an error that names the version, instead of failing later in a call.
+- App output cut at the output limit, and the short form of an app call's arguments, are cut between characters, never inside one.
+- One app manifest that is not valid no longer keeps every other app from starting: it is skipped with a warning that names the file.
+- The upgrade test reads every page of the list of releases, not only the first hundred.
+
 ## [0.3.48] - 2026-12-16
 
 ### Security

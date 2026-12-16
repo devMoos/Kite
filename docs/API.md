@@ -153,7 +153,7 @@ Deletes a session that is not running (`409` while it runs), its sub-sessions, m
 | `merge` | `wave, merged[{path, writer, deleted}], conflicts[{path, writers, reason}], refused[{path, writer, reason}]`: parallel writers' files merged into the workspace through the policy gate |
 | `usage` | `model, prompt_tokens, cached_tokens, completion_tokens, cache_hit_rate, cost_usd, task_cost_usd, latency_ms, off_peak, estimated`; `merged: true` (cost 0, `merged_prompt_tokens`) when the response was shared with an identical request already in flight |
 | `compact` | context compaction stats |
-| `verify` | `ok, checked, failed, summary, report, checks[{name, ok}]`. `ok` with `checked: 0` means nothing ran that could have failed; it does not make a run `done` |
+| `verify` | `ok, checked, failed, unreviewed, summary, report, checks[{name, ok}]`. `ok` with `checked: 0` means nothing ran that could have failed; it does not make a run `done`. `unreviewed` means the diff review was due and could not run: `ok` is false and the run ends `unverified` |
 | `verify_vacuous` | `reason`: the run is about to end `unverified` because no check ran |
 | `trajectory` | `phase` (`verify`, `final`), `ok, facts, rules, invariants, violations[{rule, subject}]`: the runtime trajectory check |
 | `changes` | `files`: the run's file changes, sent once before `done` |

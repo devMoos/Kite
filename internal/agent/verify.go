@@ -17,8 +17,10 @@ import (
 type VerifyReport struct {
 	OK      bool
 	Checked int
-	Summary string
-	Text    string
+	// Unreviewed is set when the diff review was due and could not run.
+	Unreviewed bool
+	Summary    string
+	Text       string
 }
 
 // verify runs the verifier layer:
@@ -30,6 +32,7 @@ func (a *Agent) verify(ctx context.Context) VerifyReport {
 	var lines []string
 	failed := 0
 	checked := 0
+	unreviewed := false
 	ranCmd := map[string]bool{}
 	type checkResult struct {
 		Name string `json:"name"`
@@ -98,8 +101,14 @@ func (a *Agent) verify(ctx context.Context) VerifyReport {
 
 	changes := a.env.Changes.Changes()
 	if a.cfg.Agent.AutoVerify && len(changes) > 0 && a.spec != nil && (len(a.spec.Acceptance) > 0 || len(manual) > 0) {
-		ok, review := a.reviewDiff(ctx, append(append([]string(nil), a.spec.Acceptance...), manual...))
-		if review != "" {
+		ok, review, err := a.reviewDiff(ctx, append(append([]string(nil), a.spec.Acceptance...), manual...))
+		if err != nil {
+			// A review that did not run says nothing about the change. It is
+			// not a failure to repair, and not a pass either.
+			unreviewed = true
+			record("diff_review(acceptance_criteria)", false)
+			lines = append(lines, "[NOT RUN] diff_review(acceptance_criteria)\n"+indent(truncateStr(err.Error(), 3000)))
+		} else {
 			checked++
 			if !ok {
 				failed++
@@ -111,9 +120,11 @@ func (a *Agent) verify(ctx context.Context) VerifyReport {
 
 	a.verifiedVersion = a.env.Changes.Version
 	a.verifyFailed = failed > 0
-	a.verifiedReal = failed == 0 && checked > 0
-	rep := VerifyReport{OK: failed == 0, Checked: checked}
+	a.verifiedReal = failed == 0 && checked > 0 && !unreviewed
+	rep := VerifyReport{OK: failed == 0, Checked: checked, Unreviewed: unreviewed}
 	switch {
+	case failed == 0 && unreviewed:
+		rep.Summary = fmt.Sprintf("not verified: the diff review could not run (%d other checks passed)", checked)
 	case failed == 0 && checked == 0:
 		rep.Summary = "invariants hold; no tests or checks configured"
 	case failed == 0:
@@ -127,7 +138,7 @@ func (a *Agent) verify(ctx context.Context) VerifyReport {
 	}
 	rep.Text = "Verification: " + rep.Summary + "\n" + strings.Join(lines, "\n")
 	a.lastVerify = rep.Text
-	a.emit("verify", map[string]any{"ok": rep.OK, "checked": checked, "failed": failed, "summary": rep.Summary, "report": truncateStr(rep.Text, 8000), "checks": results})
+	a.emit("verify", map[string]any{"ok": rep.OK && !unreviewed, "checked": checked, "failed": failed, "unreviewed": unreviewed, "summary": rep.Summary, "report": truncateStr(rep.Text, 8000), "checks": results})
 	// the progress file keeps what was verified and what was not
 	if failed > 0 {
 		var bad []string
@@ -300,7 +311,9 @@ func (a *Agent) auditOutcome(id int64, outcome string) {
 const reviewPrompt = `You review a code change against acceptance criteria. Be strict but fair; judge only what the diff shows.
 Respond with ONE JSON object: {"pass": boolean, "issues": [string]} — issues must be concrete and actionable.`
 
-func (a *Agent) reviewDiff(ctx context.Context, criteria []string) (bool, string) {
+// reviewDiff asks a model whether the change meets the criteria. An error
+// means there was no review: the call failed or its answer could not be read.
+func (a *Agent) reviewDiff(ctx context.Context, criteria []string) (bool, string, error) {
 	d := a.env.Changes.Diff()
 	if len(d) > 40000 {
 		d = d[:40000] + "\n… (diff truncated)"
@@ -308,19 +321,19 @@ func (a *Agent) reviewDiff(ctx context.Context, criteria []string) (bool, string
 	user := "Acceptance criteria:\n- " + strings.Join(criteria, "\n- ") + "\n\nDiff:\n" + d
 	out, err := a.auxCall(ctx, "review", []llm.Message{{Role: "system", Content: reviewPrompt}, {Role: "user", Content: user}}, 600)
 	if err != nil {
-		return true, ""
+		return false, "", fmt.Errorf("the review call failed: %w", err)
 	}
 	var r struct {
 		Pass   bool     `json:"pass"`
 		Issues []string `json:"issues"`
 	}
 	if err := decodeJSONObject(out, &r); err != nil {
-		return true, ""
+		return false, "", fmt.Errorf("the reviewer's answer could not be read: %w", err)
 	}
 	if r.Pass {
-		return true, "reviewer: acceptance criteria met"
+		return true, "reviewer: acceptance criteria met", nil
 	}
-	return false, "reviewer issues:\n- " + strings.Join(r.Issues, "\n- ")
+	return false, "reviewer issues:\n- " + strings.Join(r.Issues, "\n- "), nil
 }
 
 const reflectPrompt = `You are the reflection step of a coding agent that learns across runs.

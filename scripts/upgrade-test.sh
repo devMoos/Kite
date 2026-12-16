@@ -31,10 +31,20 @@ if [ -n "${GH_TOKEN:-}" ]; then auth=(-H "Authorization: Bearer $GH_TOKEN"); fi
 
 tags=("$@")
 if [ ${#tags[@]} -eq 0 ]; then
-  while IFS= read -r t; do tags+=("$t"); done < <(
-    curl -fsSL "${auth[@]}" "https://api.github.com/repos/$repo/releases?per_page=100" |
-      grep -o '"tag_name": *"[^"]*"' | sed 's/.*"\([^"]*\)"$/\1/' | sort -V
-  )
+  # the list comes in pages of 100; read them all, or the oldest releases
+  # would drop out of the test without a word once there are more
+  all=""
+  page=1
+  while [ "$page" -le 50 ]; do
+    json="$(curl -fsSL "${auth[@]}" "https://api.github.com/repos/$repo/releases?per_page=100&page=$page")"
+    got="$(grep -o '"tag_name": *"[^"]*"' <<<"$json" | sed 's/.*"\([^"]*\)"$/\1/' || true)"
+    if [ -z "$got" ]; then break; fi
+    all="$all$got"$'\n'
+    page=$((page + 1))
+  done
+  while IFS= read -r t; do
+    if [ -n "$t" ]; then tags+=("$t"); fi
+  done < <(printf '%s' "$all" | sort -V)
 fi
 if [ ${#tags[@]} -eq 0 ]; then echo "no releases found" >&2; exit 2; fi
 

@@ -107,7 +107,7 @@ export interface KiteEventDataMap {
     merged_prompt_tokens?: number;
   };
   compact: { tokens_before: number; tokens_after: number; messages_before: number; messages_after: number };
-  verify: { ok: boolean; checked: number; failed: number; summary: string; report: string; checks?: { name: string; ok: boolean }[] };
+  verify: { ok: boolean; checked: number; failed: number; unreviewed?: boolean; summary: string; report: string; checks?: { name: string; ok: boolean }[] };
   /** Parallel writers' files merged into the workspace through the policy gate. */
   merge: {
     wave: number;

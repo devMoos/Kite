@@ -102,18 +102,12 @@ func (s *Server) machineAction(w http.ResponseWriter, r *http.Request) {
 	name := sandbox.BoxName(sess.ID)
 	state, _ := sandbox.BoxState(name)
 	if req.Action == "sleep" || req.Action == "reset" {
-		s.mu.Lock()
-		rn := s.runs[sess.ID]
-		s.mu.Unlock()
-		if rn != nil {
-			rn.mu.Lock()
-			busy := rn.busy
-			rn.mu.Unlock()
-			if busy {
-				writeErr(w, 409, "a task is running in this machine; cancel it first")
-				return
-			}
+		release, ok := s.holdMachine(sess.ID)
+		if !ok {
+			writeErr(w, 409, "a task is running in this machine; cancel it first")
+			return
 		}
+		defer release()
 	}
 	switch req.Action {
 	case "sleep":
@@ -146,6 +140,35 @@ func (s *Server) machineAction(w http.ResponseWriter, r *http.Request) {
 		Summary: req.Action + " " + name, Decision: "allow", Reason: "asked in the dashboard or over the API", DecidedBy: by})
 	state, _ = sandbox.BoxState(name)
 	writeJSON(w, 200, map[string]any{"ok": true, "state": state})
+}
+
+// holdMachine keeps turns from starting in a session until release is
+// called, and reports false when one is running already. The check and the
+// hold are one step under the server's lock, the same lock start takes, so
+// no turn can begin between the check and the sleep or reset that follows.
+// The locks are not held while the machine is stopped: that can take seconds.
+func (s *Server) holdMachine(sessionID string) (release func(), ok bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if rn := s.runs[sessionID]; rn != nil {
+		rn.mu.Lock()
+		busy := rn.busy
+		rn.mu.Unlock()
+		if busy {
+			return nil, false
+		}
+	}
+	if s.machineOps == nil {
+		s.machineOps = map[string]int{}
+	}
+	s.machineOps[sessionID]++
+	return func() {
+		s.mu.Lock()
+		if s.machineOps[sessionID]--; s.machineOps[sessionID] <= 0 {
+			delete(s.machineOps, sessionID)
+		}
+		s.mu.Unlock()
+	}, true
 }
 
 // listMachines lists every session's machine, for an administrator of the

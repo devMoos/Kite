@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -129,5 +130,87 @@ func TestSchedules(t *testing.T) {
 	}
 	if got := fmt.Sprint(seen); got != "[GET /schedules POST /schedules PATCH /schedules/nightly POST /schedules/nightly/run DELETE /schedules/nightly]" {
 		t.Fatalf("routes: %s", got)
+	}
+}
+
+func TestSignInAndMachines(t *testing.T) {
+	var seen []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]string
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		b, _ := json.Marshal(body)
+		seen = append(seen, r.Method+" "+r.URL.Path+" "+string(b)+" "+r.Header.Get("Authorization"))
+		switch r.Method + " " + r.URL.Path {
+		case "POST /auth/password/login":
+			if body["password"] != "correct horse" {
+				w.WriteHeader(401)
+				fmt.Fprint(w, `{"error":"wrong email or password"}`)
+				return
+			}
+			fmt.Fprint(w, `{"token":"kses_1","email":"ann@example.com","hours":168}`)
+		case "GET /sessions/ses_1/machine":
+			fmt.Fprint(w, `{"own":true,"isolation":"container","name":"kite-ses_1","state":"running","image":"kite-box","memory":"2g","cpus":"2","sleeps_in_seconds":1700,"memory_used_bytes":1048576}`)
+		case "GET /sessions/ses_2/machine":
+			fmt.Fprint(w, `{"own":false,"isolation":"auto"}`)
+		case "POST /sessions/ses_1/machine":
+			if body["action"] == "reset" {
+				w.WriteHeader(409)
+				fmt.Fprint(w, `{"error":"a task is running in this machine; cancel it first"}`)
+				return
+			}
+			fmt.Fprint(w, `{"ok":true,"state":"asleep"}`)
+		case "GET /machines":
+			fmt.Fprint(w, `{"own":true,"memory":"2g","machines":[{"name":"kite-ses_1","session_id":"ses_1","title":"fix","workspace":"/w","state":"running","memory_used_bytes":1048576}]}`)
+		default:
+			fmt.Fprint(w, `{"ok":true}`)
+		}
+	}))
+	defer srv.Close()
+	ctx := context.Background()
+
+	if _, err := New(srv.URL, "").SignIn(ctx, "ann@example.com", "wrong"); err == nil {
+		t.Fatal("a wrong password signed in")
+	} else if e, ok := err.(*Error); !ok || e.Status != 401 || e.Message != "wrong email or password" {
+		t.Fatalf("error: %#v", err)
+	}
+	in, err := New(srv.URL, "").SignIn(ctx, "ann@example.com", "correct horse")
+	if err != nil || in.Token != "kses_1" || in.Email != "ann@example.com" || in.Hours != 168 {
+		t.Fatalf("sign-in: %+v %v", in, err)
+	}
+	c := New(srv.URL, in.Token)
+	if err := c.ChangePassword(ctx, "correct horse", "battery staple"); err != nil {
+		t.Fatal(err)
+	}
+	m, err := c.Machine(ctx, "ses_1")
+	if err != nil || !m.Own || m.Name != "kite-ses_1" || m.State != "running" || m.CPUs != "2" || m.SleepsInSeconds != 1700 || m.MemoryUsedBytes != 1048576 {
+		t.Fatalf("machine: %+v %v", m, err)
+	}
+	if m, err := c.Machine(ctx, "ses_2"); err != nil || m.Own || m.Isolation != "auto" {
+		t.Fatalf("no machine: %+v %v", m, err)
+	}
+	if state, err := c.MachineAction(ctx, "ses_1", "sleep"); err != nil || state != "asleep" {
+		t.Fatalf("sleep: %q %v", state, err)
+	}
+	if _, err := c.MachineAction(ctx, "ses_1", "reset"); err == nil {
+		t.Fatal("a refused reset must be an error")
+	} else if e, ok := err.(*Error); !ok || e.Status != 409 {
+		t.Fatalf("error: %#v", err)
+	}
+	list, err := c.Machines(ctx)
+	if err != nil || !list.Own || list.Memory != "2g" || len(list.Machines) != 1 || list.Machines[0].SessionID != "ses_1" {
+		t.Fatalf("machines: %+v %v", list, err)
+	}
+	want := []string{
+		`POST /auth/password/login {"email":"ann@example.com","password":"wrong"} Bearer`,
+		`POST /auth/password/login {"email":"ann@example.com","password":"correct horse"} Bearer`,
+		`POST /auth/password/change {"current":"correct horse","new":"battery staple"} Bearer kses_1`,
+		`GET /sessions/ses_1/machine null Bearer kses_1`,
+		`GET /sessions/ses_2/machine null Bearer kses_1`,
+		`POST /sessions/ses_1/machine {"action":"sleep"} Bearer kses_1`,
+		`POST /sessions/ses_1/machine {"action":"reset"} Bearer kses_1`,
+		`GET /machines null Bearer kses_1`,
+	}
+	if fmt.Sprint(seen) != fmt.Sprint(want) {
+		t.Fatalf("requests:\n%s\nwant:\n%s", strings.Join(seen, "\n"), strings.Join(want, "\n"))
 	}
 }
