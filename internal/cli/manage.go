@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"syscall"
 	"runtime"
 	"strconv"
 	"strings"
@@ -1026,7 +1027,18 @@ func cmdServe(ctx context.Context, app *App, args []string) error {
 		if err != nil {
 			return err
 		}
-		fmt.Printf("created API key %q (shown once, store it safely):\n\n  %s\n\n", k.Name, token)
+		if fi, serr := os.Stdout.Stat(); serr == nil && fi.Mode()&os.ModeCharDevice != 0 {
+			fmt.Printf("created API key %q (shown once, store it safely):\n\n  %s\n\n", k.Name, token)
+		} else {
+			// Not a terminal: the output goes to a log (the journal of a
+			// service), which is no place for a key. It is left in a file
+			// only the owner reads.
+			p := filepath.Join(app.Dir, "first-api-key.txt")
+			if werr := os.WriteFile(p, []byte(token+"\n"), 0o600); werr != nil {
+				return fmt.Errorf("save the first API key: %w", werr)
+			}
+			fmt.Printf("created API key %q; it is in %s (read it, then delete the file)\n", k.Name, p)
+		}
 	}
 	srv := server.New(agent.Deps{Config: app.Cfg, Store: app.Store, Vault: app.Vault, KiteDir: app.Dir})
 	srv.StartBackground(ctx)
@@ -1045,7 +1057,9 @@ func cmdServe(ctx context.Context, app *App, args []string) error {
 		fmt.Println(line)
 	}
 	sig := make(chan os.Signal, 1)
-	signal.Notify(sig, os.Interrupt)
+	// a service manager ends a service with SIGTERM: the runs are cancelled
+	// and saved the same way as with Ctrl+C
+	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
 	go func() {
 		select {
 		case <-sig:

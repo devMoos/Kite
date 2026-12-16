@@ -409,7 +409,7 @@ func build(ctx context.Context, deps Deps, sess *store.Session, ws *sandbox.Work
 		Exec: &sandbox.Executor{Workspace: ws, Timeout: time.Duration(cfg.Policy.CommandTimeoutSec) * time.Second,
 			MaxOutput: cfg.Policy.MaxOutputBytes, Isolation: cfg.Sandbox.Isolation, Writable: cfg.Sandbox.Writable,
 			AllowNetwork: engine.NetworkEnabled(), Redactor: a.redact, Hidden: []string{deps.KiteDir},
-			Box: sess.ID, BoxImage: cfg.Sandbox.Image, BoxMemory: cfg.Sandbox.Memory, BoxCPUs: cfg.Sandbox.CPUs},
+			Box: boxOwner(sess), BoxImage: cfg.Sandbox.Image, BoxMemory: cfg.Sandbox.Memory, BoxCPUs: cfg.Sandbox.CPUs},
 		Changes:   tools.NewChangeTracker(ws),
 		Plan:      &tools.Plan{},
 		Memory:    a.mem,
@@ -1221,4 +1221,14 @@ func (a *Agent) limitTools(defs []llm.ToolDef) []llm.ToolDef {
 		return out
 	}
 	return defs
+}
+
+// boxOwner is the session whose machine a session's commands run in: its
+// own, or for a subagent its parent's, so that a subagent leaves no machine
+// of its own behind.
+func boxOwner(sess *store.Session) string {
+	if sess.ParentID != "" {
+		return sess.ParentID
+	}
+	return sess.ID
 }

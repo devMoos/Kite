@@ -1,6 +1,8 @@
 package server
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -306,7 +308,17 @@ func (s *Server) deliver(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"ok": true, "ignored": true})
 		return
 	}
-	if d.ID != "" && !s.hooks.seen.First(name+"/"+d.ID, now) {
+	// A delivery starts one run. Its id alone does not say that: some
+	// services put the id in a header their signature does not cover, so the
+	// same signed delivery sent again under a new id would pass. What was
+	// signed is remembered as well: the body with every signature header.
+	sum := sha256.New()
+	for _, hn := range []string{"X-Hub-Signature-256", "X-Slack-Signature", "X-Slack-Request-Timestamp", "Stripe-Signature", "X-Kite-Signature", "X-Kite-Timestamp"} {
+		sum.Write([]byte(r.Header.Get(hn) + "\n"))
+	}
+	sum.Write(body)
+	signed := name + "/signed/" + hex.EncodeToString(sum.Sum(nil))
+	if (d.ID != "" && !s.hooks.seen.First(name+"/"+d.ID, now)) || !s.hooks.seen.First(signed, now) {
 		logIt(hookLog{Result: "duplicate"})
 		writeJSON(w, 200, map[string]any{"ok": true, "duplicate": true})
 		return

@@ -2,7 +2,7 @@
 # Sets up Kite on a fresh Ubuntu server: Docker, a machine image for agents,
 # Kite as a service behind Caddy (HTTPS), and the first account.
 #
-#   sudo KITE_HOST=kite.example.com KITE_VERSION=v0.3.47 \
+#   sudo KITE_HOST=kite.example.com KITE_VERSION=v0.3.48 \
 #        KITE_ADMIN_EMAIL=you@example.com KITE_ADMIN_PASSWORD_FILE=/root/kite-admin-password \
 #        bash setup-vm.sh
 #
@@ -97,17 +97,37 @@ ${KITE_HOST} {
 	# would show no progress: streams go through as they are
 	@pages not header Accept *text/event-stream*
 	encode @pages zstd gzip
+	header Strict-Transport-Security "max-age=31536000"
 	reverse_proxy 127.0.0.1:7878 {
 		flush_interval -1
 	}
 }
 CADDY
 
-systemctl daemon-reload
-systemctl enable -q docker caddy kite
-systemctl restart kite
-systemctl reload caddy || systemctl restart caddy
+# Machines of agents must not reach the cloud's metadata service (it hands
+# out the VM's identity) or the platform's agent endpoints. Name lookups go
+# to the same platform address over UDP and stay open.
+cat > /etc/systemd/system/kite-firewall.service <<'UNIT'
+[Unit]
+Description=Keep the machines of Kite's agents away from the cloud's metadata service
+After=docker.service
+Requires=docker.service
 
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'iptables -C DOCKER-USER -d 169.254.169.254 -j REJECT 2>/dev/null || iptables -I DOCKER-USER -d 169.254.169.254 -j REJECT; iptables -C DOCKER-USER -p tcp -d 168.63.129.16 -j REJECT 2>/dev/null || iptables -I DOCKER-USER -p tcp -d 168.63.129.16 -j REJECT'
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+
+systemctl daemon-reload
+systemctl enable -q docker caddy kite kite-firewall
+systemctl restart kite-firewall
+
+# The account is made before the server first starts: a server that starts
+# with no key at all makes one for itself, and that key has no owner here.
 if [ -n "${KITE_ADMIN_EMAIL:-}" ] && [ -n "${KITE_ADMIN_PASSWORD_FILE:-}" ] && [ -f "$KITE_ADMIN_PASSWORD_FILE" ]; then
   if ! sudo -u kite -H env KITE_HOME=/home/kite/.kite kite users list | grep -q "^${KITE_ADMIN_EMAIL} "; then
     KITE_NEW_PASSWORD="$(cat "$KITE_ADMIN_PASSWORD_FILE")" \
@@ -115,6 +135,9 @@ if [ -n "${KITE_ADMIN_EMAIL:-}" ] && [ -n "${KITE_ADMIN_PASSWORD_FILE:-}" ] && [
   fi
   shred -u "$KITE_ADMIN_PASSWORD_FILE" 2>/dev/null || rm -f "$KITE_ADMIN_PASSWORD_FILE"
 fi
+
+systemctl restart kite
+systemctl reload caddy || systemctl restart caddy
 
 for i in $(seq 1 30); do curl -fsS http://127.0.0.1:7878/api/health && break; sleep 1; done
 echo

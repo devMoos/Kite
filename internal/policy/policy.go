@@ -245,7 +245,10 @@ func (e *Engine) grantKeys(a Action) []string {
 	case KindWrite:
 		var keys []string
 		for _, p := range a.Paths {
-			if _, inside, err := e.ws.Resolve(p); err != nil || !inside || e.protected(p) {
+			// a protected file and the file that says how work is checked
+			// are approved one at a time: "always" for a neighbour in the
+			// same directory does not reach them
+			if _, inside, err := e.ws.Resolve(p); err != nil || !inside || e.protected(p) || filepath.ToSlash(e.ws.Rel(p)) == ProjectFile {
 				keys = append(keys, "write="+p)
 				continue
 			}
@@ -448,6 +451,11 @@ func argvInfo(argv []string, display string) ShellInfo {
 func (e *Engine) evalParsed(command string, info ShellInfo, noShell bool) Verdict {
 	if e.mode == ReadOnly {
 		return deny("permission mode is read-only: commands cannot run")
+	}
+	if e.noWrite != "" {
+		if why := writesFiles(info); why != "" {
+			return deny(e.noWrite + " works read-only and does not change files (" + why + "); report what should change instead")
+		}
 	}
 	if e.ownMachine {
 		segs := make([]Segment, len(info.Segments))
@@ -891,3 +899,48 @@ func dedupe(in []string) []string {
 func allow(r string) Verdict { return Verdict{Decision: Allow, Reason: r} }
 func deny(r string) Verdict  { return Verdict{Decision: Deny, Reason: r} }
 func ask(r string) Verdict   { return Verdict{Decision: Ask, Reason: r} }
+
+// fileWriters are the programs whose job is to change files.
+var fileWriters = map[string]bool{"rm": true, "rmdir": true, "mv": true, "cp": true, "tee": true, "touch": true, "mkdir": true,
+	"chmod": true, "chown": true, "ln": true, "truncate": true, "dd": true, "install": true, "patch": true, "unlink": true, "shred": true,
+	"del": true, "erase": true, "move": true, "copy": true, "ren": true, "rename": true, "set-content": true, "add-content": true,
+	"out-file": true, "remove-item": true, "move-item": true, "copy-item": true, "new-item": true}
+
+// writesFiles says why a command plainly changes files ("" if it does not
+// look like it): a redirect into a file, a program that writes, an editor
+// working in place, or git changing the tree. It is what holds an agent that
+// works read-only to its word in the shell as well; it is a rule about
+// intent, not a wall, and the sandbox still bounds what a command can reach.
+func writesFiles(info ShellInfo) string {
+	for _, s := range info.Segments {
+		if len(s.Words) == 0 {
+			continue
+		}
+		for _, rd := range s.Redirects {
+			if rd != "/dev/null" && !strings.EqualFold(rd, "nul") && !strings.HasPrefix(rd, "&") {
+				return "it redirects to or from a file"
+			}
+		}
+		name := strings.TrimSuffix(strings.ToLower(CommandName(s.Words[0])), ".exe")
+		if name == "sudo" && len(s.Words) > 1 {
+			name = strings.ToLower(CommandName(s.Words[1]))
+		}
+		if fileWriters[name] {
+			return name + " changes files"
+		}
+		if name == "sed" || name == "perl" || name == "ruby" {
+			for _, w := range s.Words[1:] {
+				if strings.HasPrefix(w, "-i") || (strings.HasPrefix(w, "-") && !strings.HasPrefix(w, "--") && strings.Contains(w, "i") && name == "sed") || w == "--in-place" {
+					return name + " edits files in place"
+				}
+			}
+		}
+		if name == "git" && len(s.Words) > 1 {
+			switch s.Words[1] {
+			case "add", "commit", "checkout", "restore", "reset", "clean", "apply", "am", "merge", "rebase", "pull", "stash", "mv", "rm", "switch", "cherry-pick", "revert", "push", "tag", "init", "clone":
+				return "git " + s.Words[1] + " changes the project"
+			}
+		}
+	}
+	return ""
+}
