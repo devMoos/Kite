@@ -88,9 +88,13 @@ uid="$1"; gid="$2"
 mkdir -p /tmp/.kite-run && chmod 1777 /tmp/.kite-run
 if [ "$uid" != 0 ]; then
   if ! grep -q "^[^:]*:[^:]*:$uid:" /etc/passwd; then
-    grep -q "^[^:]*:[^:]*:$gid:" /etc/group || echo "agent:x:$gid:" >> /etc/group
-    echo "agent:x:$uid:$gid:agent:/home/agent:/bin/bash" >> /etc/passwd
-    mkdir -p /home/agent && chown "$uid:$gid" /home/agent
+    grep -q "^[^:]*:[^:]*:$gid:" /etc/group || groupadd -g "$gid" agent 2>/dev/null || echo "agent:x:$gid:" >> /etc/group
+    # a full account: sudo refuses a user the account database does not know
+    if ! useradd -u "$uid" -g "$gid" -m -s /bin/bash agent 2>/dev/null; then
+      echo "agent:x:$uid:$gid:agent:/home/agent:/bin/bash" >> /etc/passwd
+      if [ -f /etc/shadow ]; then echo "agent:*:19000:0:99999:7:::" >> /etc/shadow; fi
+      mkdir -p /home/agent && chown "$uid:$gid" /home/agent
+    fi
   fi
   if [ -d /etc/sudoers.d ]; then
     echo "#$uid ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/kite && chmod 440 /etc/sudoers.d/kite
@@ -272,6 +276,26 @@ func StopIdleBoxes(idle time.Duration) {
 		}
 		l.Unlock()
 	}
+}
+
+// AdoptBoxes counts the machines that already run (left by a server that
+// ended without stopping them) as used now, so that StopIdleBoxes stops
+// them too once nobody uses them.
+func AdoptBoxes() {
+	if _, err := exec.LookPath(boxCLI()); err != nil {
+		return
+	}
+	out, err := boxDo(20*time.Second, "ps", "--filter", "label="+boxLabel, "--format", "{{.Names}}")
+	if err != nil {
+		return
+	}
+	boxMu.Lock()
+	for _, name := range strings.Fields(out) {
+		if _, ok := boxUsed[name]; !ok {
+			boxUsed[name] = time.Now()
+		}
+	}
+	boxMu.Unlock()
 }
 
 // StopBoxes stops every machine Kite made (when the server ends).

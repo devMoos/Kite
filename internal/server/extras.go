@@ -262,6 +262,7 @@ func (s *Server) StartBackground(ctx context.Context) {
 	if s.deps.Config.Sandbox.Isolation == sandbox.IsolationContainer {
 		// a machine nobody uses is stopped; it wakes with the next command
 		go func() {
+			sandbox.AdoptBoxes()
 			t := time.NewTicker(5 * time.Minute)
 			defer t.Stop()
 			for {

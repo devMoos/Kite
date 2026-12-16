@@ -358,6 +358,9 @@ func build(ctx context.Context, deps Deps, sess *store.Session, ws *sandbox.Work
 	if err != nil {
 		return nil, err
 	}
+	// in a machine of its own a command may become root: it reaches
+	// nothing of this computer
+	engine.InOwnMachine(cfg.Sandbox.Isolation == sandbox.IsolationContainer)
 	project, err := config.LoadProject(ws.Root)
 	if err != nil {
 		return nil, fmt.Errorf("read .kite/project.yaml: %w", err)

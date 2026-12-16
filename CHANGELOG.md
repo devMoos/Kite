@@ -4,6 +4,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.3.45] - 2026-12-16
+
+### Fixed
+
+- Under `sandbox.isolation: container` an agent can use `sudo` and `doas` in its own machine. The deny rules against them refused every such command, so nothing could be installed there. The command behind `sudo` is judged by all other rules as if it stood alone. The user of a machine is now a full account there, which `sudo` requires.
+
 ## [0.3.44] - 2026-12-15
 
 ### Added
@@ -483,7 +489,8 @@ The first published release.
 - **SDKs.** Go client in `pkg/client`; TypeScript SDK `@devmoos/kite-sdk`.
 - **Distribution.** Binaries for Linux, macOS and Windows (amd64, arm64); `kite.exe` with icon, version information and manifest; install scripts for shell and PowerShell; container image `ghcr.io/devmoos/kite`.
 
-[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.44...HEAD
+[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.45...HEAD
+[0.3.45]: https://github.com/devmoos/kite/compare/v0.3.44...v0.3.45
 [0.3.44]: https://github.com/devmoos/kite/compare/v0.3.43...v0.3.44
 [0.3.43]: https://github.com/devmoos/kite/compare/v0.3.42...v0.3.43
 [0.3.42]: https://github.com/devmoos/kite/compare/v0.3.41...v0.3.42
