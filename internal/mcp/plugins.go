@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
 
@@ -152,36 +153,53 @@ func (m *Manifest) Validate() error {
 // PluginDir returns the plugin manifest directory.
 func PluginDir(kiteDir string) string { return filepath.Join(kiteDir, "plugins") }
 
-// LoadManifests reads all installed manifests.
+// LoadManifests reads all installed manifests. One that cannot be read or
+// is not valid is an error.
 func LoadManifests(kiteDir string) ([]*Manifest, error) {
-	dir := PluginDir(kiteDir)
-	entries, err := os.ReadDir(dir)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
+	out, bad, err := LoadUsableManifests(kiteDir)
 	if err != nil {
 		return nil, err
 	}
-	var out []*Manifest
+	if len(bad) > 0 {
+		return nil, bad[0]
+	}
+	return out, nil
+}
+
+// LoadUsableManifests reads the installed manifests and leaves out those
+// that cannot be read or are not valid, so that one broken file does not
+// take every other app with it. bad says what was left out and why.
+func LoadUsableManifests(kiteDir string) (out []*Manifest, bad []error, err error) {
+	dir := PluginDir(kiteDir)
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil, nil
+	}
+	if err != nil {
+		return nil, nil, err
+	}
 	for _, e := range entries {
 		if e.IsDir() || !(strings.HasSuffix(e.Name(), ".yaml") || strings.HasSuffix(e.Name(), ".yml")) {
 			continue
 		}
 		data, err := os.ReadFile(filepath.Join(dir, e.Name()))
 		if err != nil {
-			return nil, err
+			bad = append(bad, err)
+			continue
 		}
 		var m Manifest
 		if err := yaml.Unmarshal(data, &m); err != nil {
-			return nil, fmt.Errorf("%s: %w", e.Name(), err)
+			bad = append(bad, fmt.Errorf("%s: %w", e.Name(), err))
+			continue
 		}
 		if err := m.Validate(); err != nil {
-			return nil, fmt.Errorf("%s: %w", e.Name(), err)
+			bad = append(bad, fmt.Errorf("%s: %w", e.Name(), err))
+			continue
 		}
 		out = append(out, &m)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
-	return out, nil
+	return out, bad, nil
 }
 
 // SaveManifest installs or updates a manifest.
@@ -577,7 +595,7 @@ func (p *pluginTool) Run(parent context.Context, env *tools.Env, args json.RawMe
 	}
 	text := res.Text
 	if env != nil && env.MaxOutput > 0 && len(text) > env.MaxOutput {
-		text = text[:env.MaxOutput] + "\n… [plugin output truncated]"
+		text = cutText(text, env.MaxOutput) + "\n… [plugin output truncated]"
 	}
 	if res.IsError {
 		return text, errors.New("plugin tool reported an error")
@@ -588,9 +606,21 @@ func (p *pluginTool) Run(parent context.Context, env *tools.Env, args json.RawMe
 func compact(raw json.RawMessage, max int) string {
 	s := strings.Join(strings.Fields(string(raw)), " ")
 	if len(s) > max {
-		s = s[:max] + "…"
+		s = cutText(s, max) + "…"
 	}
 	return s
+}
+
+// cutText is at most n bytes of s, not splitting a character: half a
+// character is not valid UTF-8, and a provider may refuse the whole request.
+func cutText(s string, n int) string {
+	if n >= len(s) {
+		return s
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
 }
 
 // toolName is the name an app's tool has for the model. Providers cap tool

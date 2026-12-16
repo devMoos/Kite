@@ -672,3 +672,56 @@ export interface AddScheduleRequest {
   budget_usd?: number;
   disabled?: boolean;
 }
+
+/** Answer to `POST /auth/password/login`. */
+export interface SignInResponse {
+  /** Used like an API key for later requests ("kses_…"). */
+  token: string;
+  email: string;
+  /** How long the sign-in lasts. */
+  hours: number;
+}
+
+/** `GET /sessions/{id}/machine`: where a session's commands run. */
+export interface Machine {
+  /** False on a server whose sessions have no machine of their own; then only `isolation` is set. */
+  own: boolean;
+  isolation: string;
+  name?: string;
+  /** `none`: no command has run yet. A machine that is asleep wakes with the next command. */
+  state?: "running" | "asleep" | "none";
+  image?: string;
+  memory?: string;
+  cpus?: string;
+  /** Sent for a running machine. */
+  sleeps_in_seconds?: number;
+  /** Sent for a running machine. */
+  memory_used_bytes?: number;
+}
+
+/** `sleep` stops the machine and keeps what was installed; `wake` starts it again; `reset` removes it. */
+export type MachineAction = "sleep" | "wake" | "reset";
+
+/** Answer to `POST /sessions/{id}/machine`. */
+export interface MachineActionResponse {
+  ok: boolean;
+  state: "running" | "asleep" | "none";
+}
+
+/** One entry of `GET /machines`. */
+export interface SessionMachine {
+  name: string;
+  session_id: string;
+  title: string;
+  workspace: string;
+  state: "running" | "asleep";
+  memory_used_bytes?: number;
+}
+
+/** `GET /machines`. */
+export interface MachinesResponse {
+  own: boolean;
+  /** The memory limit of one machine. */
+  memory?: string;
+  machines: SessionMachine[];
+}

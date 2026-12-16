@@ -40,6 +40,9 @@ type Server struct {
 	// apiRoutes are the patterns registered behind the key check, in order
 	apiRoutes []string
 	runs      map[string]*run
+	// machineOps counts, per session, the sleeps and resets of its machine
+	// that are under way; no turn starts while one is
+	machineOps map[string]int
 	// tracer sends traces of runs to a collector; nil when none is configured
 	tracer  *otlp.Exporter
 	broker  *broker
@@ -373,11 +376,16 @@ func validMode(m string) bool {
 }
 
 func (s *Server) start(rn *run, task string) bool {
+	// The server's lock is held until the turn is marked as running, so a
+	// sleep or reset of the machine sees either no turn or this one.
+	s.mu.Lock()
 	rn.mu.Lock()
-	if rn.busy {
+	if rn.busy || s.machineOps[rn.agent.Session().ID] > 0 {
 		rn.mu.Unlock()
+		s.mu.Unlock()
 		return false
 	}
+	s.mu.Unlock()
 	ctx, cancel := context.WithCancel(context.Background())
 	rn.busy, rn.cancel = true, cancel
 	rn.turns++

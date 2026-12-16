@@ -23,6 +23,11 @@ import type {
   WhatIfResponse,
   TrajectoryReport,
   ApiKey,
+  Machine,
+  MachineAction,
+  MachineActionResponse,
+  MachinesResponse,
+  SignInResponse,
   ApprovalDecision,
   ApprovalRequest,
   ApprovalResponse,
@@ -477,6 +482,39 @@ export class KiteClient {
   /** `POST /keys/{id}/revoke`: by id or prefix. Throws KiteError 409 for the key making the request. */
   revokeKey(idOrPrefix: string): Promise<RevokeKeyResponse> {
     return this.request("POST", `/keys/${seg(idOrPrefix)}/revoke`);
+  }
+
+  // ---------- sign-in with a password ----------
+
+  /**
+   * `POST /auth/password/login`: signs in to an account made with `kite users add`. No key is needed.
+   * The `token` is used like an API key (`new KiteClient({ baseUrl, apiKey: token })`); this client's own key is not changed.
+   * Throws KiteError 401 for a wrong email or password, 429 after too many failed tries.
+   */
+  signIn(email: string, password: string): Promise<SignInResponse> {
+    return this.request("POST", "/auth/password/login", { body: { email, password } });
+  }
+
+  /** `POST /auth/password/change`: a new password for the signed-in account. `apiKey` must be the token of `signIn`. The account's other sign-ins end. */
+  changePassword(current: string, next: string): Promise<{ ok: boolean }> {
+    return this.request("POST", "/auth/password/change", { body: { current, new: next } });
+  }
+
+  // ---------- machines ----------
+
+  /** `GET /sessions/{id}/machine`: where the session's commands run. */
+  machine(id: string): Promise<Machine> {
+    return this.request("GET", `/sessions/${seg(id)}/machine`);
+  }
+
+  /** `POST /sessions/{id}/machine`: sleep, wake or reset the session's machine. Throws KiteError 409 while a task runs in it, or when there is no machine. */
+  machineAction(id: string, action: MachineAction): Promise<MachineActionResponse> {
+    return this.request("POST", `/sessions/${seg(id)}/machine`, { body: { action } });
+  }
+
+  /** `GET /machines`: every session's machine. Needs an admin key. */
+  machines(): Promise<MachinesResponse> {
+    return this.request("GET", "/machines");
   }
 
   /** `GET /memory`: persistent memory entries for a project. */

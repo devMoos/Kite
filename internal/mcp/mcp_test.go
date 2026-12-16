@@ -53,7 +53,11 @@ func fakeServer() {
 				// calls that a deadlock and exits instead of hanging
 				time.Sleep(time.Hour)
 			}
-			result = map[string]any{"protocolVersion": ProtocolVersion, "serverInfo": map[string]any{"name": "fake", "version": "1"}, "capabilities": map[string]any{"tools": map[string]any{}}}
+			proto := ProtocolVersion
+			if v := os.Getenv("KITE_FAKE_PROTO"); v != "" {
+				proto = v
+			}
+			result = map[string]any{"protocolVersion": proto, "serverInfo": map[string]any{"name": "fake", "version": "1"}, "capabilities": map[string]any{"tools": map[string]any{}}}
 		case "tools/list":
 			result = map[string]any{"tools": []any{
 				map[string]any{"name": "echo", "description": "echo text", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"text": map[string]any{"type": "string"}}}},

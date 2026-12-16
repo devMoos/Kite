@@ -14,7 +14,9 @@ import (
 	"github.com/devmoos/kite/internal/connect"
 	"github.com/devmoos/kite/internal/llm"
 	"github.com/devmoos/kite/internal/policy"
+	"github.com/devmoos/kite/internal/proof"
 	"github.com/devmoos/kite/internal/skills"
+	"github.com/devmoos/kite/internal/store"
 	"github.com/devmoos/kite/internal/tools"
 )
 
@@ -155,7 +157,41 @@ func (a *Agent) skillList() []skills.Skill {
 	if a.opts.Subagent {
 		return nil
 	}
-	return skills.Load(a.ws.Root, a.deps.KiteDir)
+	return a.provenSkills(skills.Load(a.ws.Root, a.deps.KiteDir))
+}
+
+// provenSkills leaves out, when proof is on, the skills that were put
+// forward for proof and are not admitted as they stand now. A skill nobody
+// put forward stays: proof is asked of a skill, not assumed.
+func (a *Agent) provenSkills(list []skills.Skill) []skills.Skill {
+	if !a.deps.Config.Proof.Enabled || len(list) == 0 {
+		return list
+	}
+	all, err := a.deps.Store.ListProofs(context.Background(), a.ws.Root)
+	if err != nil {
+		return list
+	}
+	standing := map[string]store.Proof{}
+	for _, p := range all {
+		if p.Kind == store.ProofSkill {
+			standing[p.Ref] = p
+		}
+	}
+	if len(standing) == 0 {
+		return list
+	}
+	out := make([]skills.Skill, 0, len(list))
+	for _, s := range list {
+		p, put := standing[s.Name]
+		if put {
+			body, err := skills.Body(s)
+			if err != nil || !proof.Served(p.State) || p.ContentHash != proof.Hash([]byte(body)) {
+				continue
+			}
+		}
+		out = append(out, s)
+	}
+	return out
 }
 
 type useSkill struct{ a *Agent }
@@ -184,7 +220,7 @@ func (u useSkill) Run(ctx context.Context, env *tools.Env, raw json.RawMessage) 
 	if err := json.Unmarshal(raw, &args); err != nil {
 		return "", err
 	}
-	list := skills.Load(u.a.ws.Root, u.a.deps.KiteDir)
+	list := u.a.provenSkills(skills.Load(u.a.ws.Root, u.a.deps.KiteDir))
 	var names []string
 	for _, s := range list {
 		names = append(names, s.Name)

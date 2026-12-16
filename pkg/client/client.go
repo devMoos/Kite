@@ -317,3 +317,81 @@ func (c *Client) RunSchedule(ctx context.Context, name string) (string, error) {
 func (c *Client) RemoveSchedule(ctx context.Context, name string) error {
 	return c.do(ctx, http.MethodDelete, "/schedules/"+url.PathEscape(name), nil, nil)
 }
+
+// SignIn is the answer to a sign-in with an email and a password. Token is
+// used like an API key: client.New(url, signIn.Token). It ends after Hours.
+type SignIn struct {
+	Token string `json:"token"`
+	Email string `json:"email"`
+	Hours int    `json:"hours"`
+}
+
+// SignIn signs in to an account of the server (made with `kite users add`).
+// The client's own key is not needed for it and is not changed.
+func (c *Client) SignIn(ctx context.Context, email, password string) (*SignIn, error) {
+	var out SignIn
+	return &out, c.do(ctx, http.MethodPost, "/auth/password/login", map[string]string{"email": email, "password": password}, &out)
+}
+
+// ChangePassword gives the signed-in account a new password. The client's
+// key must be the token of a sign-in with a password; the account's other
+// sign-ins end.
+func (c *Client) ChangePassword(ctx context.Context, current, new string) error {
+	return c.do(ctx, http.MethodPost, "/auth/password/change", map[string]string{"current": current, "new": new}, nil)
+}
+
+// Machine says where a session's commands run. Own is false on a server
+// whose sessions have no machine of their own; then only Isolation is set.
+type Machine struct {
+	Own       bool   `json:"own"`
+	Isolation string `json:"isolation"`
+	Name      string `json:"name,omitempty"`
+	State     string `json:"state,omitempty"` // running, asleep or none
+	Image     string `json:"image,omitempty"`
+	Memory    string `json:"memory,omitempty"`
+	CPUs      string `json:"cpus,omitempty"`
+	// SleepsInSeconds and MemoryUsedBytes are sent for a running machine.
+	SleepsInSeconds int   `json:"sleeps_in_seconds,omitempty"`
+	MemoryUsedBytes int64 `json:"memory_used_bytes,omitempty"`
+}
+
+// SessionMachine is one entry of the list of machines.
+type SessionMachine struct {
+	Name            string `json:"name"`
+	SessionID       string `json:"session_id"`
+	Title           string `json:"title"`
+	Workspace       string `json:"workspace"`
+	State           string `json:"state"` // running or asleep
+	MemoryUsedBytes int64  `json:"memory_used_bytes,omitempty"`
+}
+
+// Machines is the answer to GET /machines. Memory is the limit of one machine.
+type Machines struct {
+	Own      bool             `json:"own"`
+	Memory   string           `json:"memory,omitempty"`
+	Machines []SessionMachine `json:"machines"`
+}
+
+// Machine returns where a session's commands run.
+func (c *Client) Machine(ctx context.Context, sessionID string) (*Machine, error) {
+	var out Machine
+	return &out, c.do(ctx, http.MethodGet, "/sessions/"+url.PathEscape(sessionID)+"/machine", nil, &out)
+}
+
+// MachineAction puts a session's machine to sleep, wakes it or resets it
+// (action "sleep", "wake" or "reset") and returns its state afterwards. The
+// server answers 409 while a task runs in it, and when sessions have no
+// machine of their own.
+func (c *Client) MachineAction(ctx context.Context, sessionID, action string) (string, error) {
+	var out struct {
+		State string `json:"state"`
+	}
+	err := c.do(ctx, http.MethodPost, "/sessions/"+url.PathEscape(sessionID)+"/machine", map[string]string{"action": action}, &out)
+	return out.State, err
+}
+
+// Machines lists every session's machine. It needs an admin key.
+func (c *Client) Machines(ctx context.Context) (*Machines, error) {
+	var out Machines
+	return &out, c.do(ctx, http.MethodGet, "/machines", nil, &out)
+}

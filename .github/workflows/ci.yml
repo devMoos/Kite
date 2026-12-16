@@ -96,6 +96,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The base images are public. A runner that comes signed in to Docker
+      # Hub with credentials that no longer work cannot pull them at all, so
+      # they are pulled without a sign-in.
+      - run: docker logout || true
       - run: docker build --build-arg VERSION=ci --build-arg COMMIT=${{ github.sha }} -t kite:ci .
       # the image starts the server and answers the health check
       - run: |

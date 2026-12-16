@@ -399,6 +399,7 @@ func build(ctx context.Context, deps Deps, sess *store.Session, ws *sandbox.Work
 	}
 	a.redact = vault.NewRedactor(secretValues...)
 	a.mem = memory.New(deps.Store, ws.Root, sess.ID)
+	a.mem.ProofOnly = deps.Config.Proof.Enabled
 	a.foresightMode = opts.Foresight
 	if a.foresightMode == "" {
 		a.foresightMode = "risky"
@@ -424,7 +425,7 @@ func build(ctx context.Context, deps Deps, sess *store.Session, ws *sandbox.Work
 	a.env.Ask = a.askUser
 	a.env.Verify = func(ctx context.Context) (string, bool, error) {
 		rep := a.verify(ctx)
-		return rep.Text, rep.OK, nil
+		return rep.Text, rep.OK && !rep.Unreviewed, nil
 	}
 
 	all := tools.Builtins()
@@ -455,7 +456,11 @@ func build(ctx context.Context, deps Deps, sess *store.Session, ws *sandbox.Work
 	// Apps start in the background: a slow or broken one must not hold up the
 	// session. Their tools join the registry when they are ready.
 	if !opts.NoPlugins && parent == nil && deps.KiteDir != "" {
-		manifests, err := mcp.LoadManifests(deps.KiteDir)
+		// a manifest that is not valid is reported and left out; the others start
+		manifests, bad, err := mcp.LoadUsableManifests(deps.KiteDir)
+		for _, b := range bad {
+			a.emit("warning", map[string]any{"message": "plugins: skipped " + b.Error()})
+		}
 		if err != nil {
 			a.emit("warning", map[string]any{"message": "plugins: " + err.Error()})
 		} else if len(manifests) > 0 {
@@ -901,6 +906,7 @@ func (a *Agent) run(ctx context.Context, input string) (*Result, error) {
 			a.to(StateCancelled, "cancelled by user")
 			return res, err
 		}
+		a.refreshDailySpend(ctx)
 		if over, why := a.budget.snapshot().Exceeded(); over {
 			a.to(StateFailed, why)
 			return res, fmt.Errorf("stopped: %s", why)
@@ -954,7 +960,7 @@ func (a *Agent) run(ctx context.Context, input string) (*Result, error) {
 				a.to(StateVerify, "model reports completion")
 				rep := a.verify(ctx)
 				res.VerifyReport = rep.Text
-				res.Verified = rep.OK && rep.Checked > 0
+				res.Verified = rep.OK && rep.Checked > 0 && !rep.Unreviewed
 				if res.Verified {
 					if err := a.finish(StateDone, rep.Summary); err != nil {
 						res.Verified = false
@@ -963,7 +969,8 @@ func (a *Agent) run(ctx context.Context, input string) (*Result, error) {
 					return res, nil
 				}
 				if rep.OK {
-					// Nothing failed because nothing was checked. That is not a verification.
+					// Nothing failed because nothing was checked, or the review
+					// could not run. That is not a verification.
 					a.emit("verify_vacuous", map[string]any{"reason": rep.Summary})
 					if err := a.finish(StateUnverified, rep.Summary); err != nil {
 						res.Verified = false

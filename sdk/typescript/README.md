@@ -73,6 +73,8 @@ Failed requests throw `KiteError` with `status`, the server's `message`, and `re
 | `trajectory(id)` | `GET /sessions/{id}/trajectory`: re-check the run's invariants |
 | `models()`, `plugins()` | `GET /models`, `GET /plugins` |
 | `listKeys()`, `createKey(name)`, `revokeKey(idOrPrefix)` | `GET /keys`, `POST /keys`, `POST /keys/{id}/revoke` |
+| `signIn(email, password)`, `changePassword(current, next)` | `POST /auth/password/login`, `POST /auth/password/change` |
+| `machine(id)`, `machineAction(id, "sleep" \| "wake" \| "reset")`, `machines()` | `GET /sessions/{id}/machine`, `POST /sessions/{id}/machine`, `GET /machines` |
 | `memory(workspace)` | `GET /memory` |
 | `files(workspace, q)` | `GET /files` |
 

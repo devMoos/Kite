@@ -19,12 +19,14 @@ import (
 	"math"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/devmoos/kite/internal/config"
+	"github.com/devmoos/kite/internal/proof"
 	"github.com/devmoos/kite/internal/store"
 )
 
@@ -53,6 +55,9 @@ type Memory struct {
 	st        *store.Store
 	workspace string
 	sessionID string
+	// ProofOnly keeps a lesson a run learned out of the prompt until it is
+	// admitted (see package proof), and puts new lessons forward for it.
+	ProofOnly bool
 }
 
 // New returns the memory for a workspace.
@@ -159,6 +164,11 @@ func (m *Memory) Brief(ctx context.Context, task string) (string, []int64, error
 	if err != nil {
 		return "", nil, err
 	}
+	if m.ProofOnly {
+		if lessons, err = m.proven(ctx, lessons); err != nil {
+			return "", nil, err
+		}
+	}
 	sort.SliceStable(lessons, func(i, j int) bool { return lessons[i].Score > lessons[j].Score })
 	if len(lessons) > 12 {
 		lessons = lessons[:12]
@@ -198,6 +208,30 @@ func (m *Memory) Brief(ctx context.Context, task string) (string, []int64, error
 	return sb.String(), used, nil
 }
 
+// proven leaves out the lessons that were put forward for proof and are not
+// admitted as they stand. A lesson that was never put forward (one a person
+// wrote, or one from before proof was turned on) stays.
+func (m *Memory) proven(ctx context.Context, lessons []store.Memory) ([]store.Memory, error) {
+	all, err := m.st.ListProofs(ctx, m.workspace)
+	if err != nil {
+		return nil, err
+	}
+	standing := map[string]store.Proof{}
+	for _, p := range all {
+		if p.Kind == store.ProofLesson {
+			standing[p.Ref] = p
+		}
+	}
+	out := lessons[:0:0]
+	for _, l := range lessons {
+		p, put := standing[strconv.FormatInt(l.ID, 10)]
+		if !put || (proof.Served(p.State) && p.ContentHash == proof.Hash([]byte(l.Content))) {
+			out = append(out, l)
+		}
+	}
+	return out, nil
+}
+
 // RecordEpisode stores a finished run and the lessons reflected from it, linked in the graph.
 // It also reinforces (success) or weakens (failure) the lessons that were in the prompt.
 func (m *Memory) RecordEpisode(ctx context.Context, summary string, success bool, lessons []string, usedLessons []int64) error {
@@ -215,6 +249,12 @@ func (m *Memory) RecordEpisode(ctx context.Context, summary string, success bool
 			return err
 		}
 		_ = m.st.LinkMemories(ctx, epID, id, "learned")
+		if m.ProofOnly {
+			// what a run taught itself is a candidate until it is proven
+			if _, err := m.st.ProposeProof(ctx, m.workspace, store.ProofLesson, strconv.FormatInt(id, 10), proof.Hash([]byte(l))); err != nil {
+				return err
+			}
+		}
 	}
 	delta := 0.2
 	if !success {

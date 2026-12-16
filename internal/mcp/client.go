@@ -29,12 +29,19 @@ var SupportedVersions = []string{ProtocolVersion, "2025-03-26", "2024-11-05"}
 // Negotiate picks the revision to answer an initialize request with: the
 // client's when Kite supports it, otherwise Kite's own, as the protocol asks.
 func Negotiate(client string) string {
-	for _, v := range SupportedVersions {
-		if v == client {
-			return v
-		}
+	if supported(client) {
+		return client
 	}
 	return ProtocolVersion
+}
+
+func supported(version string) bool {
+	for _, v := range SupportedVersions {
+		if v == version {
+			return true
+		}
+	}
+	return false
 }
 
 // Tool is a tool exposed by an MCP server.
@@ -157,6 +164,12 @@ func (c *Client) handshake(ctx context.Context) error {
 	}, &initRes)
 	if err != nil {
 		return err
+	}
+	// The server answers with the revision it will speak. One Kite does not
+	// know is refused here, as the protocol asks, instead of failing later in
+	// some call. A server that names none is taken to agree with the request.
+	if v := initRes.ProtocolVersion; v != "" && !supported(v) {
+		return fmt.Errorf("the server speaks MCP protocol version %q, which Kite does not support (Kite supports %s)", v, strings.Join(SupportedVersions, ", "))
 	}
 	c.ServerName = initRes.ServerInfo.Name
 	if c.remote != nil {

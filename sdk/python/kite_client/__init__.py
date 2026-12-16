@@ -22,7 +22,7 @@ import urllib.request
 from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 __all__ = ["Kite", "KiteError"]
-__version__ = "0.3.48"
+__version__ = "0.3.49"
 
 
 class KiteError(Exception):
@@ -232,6 +232,47 @@ class Kite:
     def set_key_budget(self, id_or_prefix: str, usd_per_day: float) -> Dict[str, Any]:
         """POST /keys/{id}/budget: the most a key's runs may spend in a day; 0 removes the limit."""
         return self._request("POST", "/keys/%s/budget" % _seg(id_or_prefix), body={"budget_usd_daily": usd_per_day})
+
+    # ---------- sign-in with a password ----------
+
+    def sign_in(self, email: str, password: str) -> Dict[str, Any]:
+        """POST /auth/password/login: {"token": "kses_...", "email": ..., "hours": ...}.
+
+        For an account made with ``kite users add``. No key is needed. The
+        token is used like an API key: Kite(url, api_key=answer["token"]).
+        This client's own key is not changed. KiteError 401 for a wrong email
+        or password, 429 after too many failed tries.
+        """
+        return self._request("POST", "/auth/password/login", body={"email": email, "password": password})
+
+    def change_password(self, current: str, new: str) -> Dict[str, Any]:
+        """POST /auth/password/change: a new password for the signed-in account.
+
+        api_key must be the token of sign_in(). The account's other sign-ins end.
+        """
+        return self._request("POST", "/auth/password/change", body={"current": current, "new": new})
+
+    # ---------- machines ----------
+
+    def machine(self, session_id: str) -> Dict[str, Any]:
+        """GET /sessions/{id}/machine: where the session's commands run.
+
+        {"own": True, "name", "state": "running" | "asleep" | "none", ...} on a
+        server with a machine per session, {"own": False, "isolation"} elsewhere.
+        """
+        return self._request("GET", "/sessions/%s/machine" % _seg(session_id))
+
+    def machine_action(self, session_id: str, action: str) -> Dict[str, Any]:
+        """POST /sessions/{id}/machine: action is "sleep", "wake" or "reset".
+
+        Answers {"ok": True, "state": ...}. KiteError 409 while a task runs in
+        the machine (sleep, reset) or when there is no machine.
+        """
+        return self._request("POST", "/sessions/%s/machine" % _seg(session_id), body={"action": action})
+
+    def list_machines(self) -> Dict[str, Any]:
+        """GET /machines: {"own", "memory", "machines": [...]}, every session's machine. Needs an admin key."""
+        return self._request("GET", "/machines")
 
     # ---------- everything else ----------
 
