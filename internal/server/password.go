@@ -4,6 +4,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/devmoos/kite/internal/store"
@@ -12,14 +13,80 @@ import (
 // Sign-in with an email and a password, for the dashboard of a Kite that
 // runs on a server. Accounts are made on the server with `kite users add`;
 // nobody can register over the network. A sign-in gets the same kind of
-// token as a sign-in with an identity provider: it lives in this process's
-// memory and ends after passwordHours or when the server restarts.
+// token as a sign-in with an identity provider, but it is kept in the store
+// (as a hash), so it lasts passwordHours whether or not the server restarts
+// in between. Changing the password ends the account's other sign-ins.
 
 const passwordHours = 7 * 24
 
 func (s *Server) passwordInfo(w http.ResponseWriter, r *http.Request) {
 	n, _ := s.deps.Store.CountPasswords(r.Context())
-	writeJSON(w, 200, map[string]any{"enabled": n > 0})
+	out := map[string]any{"enabled": n > 0}
+	// with its own sign-in token, the dashboard learns whose account it is
+	if k := s.passwordAccount(r); k != nil {
+		out["email"] = strings.TrimPrefix(k.Name, "user:")
+		out["role"] = k.Role
+	}
+	writeJSON(w, 200, out)
+}
+
+// passwordAccount is the account of a request that carries the token of a
+// sign-in with a password (nil for every other request).
+func (s *Server) passwordAccount(r *http.Request) *store.APIKey {
+	tok := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !strings.HasPrefix(tok, "kses_") {
+		return nil
+	}
+	k := s.signedIn(r.Context(), tok)
+	if k == nil || k.CreatedBy != store.PasswordOwner {
+		return nil
+	}
+	return k
+}
+
+// passwordChange gives the signed-in account a new password. It asks for the
+// current one again, so a token someone else got hold of cannot lock the
+// owner out, and it ends the account's other sign-ins.
+func (s *Server) passwordChange(w http.ResponseWriter, r *http.Request) {
+	ip := "ip:" + s.clientIP(r)
+	if !s.failed.has(ip) {
+		w.Header().Set("Retry-After", "30")
+		writeErr(w, 429, "too many failed attempts; wait and try again")
+		return
+	}
+	k := s.passwordAccount(r)
+	if k == nil {
+		s.failed.allow(ip)
+		writeErr(w, 401, "sign in with your email and password first")
+		return
+	}
+	var req struct {
+		Current string `json:"current"`
+		New     string `json:"new"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
+		writeErr(w, 400, "send {\"current\": ..., \"new\": ...}")
+		return
+	}
+	email := strings.TrimPrefix(k.Name, "user:")
+	if id, ok := s.deps.Store.CheckPassword(r.Context(), email, req.Current); !ok || id != k.ID {
+		s.failed.allow(ip)
+		s.signinAudit(r, email, "deny", "password change: wrong current password", store.PasswordOwner)
+		writeErr(w, 403, "the current password is wrong")
+		return
+	}
+	if req.New == req.Current {
+		writeErr(w, 400, "the new password is the same as the current one")
+		return
+	}
+	if err := s.deps.Store.SetPassword(r.Context(), k.ID, email, req.New); err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	tok := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+	_ = s.deps.Store.DeleteSignins(r.Context(), k.ID, tok)
+	s.signinAudit(r, email, "allow", "password changed", store.PasswordOwner)
+	writeJSON(w, 200, map[string]any{"ok": true})
 }
 
 func (s *Server) passwordLogin(w http.ResponseWriter, r *http.Request) {
@@ -54,18 +121,9 @@ func (s *Server) passwordLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	tok := "kses_" + hex.EncodeToString([]byte(randomToken(24)))
-	st := &s.oidc
-	st.mu.Lock()
-	if st.signins == nil {
-		st.signins = map[string]oidcSignin{}
+	if err := s.deps.Store.SaveSignin(r.Context(), tok, keyID, store.PasswordOwner, time.Now().Add(passwordHours*time.Hour)); err != nil {
+		writeErr(w, 500, "the sign-in could not be saved")
+		return
 	}
-	now := time.Now()
-	for k, v := range st.signins {
-		if now.After(v.expires) {
-			delete(st.signins, k)
-		}
-	}
-	st.signins[tok] = oidcSignin{keyID: keyID, owner: store.PasswordOwner, expires: now.Add(passwordHours * time.Hour)}
-	st.mu.Unlock()
 	writeJSON(w, 200, map[string]any{"token": tok, "email": email, "hours": passwordHours})
 }

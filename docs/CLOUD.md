@@ -21,7 +21,7 @@ kite users password you@example.com
 kite users remove ann@example.com
 ```
 
-Accounts are made on the server only; nobody can register over the network. A password is stored as a PBKDF2-SHA256 hash with its own salt. A sign-in lasts seven days or until the server restarts, and every sign-in, refusal and sign-out is in the audit log. Failed sign-ins are counted per address, like requests with a wrong key.
+Accounts are made on the server only; nobody can register over the network. A password is stored as a PBKDF2-SHA256 hash with its own salt. A sign-in lasts seven days, also across restarts and updates of the server (the database keeps only a hash of its token), and every sign-in, refusal, sign-out and password change is in the audit log. An account changes its own password in the dashboard under Settings (`POST /auth/password/change` with `{current, new}` and the sign-in's token); that, like `kite users password`, ends the account's other sign-ins. Failed sign-ins are counted per address, like requests with a wrong key.
 
 With at least one account the dashboard asks for an email and a password; the API key form stays one click away.
 
@@ -52,7 +52,7 @@ az vm create -g kite -n kite --image Ubuntu2404 --size Standard_B2s \
   --public-ip-address-dns-name <a-name-of-yours>
 az vm open-port -g kite -n kite --port 80,443 --priority 900
 # on the VM (ssh azureuser@<a-name-of-yours>.westeurope.cloudapp.azure.com):
-sudo KITE_HOST=<a-name-of-yours>.westeurope.cloudapp.azure.com KITE_VERSION=v0.3.45 \
+sudo KITE_HOST=<a-name-of-yours>.westeurope.cloudapp.azure.com KITE_VERSION=v0.3.46 \
      KITE_ADMIN_EMAIL=you@example.com KITE_ADMIN_PASSWORD_FILE=/root/kite-admin-password \
      bash setup-vm.sh
 ```

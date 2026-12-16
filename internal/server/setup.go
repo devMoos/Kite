@@ -41,6 +41,41 @@ func (s *Server) deleteSession(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"deleted": true})
 }
 
+// machineIdle is how long a session's machine may sit unused before the
+// server stops it.
+const machineIdle = 30 * time.Minute
+
+// sessionMachine says where the commands of a session run: in a machine of
+// its own (and whether that is running) or on the server itself.
+func (s *Server) sessionMachine(w http.ResponseWriter, r *http.Request) {
+	sess, err := s.deps.Store.GetSession(r.Context(), r.PathValue("id"))
+	if err != nil {
+		notFoundOr(w, err)
+		return
+	}
+	cfg := s.deps.Config.Sandbox
+	if cfg.Isolation != sandbox.IsolationContainer {
+		writeJSON(w, 200, map[string]any{"own": false, "isolation": cfg.Isolation})
+		return
+	}
+	name := sandbox.BoxName(sess.ID)
+	state, idle := sandbox.BoxState(name)
+	image := cfg.Image
+	if image == "" {
+		image = sandbox.DefaultBoxImage
+	}
+	out := map[string]any{"own": true, "isolation": cfg.Isolation, "name": name, "state": state, "image": image,
+		"memory": cfg.Memory, "cpus": cfg.CPUs}
+	if state == "running" {
+		left := machineIdle - idle
+		if left < 0 {
+			left = 0
+		}
+		out["sleeps_in_seconds"] = int(left.Seconds())
+	}
+	writeJSON(w, 200, out)
+}
+
 // ---------- setup: model providers and agent settings ----------
 //
 // The dashboard's Settings page. Reading needs an API key; every change is

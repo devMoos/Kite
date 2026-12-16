@@ -4,6 +4,23 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.3.46] - 2026-12-16
+
+### Added
+
+- An account changes its own password in the dashboard, under Settings (`POST /auth/password/change`). It asks for the current password, and ends the account's other sign-ins; so do `kite users password` and `kite users remove`.
+- `GET /sessions/{id}/machine`, and a line in a task's Stats: whether the session's own machine is running, asleep or not made yet, and when it goes to sleep.
+
+### Changed
+
+- A sign-in with a password lasts its seven days across restarts and updates of the server. The database keeps a hash of the token, not the token.
+- The image of an agent's machine keeps the package index, so `sudo apt-get install` works without `apt-get update` first.
+
+### Fixed
+
+- Behind the HTTPS front that `scripts/azure/setup-vm.sh` sets up, the dashboard showed no progress of a task: the event stream was compressed and held back until it ended. Streams now go through as they are.
+- A prediction of what a command will do was cut off after 300 tokens for long commands, could not be read, and in a critical task that asked a person each time. It has room for 700 now.
+
 ## [0.3.45] - 2026-12-16
 
 ### Fixed
@@ -489,7 +506,8 @@ The first published release.
 - **SDKs.** Go client in `pkg/client`; TypeScript SDK `@devmoos/kite-sdk`.
 - **Distribution.** Binaries for Linux, macOS and Windows (amd64, arm64); `kite.exe` with icon, version information and manifest; install scripts for shell and PowerShell; container image `ghcr.io/devmoos/kite`.
 
-[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.45...HEAD
+[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.46...HEAD
+[0.3.46]: https://github.com/devmoos/kite/compare/v0.3.45...v0.3.46
 [0.3.45]: https://github.com/devmoos/kite/compare/v0.3.44...v0.3.45
 [0.3.44]: https://github.com/devmoos/kite/compare/v0.3.43...v0.3.44
 [0.3.43]: https://github.com/devmoos/kite/compare/v0.3.42...v0.3.43

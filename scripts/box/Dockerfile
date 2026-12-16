@@ -12,6 +12,8 @@ RUN apt-get update \
       build-essential pkg-config make cmake \
       python3 python3-pip python3-venv \
       nodejs npm golang-go \
-      ripgrep jq unzip zip xz-utils sqlite3 \
- && rm -rf /var/lib/apt/lists/*
+      ripgrep jq unzip zip xz-utils sqlite3
+# The package index stays in the image, so `sudo apt-get install <name>` works
+# at once; after a while a package may have moved, and then `sudo apt-get
+# update` first.
 CMD ["sleep", "infinity"]

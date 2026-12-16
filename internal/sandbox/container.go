@@ -298,6 +298,30 @@ func AdoptBoxes() {
 	boxMu.Unlock()
 }
 
+// BoxState says whether the machine with this name is "running", "asleep"
+// (stopped; it wakes with the next command) or "none" (not made yet, or
+// removed), and how long ago a command last went into it (0: not since this
+// server started).
+func BoxState(name string) (state string, idle time.Duration) {
+	if _, err := exec.LookPath(boxCLI()); err != nil {
+		return "none", 0
+	}
+	out, err := boxDo(10*time.Second, "inspect", "-f", "{{.State.Running}}", name)
+	if err != nil {
+		return "none", 0
+	}
+	if strings.TrimSpace(out) != "true" {
+		return "asleep", 0
+	}
+	boxMu.Lock()
+	t, ok := boxUsed[name]
+	boxMu.Unlock()
+	if ok {
+		idle = time.Since(t)
+	}
+	return "running", idle
+}
+
 // StopBoxes stops every machine Kite made (when the server ends).
 func StopBoxes() {
 	if _, err := exec.LookPath(boxCLI()); err != nil {

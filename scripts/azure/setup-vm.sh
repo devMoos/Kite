@@ -2,7 +2,7 @@
 # Sets up Kite on a fresh Ubuntu server: Docker, a machine image for agents,
 # Kite as a service behind Caddy (HTTPS), and the first account.
 #
-#   sudo KITE_HOST=kite.example.com KITE_VERSION=v0.3.45 \
+#   sudo KITE_HOST=kite.example.com KITE_VERSION=v0.3.46 \
 #        KITE_ADMIN_EMAIL=you@example.com KITE_ADMIN_PASSWORD_FILE=/root/kite-admin-password \
 #        bash setup-vm.sh
 #
@@ -93,7 +93,10 @@ UNIT
 
 cat > /etc/caddy/Caddyfile <<CADDY
 ${KITE_HOST} {
-	encode zstd gzip
+	# a compressed event stream is held back until it ends, and the dashboard
+	# would show no progress: streams go through as they are
+	@pages not header Accept *text/event-stream*
+	encode @pages zstd gzip
 	reverse_proxy 127.0.0.1:7878 {
 		flush_interval -1
 	}

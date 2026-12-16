@@ -56,6 +56,11 @@ Respond with ONE JSON object only:
 // a critical task an action nobody could forecast does not run on its own.
 func (a *Agent) failsClosed() bool { return a.spec != nil && a.spec.Critical }
 
+// foresightTokens is the room a prediction gets. A prediction cut off in the
+// middle cannot be read, and in a critical task that stops for a person, so
+// the room is generous: a long command makes for a long sentence.
+const foresightTokens = 700
+
 // foresee asks a cheap model to simulate the action. It returns nil when the
 // model failed or answered with nothing usable.
 func (a *Agent) foresee(ctx context.Context, act policy.Action) *Prediction {
@@ -69,7 +74,7 @@ func (a *Agent) foresee(ctx context.Context, act policy.Action) *Prediction {
 	}
 	desc, _ := json.Marshal(act)
 	user := fmt.Sprintf("Task goal: %s\nOpen plan steps: %s\nWorkspace: %s\nProposed action: %s", goal, strings.Join(plan, "; "), a.ws.Root, desc)
-	out, err := a.auxCall(ctx, "foresight", []llm.Message{{Role: "system", Content: foresightPrompt}, {Role: "user", Content: user}}, 300)
+	out, err := a.auxCall(ctx, "foresight", []llm.Message{{Role: "system", Content: foresightPrompt}, {Role: "user", Content: user}}, foresightTokens)
 	if err != nil {
 		a.emit("foresight", map[string]any{"action": act.Summary, "failed": err.Error()})
 		return nil

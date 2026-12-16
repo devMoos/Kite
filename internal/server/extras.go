@@ -271,7 +271,7 @@ func (s *Server) StartBackground(ctx context.Context) {
 					sandbox.StopBoxes()
 					return
 				case <-t.C:
-					sandbox.StopIdleBoxes(30 * time.Minute)
+					sandbox.StopIdleBoxes(machineIdle)
 				}
 			}
 		}()
