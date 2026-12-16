@@ -139,6 +139,9 @@ jobs:
         run: |
           set -eu
           case "$TAG" in v[0-9]*) ;; *) echo "not a release tag: $TAG"; exit 1 ;; esac
+          # the base images are public: pull them without whatever Docker Hub
+          # sign-in the runner came with (one that no longer works stops the pull)
+          docker logout || true
           echo "$TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
           # arm64 emulation for the few package installs in the final stage; Go cross-compiles
           docker run --privileged --rm tonistiigi/binfmt --install arm64
