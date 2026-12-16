@@ -99,6 +99,9 @@ Lists recent sessions, newest change first (`limit` up to 500, default 20). Suba
 ### `GET /sessions/{id}`
 Returns `{"session": {…}, "busy": true|false}`. `{id}` can be a unique prefix.
 
+### `GET /sessions/{id}/machine`
+Where the session's commands run. On a server with `sandbox.isolation: container`: `{"own": true, "name": "kite-ses_…", "state": "running"|"asleep"|"none", "image", "memory", "cpus", "sleeps_in_seconds"}`. A machine that is asleep wakes with the next command; `none` means no command has run yet. Everywhere else: `{"own": false, "isolation": "auto"}`.
+
 ### `POST /sessions/{id}/messages`
 Sends a follow-up message. The session continues with its full history and memory. Body: `{"content": "now add a test for it"}`. Returns `202 {"accepted": true}`, or `409` if a task is already running.
 

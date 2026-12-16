@@ -2233,3 +2233,17 @@ code, .md code { -webkit-box-decoration-break: clone; box-decoration-break: clon
 .picker-new input { height: 32px; min-width: 0; border-radius: 8px; border: 0; background: var(--surface); color: inherit; box-shadow: 0 0 0 1px var(--line-strong); padding: 0 10px; outline: none; font: inherit; font-size: 13px; }
 .picker-new input:focus { box-shadow: 0 0 0 2px var(--blue); }
 @media (max-width: 620px) { .picker-new { grid-template-columns: 1fr; } }
+
+/* a session's own machine, and the signed-in account */
+.machine-row { display: grid; grid-template-columns: auto minmax(0, auto) minmax(0, 1fr); align-items: center; gap: 2px 8px; margin-bottom: 10px; padding: 8px 10px; border-radius: 8px; background: var(--tray); font-size: 13px; animation: rise .28s ease both; }
+.machine-row b { white-space: nowrap; }
+.machine-row code { justify-self: end; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.machine-row .muted { grid-column: 2 / -1; grid-row: 2; font-size: 12px; }
+.machine-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--line-strong); color: var(--line-strong); transition: background .3s ease; }
+.machine-row.running .machine-dot { background: var(--green); color: var(--green); animation: pulse 2s ease-out infinite; }
+.machine-row.asleep .machine-dot { background: var(--amber); color: var(--amber); animation: breathe 3s ease-in-out infinite; }
+.acct-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.acct-form { display: grid; gap: 10px; max-width: 360px; margin-top: 14px; animation: rise .24s ease both; }
+.acct-form[hidden] { display: none; }
+.acct-actions { display: flex; gap: 8px; }
+@media (prefers-reduced-motion: reduce) { .machine-row, .machine-dot, .acct-form { animation: none !important; } }

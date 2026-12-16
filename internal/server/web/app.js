@@ -2052,6 +2052,24 @@ async function renderSession(id) {
   const trailInv = h("div", { class: "tr-inv" });
   const trailList = h("div", { class: "tr-list" });
   const statGrid = h("div", { class: "stat-grid" });
+  // where the commands run: on a server with a machine per session, say
+  // whether this session's machine is up
+  const machineRow = h("div", { class: "machine-row", hidden: true });
+  let machineAt = 0;
+  const paintMachine = () => {
+    if (Date.now() - machineAt < 15000) return;
+    machineAt = Date.now();
+    api("/sessions/" + id + "/machine").then(m => {
+      if (!m.own) return;
+      const mins = Math.max(1, Math.round((m.sleeps_in_seconds || 0) / 60));
+      const text = m.state === "running" ? "running" + (m.sleeps_in_seconds ? ", sleeps after " + mins + " min unused" : "")
+        : m.state === "asleep" ? "asleep, wakes with the next command" : "starts with the first command";
+      machineRow.className = "machine-row " + m.state;
+      machineRow.replaceChildren(h("span", { class: "machine-dot" }), h("b", {}, "Own machine"),
+        h("code", { class: "faint", "data-tip": "Image " + m.image + (m.memory ? ", " + m.memory + " memory" : "") + (m.cpus ? ", " + m.cpus + " CPUs" : "") }, m.name), h("span", { class: "muted" }, text));
+      machineRow.hidden = false;
+    }).catch(() => {});
+  };
   // what-if: replay this run with one more guard and see what it would have stopped
   const wiIn = h("input", { class: "guard-in", type: "text", placeholder: "Try a guard on this run: no_write:src/**", "aria-label": "Guard to try", spellcheck: "false" });
   const wiOut = h("div", { class: "wi-out", hidden: true });
@@ -2136,6 +2154,7 @@ async function renderSession(id) {
     const c = costData && costData.total;
     const calls = costData && costData.by_model ? costData.by_model.reduce((n, r) => n + (r.calls || 0), 0) : stat.calls;
     const nFiles = files.querySelectorAll(".file").length;
+    paintMachine();
     const cell = (v, k) => h("div", { class: "mini-stat" }, h("div", { class: "v" }, v), h("div", { class: "k" }, k));
     statGrid.replaceChildren(
       cell(c ? usd(c.cost_usd) : "$0.00", "cost"),
@@ -2198,7 +2217,7 @@ async function renderSession(id) {
     dockChip("agents", "users", "Agents", agentsCard),
     dockChip("running", "terminal", "Running", runAppsSec, runProcsSec),
     dockChip("trajectory", "route", "Trajectory", trailHead, trailInv, trailList, whatIf),
-    dockChip("stats", "activity", "Stats", statGrid, costModels,
+    dockChip("stats", "activity", "Stats", machineRow, statGrid, costModels,
       h("div", { class: "s-meta" },
         h("span", { class: "chip", title: s.workspace }, icon("folder"), h("span", { class: "ell" }, base(s.workspace))),
         h("span", { class: "chip" }, icon("sliders"), s.mode),
@@ -3434,10 +3453,44 @@ async function renderSettings() {
         h("span", { class: "faint" }, "scanned " + rel(cat.scanned_at) + (cat.skipped ? " · " + cat.skipped + " non-chat models left out" : ""))),
       list);
   };
+  // an account that signed in with a password can change it here
+  let account = null;
+  if (state.key.startsWith("kses_")) {
+    account = await fetch("/auth/password", { headers: { "Authorization": "Bearer " + state.key } }).then(r => r.json()).then(j => j.email ? j : null).catch(() => null);
+  }
+  const accountCard = (acc) => {
+    const cur = h("input", { type: "password", autocomplete: "current-password", required: true });
+    const nw = h("input", { type: "password", autocomplete: "new-password", required: true, minlength: 10 });
+    const again = h("input", { type: "password", autocomplete: "new-password", required: true, minlength: 10 });
+    const err = h("div", { class: "error-text", role: "alert" });
+    const btn = h("button", { type: "submit", class: "btn primary" }, "Change password");
+    const form = h("form", { class: "acct-form", hidden: true, onsubmit: async (e) => {
+      e.preventDefault();
+      err.textContent = "";
+      if (nw.value !== again.value) { err.textContent = "The two new passwords differ."; again.select(); return; }
+      btn.disabled = true;
+      try {
+        const res = await fetch("/auth/password/change", { method: "POST", headers: { "Content-Type": "application/json", "Authorization": "Bearer " + state.key },
+          body: JSON.stringify({ current: cur.value, new: nw.value }) });
+        const j = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(j.error || "The password was not changed");
+        cur.value = nw.value = again.value = ""; form.hidden = true; open.hidden = false;
+        toast("Password changed. Other devices are signed out.");
+      } catch (ex) { err.textContent = ex.message; } finally { btn.disabled = false; }
+    } },
+      field("Current password", cur), field("New password", nw, "At least 10 characters."), field("New password again", again), err,
+      h("div", { class: "acct-actions" }, btn, h("button", { type: "button", class: "btn ghost", onclick: () => { form.hidden = true; open.hidden = false; } }, "Cancel")));
+    const open = h("button", { type: "button", class: "btn", onclick: () => { form.hidden = false; open.hidden = true; cur.focus(); } }, icon("shield"), "Change password");
+    return h("div", { class: "card rise acct" },
+      h("div", { class: "acct-head" },
+        h("div", {}, h("b", {}, acc.email), h("div", { class: "muted" }, "Signed in with a password · " + acc.role)), open),
+      form);
+  };
   const paint = async () => {
     const d = await api("/setup");
     const cards = [];
     if (d.locked) cards.push(h("div", { class: "card rise" }, h("p", { class: "muted" }, "The vault is locked, so keys cannot be saved. Unlock it on the Secrets page.")));
+    if (account) cards.push(accountCard(account));
 
     // one field for any key: Kite finds the provider and the models
     if (d.local) {

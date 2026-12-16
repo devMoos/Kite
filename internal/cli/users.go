@@ -128,7 +128,11 @@ func cmdUsers(ctx context.Context, app *App, args []string) error {
 		if err := app.Store.SetPassword(ctx, k.ID, pos[0], pw); err != nil {
 			return err
 		}
-		fmt.Println("password changed")
+		// whoever was signed in with the old password is signed out
+		if err := app.Store.DeleteSignins(ctx, k.ID, ""); err != nil {
+			return err
+		}
+		fmt.Println("password changed; the account's sign-ins have ended")
 		return nil
 	case "remove", "rm", "delete":
 		if len(args) != 2 {
@@ -145,6 +149,9 @@ func cmdUsers(ctx context.Context, app *App, args []string) error {
 			return err
 		}
 		if err := app.Store.DeletePassword(ctx, k.ID); err != nil {
+			return err
+		}
+		if err := app.Store.DeleteSignins(ctx, k.ID, ""); err != nil {
 			return err
 		}
 		fmt.Printf("%s can no longer sign in\n", store.NormalEmail(args[1]))

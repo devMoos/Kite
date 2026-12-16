@@ -507,7 +507,12 @@ func (s *Server) signedIn(ctx context.Context, tok string) *store.APIKey {
 	}
 	st.mu.Unlock()
 	if !ok {
-		return nil
+		// a sign-in with a password is in the store, not in this map
+		keyID, owner, found := s.deps.Store.Signin(ctx, tok)
+		if !found {
+			return nil
+		}
+		v = oidcSignin{keyID: keyID, owner: owner}
 	}
 	owner := v.owner
 	if owner == "" {
@@ -551,5 +556,6 @@ func (s *Server) oidcSignout(w http.ResponseWriter, r *http.Request) {
 	s.oidc.mu.Lock()
 	delete(s.oidc.signins, tok)
 	s.oidc.mu.Unlock()
+	_ = s.deps.Store.DeleteSignin(r.Context(), tok)
 	writeJSON(w, 200, map[string]any{"ok": true})
 }

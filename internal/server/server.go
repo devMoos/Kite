@@ -130,6 +130,7 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /auth/oidc/signout", s.oidcSignout)
 	m.HandleFunc("GET /auth/password", s.passwordInfo)
 	m.HandleFunc("POST /auth/password/login", s.passwordLogin)
+	m.HandleFunc("POST /auth/password/change", s.passwordChange)
 	m.HandleFunc("POST /hooks/{name}", s.deliver)
 	m.HandleFunc("GET /openapi.json", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, s.openAPI()) })
 	api := func(pattern string, h http.HandlerFunc) {
@@ -139,6 +140,7 @@ func (s *Server) routes() {
 	api("POST /sessions", s.idempotent(s.createSession))
 	api("GET /sessions", s.listSessions)
 	api("GET /sessions/{id}", s.getSession)
+	api("GET /sessions/{id}/machine", s.sessionMachine)
 	api("POST /sessions/{id}/messages", s.postMessage)
 	api("GET /sessions/{id}/events", s.events)
 	api("GET /sessions/{id}/cost", s.sessionCost)
