@@ -399,6 +399,7 @@ func build(ctx context.Context, deps Deps, sess *store.Session, ws *sandbox.Work
 	}
 	a.redact = vault.NewRedactor(secretValues...)
 	a.mem = memory.New(deps.Store, ws.Root, sess.ID)
+	a.mem.ProofOnly = deps.Config.Proof.Enabled
 	a.foresightMode = opts.Foresight
 	if a.foresightMode == "" {
 		a.foresightMode = "risky"

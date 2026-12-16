@@ -20,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/devmoos/kite/internal/proof"
 	"gopkg.in/yaml.v3"
 )
 
@@ -142,6 +143,51 @@ type Agent struct {
 	SlowTTFTMs int `yaml:"slow_ttft_ms,omitempty"`
 }
 
+// Proof decides whether lessons the agent learned from its own runs are
+// used. Off, every lesson goes into the prompt, as before. On, a learned
+// lesson is a candidate until `kite proof admit` shows on a task suite
+// that it helps and breaks nothing; only admitted lessons are used. What a
+// person told the agent (kite feedback, kite memory add) is always used.
+type Proof struct {
+	Enabled bool `yaml:"enabled"`
+	// The rule of an admission. A zero field takes its default.
+	MinPairs       int     `yaml:"min_pairs,omitempty"`
+	MaxPairs       int     `yaml:"max_pairs,omitempty"`
+	Theta1         float64 `yaml:"theta1,omitempty"`
+	Alpha          float64 `yaml:"alpha,omitempty"`
+	Beta           float64 `yaml:"beta,omitempty"`
+	MaxRegressions int     `yaml:"max_regressions,omitempty"`
+	BudgetUSD      float64 `yaml:"budget_usd,omitempty"`
+}
+
+// Rule is the admission rule: the defaults, with what the configuration
+// sets in their place.
+func (p Proof) Rule() proof.Rule {
+	r := proof.DefaultRule()
+	if p.MinPairs > 0 {
+		r.MinPairs = p.MinPairs
+	}
+	if p.MaxPairs > 0 {
+		r.MaxPairs = p.MaxPairs
+	}
+	if p.Theta1 != 0 {
+		r.Theta1 = p.Theta1
+	}
+	if p.Alpha != 0 {
+		r.Alpha = p.Alpha
+	}
+	if p.Beta != 0 {
+		r.Beta = p.Beta
+	}
+	if p.MaxRegressions > 0 {
+		r.MaxRegressions = p.MaxRegressions
+	}
+	if p.BudgetUSD > 0 {
+		r.BudgetUSD = p.BudgetUSD
+	}
+	return r
+}
+
 // Server configures the HTTP API.
 type Server struct {
 	Addr          string `yaml:"addr"`
@@ -237,6 +283,8 @@ type Config struct {
 	App     AppWindow `yaml:"app,omitempty"`
 	Plugins Plugins   `yaml:"plugins"`
 	Audit   Audit     `yaml:"audit,omitempty"`
+	// Proof makes what the agent learns earn its place: see Proof.
+	Proof Proof `yaml:"proof,omitempty"`
 	// Telemetry sends traces of runs to an OpenTelemetry collector.
 	Telemetry Telemetry `yaml:"telemetry,omitempty"`
 	// Tenants are groups of API keys kept apart from the installation and
@@ -514,6 +562,9 @@ func (c *Config) Validate() error {
 		problems = append(problems, "plugins.isolation must be empty or none")
 	}
 	if _, err := c.Server.ProxyNets(); err != nil {
+		problems = append(problems, err.Error())
+	}
+	if err := c.Proof.Rule().Check(); err != nil {
 		problems = append(problems, err.Error())
 	}
 	if c.Telemetry.TracesTo != "" {

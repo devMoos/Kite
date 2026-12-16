@@ -202,6 +202,7 @@ Everything is per user, on your machine: `%AppData%\kite` on Windows, `~/Library
 | [API.md](docs/API.md) | HTTP API |
 | [TOOLS.md](docs/TOOLS.md) | every tool with its permission kind; skills, hooks, apps |
 | [HARNESS.md](docs/HARNESS.md) | the 17 layers around the model, `kite harness`, the superagent |
+| [PROOF.md](docs/PROOF.md) | learned lessons and skills are used only once a task suite shows they help: `kite proof` |
 | [CONNECTIONS.md](docs/CONNECTIONS.md) | service APIs, tokens, OAuth, writing a provider |
 | [SECRETS.md](docs/SECRETS.md) | the vault and how tasks use a secret unseen |
 | [MCP.md](docs/MCP.md) · [BOTS.md](docs/BOTS.md) | Kite in your editor; chat bots |

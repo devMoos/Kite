@@ -198,6 +198,10 @@ var migrations = []migration{
 		_, err := s.db.Exec(schemaSignins)
 		return err
 	}},
+	{"proofs", func(s *Store) error {
+		_, err := s.db.Exec(schemaProofs)
+		return err
+	}},
 }
 
 // SchemaVersion is the schema this binary reads and writes.
