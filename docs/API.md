@@ -14,7 +14,7 @@ Every endpoint below needs `Authorization: Bearer <key>`. The only exceptions ar
 
 **Workspaces.** A workspace passed to the API (`POST /sessions`, `/files`, `/memory`, `/guards`, `/skills`) must be inside one of `server.workspace_roots`. When that list is empty, it is the home directory of the user running the server. Anything else is `400`. Symbolic links are resolved first.
 
-**Failed sign-ins.** Requests without a valid key are counted per client address (30 a minute); past that the address gets `429` before any key is checked.
+**Failed sign-ins.** Requests without a valid key are counted per client address (30 a minute); past that the address gets `429` before any key is checked. A request is counted before its key or password is checked and uncounted when it is good, so requests sent at once are limited like requests sent in a row. Wrong passwords are also counted per account, whatever address they come from: ten, then one more every 30 seconds; past that the account gets `429`, also for the right password, until the count runs down.
 
 **Tenants.** A key can belong to a tenant, named in `config.yaml` and given directories of its own:
 

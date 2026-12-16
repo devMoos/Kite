@@ -69,8 +69,13 @@ func (s *Server) passwordChange(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	email := strings.TrimPrefix(k.Name, "user:")
-	if id, ok := s.deps.Store.CheckPassword(r.Context(), email, req.Current); !ok || id != k.ID {
-		s.failed.allow(ip)
+	id, ok, limited := s.checkPassword(r, email, req.Current)
+	if limited {
+		w.Header().Set("Retry-After", "30")
+		writeErr(w, 429, "too many failed attempts; wait and try again")
+		return
+	}
+	if !ok || id != k.ID {
 		s.signinAudit(r, email, "deny", "password change: wrong current password", store.PasswordOwner)
 		writeErr(w, 403, "the current password is wrong")
 		return
@@ -89,13 +94,35 @@ func (s *Server) passwordChange(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"ok": true})
 }
 
-func (s *Server) passwordLogin(w http.ResponseWriter, r *http.Request) {
-	ip := "ip:" + s.clientIP(r)
-	if !s.failed.has(ip) {
-		w.Header().Set("Retry-After", "30")
-		writeErr(w, 429, "too many failed sign-ins; wait and try again")
-		return
+// checkPassword checks a password with the attempt counted before the slow
+// hash is computed, against the address and against the account, and
+// uncounted when the password is right. Attempts sent all at once therefore
+// cannot each see a count that none of them has added to yet. limited is
+// true when the attempt was refused without being checked.
+func (s *Server) checkPassword(r *http.Request, email, password string) (keyID string, ok, limited bool) {
+	ip, acct := "ip:"+s.clientIP(r), "acct:"+email
+	if !s.failed.allow(ip) {
+		return "", false, true
 	}
+	if !s.guesses.allow(acct) {
+		return "", false, true
+	}
+	// a few hashes at a time: each one is deliberately expensive
+	select {
+	case s.hashing <- struct{}{}:
+		defer func() { <-s.hashing }()
+	case <-r.Context().Done():
+		return "", false, true
+	}
+	keyID, ok = s.deps.Store.CheckPassword(r.Context(), email, password)
+	if ok {
+		s.failed.refund(ip)
+		s.guesses.refund(acct)
+	}
+	return keyID, ok, false
+}
+
+func (s *Server) passwordLogin(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Email    string `json:"email"`
 		Password string `json:"password"`
@@ -105,12 +132,16 @@ func (s *Server) passwordLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	email := store.NormalEmail(req.Email)
-	keyID, ok := s.deps.Store.CheckPassword(r.Context(), email, req.Password)
+	keyID, ok, limited := s.checkPassword(r, email, req.Password)
+	if limited {
+		w.Header().Set("Retry-After", "30")
+		writeErr(w, 429, "too many failed sign-ins; wait and try again")
+		return
+	}
 	if ok && !s.deps.Store.APIKeyActive(r.Context(), keyID) {
 		ok = false
 	}
 	if !ok {
-		s.failed.allow(ip)
 		s.signinAudit(r, email, "deny", "wrong email or password", store.PasswordOwner)
 		writeErr(w, 401, "wrong email or password")
 		return

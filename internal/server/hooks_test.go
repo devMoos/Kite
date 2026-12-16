@@ -124,6 +124,12 @@ func TestWebhookStartsARunOnlyWhenSigned(t *testing.T) {
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "duplicate") {
 		t.Errorf("repeated delivery: %d %s", rec.Code, rec.Body)
 	}
+	// and so does the same signed delivery under an id it did not have: the
+	// id is in a header the signature does not cover
+	rec = send(s, "POST", "/hooks/gh", "", remote, hooks.Sign(h, body, now, "issues", "d3-again"), body)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "duplicate") {
+		t.Errorf("a delivery replayed under a new id: %d %s", rec.Code, rec.Body)
+	}
 	// the session records which delivery started it
 	deadline := time.Now().Add(5 * time.Second)
 	for {

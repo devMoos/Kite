@@ -3,6 +3,9 @@ on:
   push:
     branches: [main, "claude/**"]
   pull_request:
+# the checks only read the repository
+permissions:
+  contents: read
 jobs:
   test:
     strategy:

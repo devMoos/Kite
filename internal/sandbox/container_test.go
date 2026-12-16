@@ -21,14 +21,14 @@ func TestMachineArguments(t *testing.T) {
 	}
 
 	create := strings.Join(e.boxCreateArgs(name), " ")
-	for _, want := range []string{"run -d --name " + name, "-v " + ws.Root + ":" + ws.Root, "--network none", "--memory 2g", "--cpus 1.5", "--label " + boxLabel, " img sleep infinity"} {
+	for _, want := range []string{"run -d --name " + name, "-v " + ws.Root + ":" + ws.Root, "--network none", "--cap-drop NET_RAW", "--cap-drop MKNOD", "--memory 2g", "--cpus 1.5", "--label " + boxLabel, " img sleep infinity"} {
 		if !strings.Contains(create, want) {
 			t.Fatalf("%q is not in: %s", want, create)
 		}
 	}
 	e.AllowNetwork = true
-	if strings.Contains(strings.Join(e.boxCreateArgs(name), " "), "--network") {
-		t.Fatal("a session with a network got none")
+	if with := strings.Join(e.boxCreateArgs(name), " "); strings.Contains(with, "--network none") || !strings.Contains(with, "--network ") {
+		t.Fatalf("a session with a network is not on one: %s", with)
 	}
 
 	// a secret's value never appears in the arguments: only its name does

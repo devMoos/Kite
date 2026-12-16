@@ -150,10 +150,12 @@ func (e *Executor) boxCreateArgs(name string) []string {
 		image = DefaultBoxImage
 	}
 	args := []string{"run", "-d", "--name", name, "--hostname", name, "--label", boxLabel, "--label", "kite.workspace=" + root,
-		"--init", "-v", root + ":" + root, "-w", root, "--pids-limit", "2048"}
-	if !e.AllowNetwork {
-		args = append(args, "--network", "none")
-	}
+		"--init", "-v", root + ":" + root, "-w", root, "--pids-limit", "2048",
+		// root in the machine is the agent's to use (sudo), but not with
+		// what reaches past it: no raw packets (spoofing on the bridge the
+		// machines share) and no device nodes
+		"--cap-drop", "NET_RAW", "--cap-drop", "MKNOD"}
+	args = append(args, "--network", e.boxNetwork())
 	if e.BoxMemory != "" {
 		args = append(args, "--memory", e.BoxMemory)
 	}
@@ -161,6 +163,66 @@ func (e *Executor) boxCreateArgs(name string) []string {
 		args = append(args, "--cpus", e.BoxCPUs)
 	}
 	return append(args, image, "sleep", "infinity")
+}
+
+// BoxNetwork is the network machines with network access are put on. On it
+// one machine cannot reach another, and a server's setup script closes the
+// cloud's metadata address to it.
+const BoxNetwork = "kite-boxes"
+
+var boxNetOnce sync.Once
+var boxNetOK bool
+
+// boxNetwork is the network the machine of e belongs on: none, the network
+// of the machines, or (where that one cannot be made) the default one.
+func (e *Executor) boxNetwork() string {
+	if !e.AllowNetwork {
+		return "none"
+	}
+	boxNetOnce.Do(func() {
+		if _, err := boxDo(20*time.Second, "network", "inspect", BoxNetwork); err == nil {
+			boxNetOK = true
+			return
+		}
+		_, err := boxDo(time.Minute, "network", "create", "--label", boxLabel,
+			"-o", "com.docker.network.bridge.enable_icc=false", BoxNetwork)
+		boxNetOK = err == nil
+	})
+	if boxNetOK {
+		return BoxNetwork
+	}
+	return "bridge"
+}
+
+// boxSyncNetwork puts a machine that exists on the network e asks for. A
+// machine keeps the network it was made with, so one made while the network
+// was allowed would keep it after the permission is taken back.
+func (e *Executor) boxSyncNetwork(name string) error {
+	want := e.boxNetwork()
+	out, err := boxDo(20*time.Second, "inspect", "-f", "{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}", name)
+	if err != nil {
+		return nil // judged when the command runs
+	}
+	have := strings.Fields(out)
+	if len(have) == 1 && have[0] == want {
+		return nil
+	}
+	for _, n := range have {
+		if n != want {
+			if out, err := boxDo(time.Minute, "network", "disconnect", "-f", n, name); err != nil {
+				return fmt.Errorf("take the machine off the network %s: %s", n, firstLine(out))
+			}
+		}
+	}
+	for _, n := range have {
+		if n == want {
+			return nil
+		}
+	}
+	if out, err := boxDo(time.Minute, "network", "connect", want, name); err != nil {
+		return fmt.Errorf("put the machine on the network %s: %s", want, firstLine(out))
+	}
+	return nil
 }
 
 // ensureBox makes sure the machine of e exists and runs, and returns its name.
@@ -173,7 +235,7 @@ func (e *Executor) ensureBox() (string, error) {
 	fresh := time.Since(boxSeen[name]) < 10*time.Second
 	boxUsed[name] = time.Now()
 	boxMu.Unlock()
-	if fresh {
+	if fresh && e.netSynced {
 		return name, nil
 	}
 	state, err := boxDo(20*time.Second, "inspect", "-f", "{{.State.Running}}", name)
@@ -187,14 +249,20 @@ func (e *Executor) ensureBox() (string, error) {
 			_, _ = boxDo(time.Minute, "rm", "-f", name)
 			return "", fmt.Errorf("set up the machine of this session: %s", firstLine(out))
 		}
-	case state != "true":
-		if out, err := boxDo(time.Minute, "start", name); err != nil {
-			return "", fmt.Errorf("wake the machine of this session: %s", firstLine(out))
+	default:
+		if err := e.boxSyncNetwork(name); err != nil {
+			return "", err
+		}
+		if state != "true" {
+			if out, err := boxDo(time.Minute, "start", name); err != nil {
+				return "", fmt.Errorf("wake the machine of this session: %s", firstLine(out))
+			}
 		}
 	}
 	boxMu.Lock()
 	boxSeen[name] = time.Now()
 	boxMu.Unlock()
+	e.netSynced = true
 	return name, nil
 }
 

@@ -43,6 +43,9 @@ type Executor struct {
 	GuardReadOnly bool
 	// AllowNetwork controls whether isolated commands have a network.
 	AllowNetwork bool
+	// netSynced is set once the machine of this executor is known to be on
+	// the network AllowNetwork asks for.
+	netSynced bool
 	// Box names the machine commands run in under container isolation (a
 	// session ID). Empty: one machine per workspace.
 	Box string

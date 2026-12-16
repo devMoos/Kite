@@ -4,6 +4,28 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.3.48] - 2026-12-16
+
+### Security
+
+- Wrong passwords sent at the same moment are counted like wrong passwords sent in a row. The attempt is counted before the password is checked and uncounted when it is right, so 120 sign-ins at once no longer all get an answer. Wrong passwords are also counted per account (ten, then one every 30 seconds), whatever address they come from, and at most four passwords are hashed at a time. The same order holds for API keys.
+- A machine of a session cannot send raw packets or make device nodes (`--cap-drop NET_RAW`, `MKNOD`), and machines with the network are on a network of their own (`kite-boxes`) where one machine cannot reach another. `sudo` inside the machine works as before.
+- A machine follows the network permission of its session: one made while the network was allowed is taken off it when the permission is gone, and the other way round.
+- `scripts/azure/setup-vm.sh` closes the cloud's metadata service to the machines (a `kite-firewall` service), makes the first account before the server first starts, and sends `Strict-Transport-Security`.
+- `kite serve` writes the first API key to a terminal only. Started as a service, it leaves the key in `first-api-key.txt` in Kite's directory (readable by the owner) instead of the service's log.
+- On Linux, Kite marks its process as not dumpable, so a command an agent runs cannot read the model provider keys from `/proc/<pid>/environ` of the Kite that started it.
+- "Always" for a file in `.kite/` no longer covers `.kite/project.yaml`: the file that says how work is checked is approved by name.
+- An agent that works read-only (a reviewer, a verifier) is refused shell commands that plainly change files: a redirect into a file, `rm`, `mv`, `cp`, `sed -i`, `git commit` and the like, in every permission mode.
+- A signed webhook delivery starts one run even when it is sent again under a new delivery id: what was signed is remembered for 24 hours, not only the id.
+- Every answer carries `Content-Security-Policy`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY` and `Referrer-Policy: no-referrer`; over TLS also `Strict-Transport-Security`.
+
+### Changed
+
+- `kite serve` ends its runs on `SIGTERM` the way it does on Ctrl+C, so stopping the service saves them.
+- A subagent runs its commands in the machine of the session that started it and leaves no machine of its own.
+- The rate limiter forgets the keys and addresses whose allowance is full again.
+- The CI workflow runs with a read-only token.
+
 ## [0.3.47] - 2026-12-16
 
 ### Added
@@ -518,7 +540,8 @@ The first published release.
 - **SDKs.** Go client in `pkg/client`; TypeScript SDK `@devmoos/kite-sdk`.
 - **Distribution.** Binaries for Linux, macOS and Windows (amd64, arm64); `kite.exe` with icon, version information and manifest; install scripts for shell and PowerShell; container image `ghcr.io/devmoos/kite`.
 
-[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.47...HEAD
+[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.48...HEAD
+[0.3.48]: https://github.com/devmoos/kite/compare/v0.3.47...v0.3.48
 [0.3.47]: https://github.com/devmoos/kite/compare/v0.3.46...v0.3.47
 [0.3.46]: https://github.com/devmoos/kite/compare/v0.3.45...v0.3.46
 [0.3.45]: https://github.com/devmoos/kite/compare/v0.3.44...v0.3.45

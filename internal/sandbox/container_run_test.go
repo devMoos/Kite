@@ -105,6 +105,19 @@ func TestMachineRunsCommands(t *testing.T) {
 	if strings.Contains(res2.Output, "eth0") {
 		t.Fatalf("a session without the network has one: %q", res2.Output)
 	}
+	// the permission changes and the machine follows: it is not left on the
+	// network it was made with
+	online := &Executor{Workspace: ws, Isolation: IsolationContainer, Box: other.Box, AllowNetwork: true}
+	if res, err := online.Run(ctx, "ls /sys/class/net", time.Minute); err != nil || !strings.Contains(res.Output, "eth") {
+		t.Fatalf("a machine given the network has none: %v %+v", err, res)
+	}
+	if res, err := online.Run(ctx, "sudo -n true && echo root-ok; sudo -n mknod /tmp/kite-node b 7 0 2>&1 || echo no-node", time.Minute); err != nil || !strings.Contains(res.Output, "root-ok") || !strings.Contains(res.Output, "no-node") {
+		t.Fatalf("root in the machine: %v %+v", err, res)
+	}
+	offline := &Executor{Workspace: ws, Isolation: IsolationContainer, Box: other.Box, AllowNetwork: false}
+	if res, err := offline.Run(ctx, "ls /sys/class/net", time.Minute); err != nil || strings.Contains(res.Output, "eth") {
+		t.Fatalf("a machine that lost the network kept it: %v %+v", err, res)
+	}
 	// a stopped machine wakes with what was installed
 	if _, err := boxDo(time.Minute, "stop", "-t", "2", name); err != nil {
 		t.Fatal(err)

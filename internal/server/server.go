@@ -45,7 +45,12 @@ type Server struct {
 	broker  *broker
 	limiter *limiter
 	// failed counts requests without a valid key, per client address
-	failed  *limiter
+	failed *limiter
+	// guesses counts wrong passwords per account, whatever address they
+	// come from; hashing is the number of passwords being checked at once
+	guesses *limiter
+	hashing chan struct{}
+	csp     string
 	streams streamTokens
 	// oidc holds sign-ins with an identity provider
 	oidc   oidcState
@@ -78,7 +83,8 @@ func New(deps agent.Deps) *Server {
 		// is avoided by the next instead of being rediscovered each time
 		deps.Health = router.HealthFor(deps.Config)
 	}
-	s := &Server{deps: deps, runs: map[string]*run{}, broker: newBroker(), limiter: newLimiter(deps.Config.Server.RatePerMinute), failed: newLimiter(30)}
+	s := &Server{deps: deps, runs: map[string]*run{}, broker: newBroker(), limiter: newLimiter(deps.Config.Server.RatePerMinute), failed: newLimiter(30),
+		guesses: &limiter{rate: 1.0 / 30, burst: 10, buckets: map[string]*bucket{}}, hashing: make(chan struct{}, 4), csp: pageCSP()}
 	s.proxies, _ = deps.Config.Server.ProxyNets() // a bad entry is reported by config validation
 	if deps.Config.Telemetry.TracesTo != "" {
 		// a bad address is reported by config validation
@@ -104,6 +110,14 @@ func (s *Server) Handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasSuffix(r.URL.Path, "/events") && !strings.Contains(r.Header.Get("Accept"), "text/event-stream") {
 			_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(writeLimit))
+		}
+		h := w.Header()
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("Content-Security-Policy", s.csp)
+		if r.TLS != nil {
+			h.Set("Strict-Transport-Security", "max-age=31536000")
 		}
 		// /v1 is the versioned name of the same API: /v1/sessions is /sessions
 		if rest, ok := strings.CutPrefix(r.URL.Path, "/v1/"); ok {
@@ -180,12 +194,16 @@ func (s *Server) auth(next http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Requests without a valid key are counted per address before any
 		// key is checked, so guessing keys is slow and costs no lookups.
+		// The request is counted as a failure first and uncounted once its
+		// key proves good, so requests sent at once cannot all slip past a
+		// check made before any of them was counted.
 		ip := "ip:" + s.clientIP(r)
-		if !s.failed.has(ip) {
+		if !s.failed.allow(ip) {
 			w.Header().Set("Retry-After", "30")
 			writeErr(w, 429, "too many requests without a valid API key; wait and try again")
 			return
 		}
+		fail := func(code int, msg string) { writeErr(w, code, msg) }
 		token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 		var k *store.APIKey
 		if token == "" && r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/events") {
@@ -196,8 +214,7 @@ func (s *Server) auth(next http.HandlerFunc) http.Handler {
 				// a stream token dies with the key that asked for it
 				if k = s.streams.key(st); k == nil || !s.deps.Store.APIKeyActive(r.Context(), k.ID) {
 					k = nil
-					s.failed.allow(ip)
-					writeErr(w, 401, "stream token is unknown or expired")
+					fail(401, "stream token is unknown or expired")
 					return
 				}
 			} else {
@@ -206,24 +223,22 @@ func (s *Server) auth(next http.HandlerFunc) http.Handler {
 		}
 		if k == nil {
 			if token == "" {
-				s.failed.allow(ip)
-				writeErr(w, 401, "missing API key: send Authorization: Bearer <key> (create one with `kite keys create`)")
+				fail(401, "missing API key: send Authorization: Bearer <key> (create one with `kite keys create`)")
 				return
 			}
 			var err error
 			if strings.HasPrefix(token, "kses_") {
 				// a sign-in with the identity provider
 				if k = s.signedIn(r.Context(), token); k == nil {
-					s.failed.allow(ip)
-					writeErr(w, 401, "the sign-in has ended; sign in again")
+					fail(401, "the sign-in has ended; sign in again")
 					return
 				}
 			} else if k, err = s.deps.Store.VerifyAPIKey(r.Context(), token); err != nil {
-				s.failed.allow(ip)
-				writeErr(w, 401, "invalid or revoked API key")
+				fail(401, "invalid or revoked API key")
 				return
 			}
 		}
+		s.failed.refund(ip)
 		if !s.limiter.allow(k.ID) {
 			w.Header().Set("Retry-After", "10")
 			writeErr(w, 429, "rate limit exceeded")
@@ -1062,6 +1077,7 @@ type limiter struct {
 	rate    float64 // tokens per second
 	burst   float64
 	buckets map[string]*bucket
+	pruned  time.Time
 }
 
 type bucket struct {
@@ -1087,10 +1103,35 @@ func (l *limiter) has(key string) bool {
 	return b.tokens+time.Since(b.last).Seconds()*l.rate >= 1
 }
 
+// refund gives back the token a request took before it was known to be
+// good. Taking first and returning after is what keeps a burst of requests
+// sent at once from all passing a check made before any of them is counted.
+func (l *limiter) refund(key string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if b := l.buckets[key]; b != nil && b.tokens < l.burst {
+		b.tokens++
+	}
+}
+
+// prune forgets the keys whose bucket is full again: they are the same as
+// keys never seen. Called with the lock held.
+func (l *limiter) prune(now time.Time) {
+	for k, b := range l.buckets {
+		if b.tokens+now.Sub(b.last).Seconds()*l.rate >= l.burst {
+			delete(l.buckets, k)
+		}
+	}
+}
+
 func (l *limiter) allow(key string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := time.Now()
+	if len(l.buckets) >= 4096 && now.Sub(l.pruned) > time.Minute {
+		l.pruned = now
+		l.prune(now)
+	}
 	b := l.buckets[key]
 	if b == nil {
 		b = &bucket{tokens: l.burst, last: now}
