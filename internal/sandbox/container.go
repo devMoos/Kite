@@ -274,6 +274,26 @@ func StopIdleBoxes(idle time.Duration) {
 	}
 }
 
+// AdoptBoxes counts the machines that already run (left by a server that
+// ended without stopping them) as used now, so that StopIdleBoxes stops
+// them too once nobody uses them.
+func AdoptBoxes() {
+	if _, err := exec.LookPath(boxCLI()); err != nil {
+		return
+	}
+	out, err := boxDo(20*time.Second, "ps", "--filter", "label="+boxLabel, "--format", "{{.Names}}")
+	if err != nil {
+		return
+	}
+	boxMu.Lock()
+	for _, name := range strings.Fields(out) {
+		if _, ok := boxUsed[name]; !ok {
+			boxUsed[name] = time.Now()
+		}
+	}
+	boxMu.Unlock()
+}
+
 // StopBoxes stops every machine Kite made (when the server ends).
 func StopBoxes() {
 	if _, err := exec.LookPath(boxCLI()); err != nil {
