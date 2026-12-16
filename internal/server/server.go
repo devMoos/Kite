@@ -45,7 +45,7 @@ type Server struct {
 	broker  *broker
 	limiter *limiter
 	// failed counts requests without a valid key, per client address
-	failed  *limiter
+	failed *limiter
 	// guesses counts wrong passwords per account, whatever address they
 	// come from; hashing is the number of passwords being checked at once
 	guesses *limiter
