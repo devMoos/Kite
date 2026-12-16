@@ -24,17 +24,27 @@ install -d -o kite -g kite -m 755 /home/kite/work
 
 arch="$(dpkg --print-architecture)"   # amd64 or arm64
 tmp="$(mktemp -d)"
-base="https://github.com/${REPO}/releases/download/${KITE_VERSION}"
-curl -fsSL -o "$tmp/kite" "$base/kite_${KITE_VERSION}_linux_${arch}"
-curl -fsSL -o "$tmp/checksums.txt" "$base/checksums.txt"
-want="$(grep " kite_${KITE_VERSION}_linux_${arch}\$" "$tmp/checksums.txt" | cut -d' ' -f1)"
-got="$(sha256sum "$tmp/kite" | cut -d' ' -f1)"
-[ -n "$want" ] && [ "$want" = "$got" ] || { echo "checksum mismatch for the Kite binary" >&2; exit 1; }
-install -m 755 "$tmp/kite" /usr/local/bin/kite
+if [ -n "${KITE_BINARY:-}" ]; then
+  # a binary that is already on this machine (a build of your own)
+  install -m 755 "$KITE_BINARY" /usr/local/bin/kite
+else
+  base="https://github.com/${REPO}/releases/download/${KITE_VERSION}"
+  curl -fsSL -o "$tmp/kite" "$base/kite_${KITE_VERSION}_linux_${arch}"
+  curl -fsSL -o "$tmp/checksums.txt" "$base/checksums.txt"
+  want="$(grep " kite_${KITE_VERSION}_linux_${arch}\$" "$tmp/checksums.txt" | cut -d' ' -f1)"
+  got="$(sha256sum "$tmp/kite" | cut -d' ' -f1)"
+  [ -n "$want" ] && [ "$want" = "$got" ] || { echo "checksum mismatch for the Kite binary" >&2; exit 1; }
+  install -m 755 "$tmp/kite" /usr/local/bin/kite
+fi
 
 # the machine image agents work in
-curl -fsSL -o "$tmp/Dockerfile" "https://raw.githubusercontent.com/${REPO}/${KITE_VERSION}/scripts/box/Dockerfile"
-docker build -q -t kite-box "$tmp"
+if [ -n "${KITE_BOX_DOCKERFILE:-}" ]; then
+  cp "$KITE_BOX_DOCKERFILE" "$tmp/Dockerfile"
+else
+  curl -fsSL -o "$tmp/Dockerfile" "https://raw.githubusercontent.com/${REPO}/${KITE_VERSION}/scripts/box/Dockerfile"
+fi
+mkdir "$tmp/box" && mv "$tmp/Dockerfile" "$tmp/box/"
+docker build -q -t kite-box "$tmp/box" >/dev/null
 rm -rf "$tmp"
 
 if [ ! -f /home/kite/.kite/config.yaml ]; then

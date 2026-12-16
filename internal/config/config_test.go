@@ -89,3 +89,28 @@ func TestDetectToolchain(t *testing.T) {
 		t.Errorf("a pnpm project: %v", v)
 	}
 }
+
+// Every isolation the sandbox offers is one the configuration accepts. The
+// list is repeated here because this package does not import the sandbox.
+func TestEveryIsolationIsAccepted(t *testing.T) {
+	for _, mode := range []string{"auto", "none", "bwrap", "landlock", "seatbelt", "job", "strict", "container"} {
+		cfg, err := LoadFile(filepath.Join(t.TempDir(), "config.yaml"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg.Sandbox.Isolation = mode
+		if err := cfg.Validate(); err != nil {
+			t.Fatalf("%s: %v", mode, err)
+		}
+	}
+	cfg, _ := LoadFile(filepath.Join(t.TempDir(), "config.yaml"))
+	cfg.Sandbox.Isolation = "vm"
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("an unknown isolation was accepted")
+	}
+	// apps are not put into the machine of one session
+	cfg.Sandbox.Isolation = "container"
+	if got := cfg.PluginIsolation(); got != "auto" {
+		t.Fatalf("apps under container isolation run under %q", got)
+	}
+}

@@ -557,7 +557,7 @@ func (c *Config) Validate() error {
 		}
 	}
 	if !validIsolation[c.Sandbox.Isolation] {
-		problems = append(problems, fmt.Sprintf("sandbox.isolation %q must be auto, none, bwrap, landlock, seatbelt, job or strict", c.Sandbox.Isolation))
+		problems = append(problems, fmt.Sprintf("sandbox.isolation %q must be auto, none, bwrap, landlock, seatbelt, job, strict or container", c.Sandbox.Isolation))
 	}
 	if len(problems) > 0 {
 		sort.Strings(problems)
@@ -594,7 +594,7 @@ func contains(list []string, s string) bool {
 	return false
 }
 
-var validIsolation = map[string]bool{"auto": true, "none": true, "bwrap": true, "landlock": true, "seatbelt": true, "job": true, "strict": true}
+var validIsolation = map[string]bool{"auto": true, "none": true, "bwrap": true, "landlock": true, "seatbelt": true, "job": true, "strict": true, "container": true}
 
 // RequestHeaders are the headers of a model request in the given session: the
 // provider's own, with "{session}" filled in, over the ones its service is
