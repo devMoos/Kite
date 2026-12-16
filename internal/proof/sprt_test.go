@@ -121,7 +121,7 @@ func TestFalseAdmitRateStaysUnderAlpha(t *testing.T) {
 		return admits
 	}
 	rule := DefaultRule()
-	rule.MaxPairs, rule.MaxRegressions, rule.BudgetUSD = 400, 1 << 30, 0
+	rule.MaxPairs, rule.MaxRegressions, rule.BudgetUSD = 400, 1<<30, 0
 	null := run(rule, 0.4, 0.5)
 	if rate := float64(null) / sims; rate > rule.Alpha {
 		t.Fatalf("an artifact that does nothing was admitted in %.1f%% of %d tests (alpha is %.0f%%)", rate*100, sims, rule.Alpha*100)
