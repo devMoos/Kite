@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"os"
@@ -136,8 +137,12 @@ func (s *Server) machineAction(w http.ResponseWriter, r *http.Request) {
 	if k := apiKey(r); k.Name != "" {
 		by = k.Name
 	}
-	_, _ = s.deps.Store.Audit(r.Context(), store.AuditRecord{SessionID: sess.ID, Tool: "machine", Kind: "session",
-		Summary: req.Action + " " + name, Decision: "allow", Reason: "asked in the dashboard or over the API", DecidedBy: by})
+	// the machine has changed already; an entry that could not be written
+	// is at least said, so the gap in the log is not silent
+	if _, err := s.deps.Store.Audit(r.Context(), store.AuditRecord{SessionID: sess.ID, Tool: "machine", Kind: "session",
+		Summary: req.Action + " " + name, Decision: "allow", Reason: "asked in the dashboard or over the API", DecidedBy: by}); err != nil {
+		log.Printf("audit: %s of machine %s by %s was not recorded: %v", req.Action, name, by, err)
+	}
 	state, _ = sandbox.BoxState(name)
 	writeJSON(w, 200, map[string]any{"ok": true, "state": state})
 }

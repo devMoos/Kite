@@ -6,7 +6,21 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [0.3.50] - 2026-12-17
 
+### Changed
+
+- **Proof: a task has one vote.** The sequential test assumes independent observations, and it counted every pair, so a suite gone round six times let one task that the artifact fixes every time admit it on its own: six "improvements", the bound crossed, on the evidence of a single task. Now a task counts once however often it is run, which with the defaults means six different tasks have to improve. When every task was run and too few improved, the test ends there as undecided and says how many were needed, instead of going round the suite until the limit of pairs. A verdict lists the tasks it ran, and `min_pairs` still holds an early admit back.
+- **Proof: one failed run is not a regression.** A task that passes without the artifact and fails with it is run again at once. Only when it fails again is the artifact rejected; when it passes, the task is unstable, which is noise of the model, and it is left out and named in the verdict. The same goes for an improvement that does not repeat. `reject_regression` therefore comes one pair later than before.
+- The two runs of a pair run at the same time.
+
+### Fixed
+
+- A sleep, wake or reset of a session's machine whose audit entry could not be written says so in the server's log instead of leaving a silent gap.
+
 ### Added
+
+- **Remembered baselines.** The result of a task without the artifact is remembered per task, model, mode and version of Kite, and a later `kite proof admit` uses it for the first pair of that task. Proving a second lesson on the same suite costs close to half. `--fresh` runs everything again.
+- **More of the environment.** A verdict records the hash of the project's checks (`.kite/project.yaml`), the apps that are switched on and the version of Kite, next to the model. A change of the model or of the project's checks sets an admitted artifact aside; `proof: {watch: [model, project, apps, kite]}` chooses. A verdict from before is not judged by what it did not record.
+- **Runs report back.** A run that was given an admitted lesson and failed adds to the lesson's failures in a row; a verified run ends the row. Three in a row (`proof: {live_failures: 3}`, `-1` for never) set the lesson aside, and the run names the command that makes the failure a task of the suite (`kite eval add <session>`). `kite proof show`, `GET /proofs` and the dashboard show the count.
 
 - **A person can settle what a test cannot.** `kite proof approve <lesson:id|skill:name> [--note why]` admits a learned artifact as it reads now, whether it is a candidate, was rejected by a test or was set aside for revalidation; `kite proof reject` turns a candidate away. The verdict keeps the test that was run before and records that a person decided, with the note. What a person admitted does not fall with a change of model, only with a change of its text.
 - **A change of model takes effect by itself.** With proof on, every run first checks what was admitted in its workspace: an artifact proven with another model than the first of the `standard` tier, or whose text changed, is set aside, one that no longer exists is retired, and the run says so in a warning. `kite proof check` is no longer something to remember.

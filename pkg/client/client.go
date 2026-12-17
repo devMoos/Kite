@@ -337,6 +337,9 @@ type Proof struct {
 	Pairs        int       `json:"pairs"`
 	Improvements int       `json:"improvements"`
 	Regressions  []string  `json:"regressions"`
+	Unstable     []string  `json:"unstable"` // tasks that did not give the same result twice
+	Tasks        int       `json:"tasks"`
+	Failures     int       `json:"failures"` // runs in a row that were given it and failed
 	CostUSD      float64   `json:"cost_usd"`
 	Model        string    `json:"model,omitempty"`
 	UpdatedAt    time.Time `json:"updated_at"`

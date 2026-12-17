@@ -3354,7 +3354,7 @@ async function renderProof() {
             p.gone ? null : h("p", {}, p.what),
             p.changed ? h("p", { class: "muted" }, "Its text changed since it was judged, so it is not used until it is judged again.") : null,
             h("p", { class: "proof-explain" }, (p.explain || "No verdict yet: nobody proved it and nobody decided.\n") + (p.state === "retired" ? "Retired since: no run is given it, and it stays so." : "")),
-            h("p", { class: "faint" }, [p.model ? "Proven with " + p.model : "", p.pairs ? p.pairs + " pairs, " + usd(p.cost_usd) : "", "changed " + when(p.updated_at)].filter(Boolean).join(" \u00b7 ")),
+            h("p", { class: "faint" }, [p.model ? "Proven with " + p.model : "", p.pairs ? p.pairs + " pairs, " + usd(p.cost_usd) : "", p.failures ? p.failures + (p.failures === 1 ? " failed run" : " failed runs") + " in a row with it" : "", "changed " + when(p.updated_at)].filter(Boolean).join(" \u00b7 ")),
             h("div", { class: "conn-actions" }, ...actions(p)),
             p.gone || p.state === "retired" || p.state === "superseded" ? null : h("p", { class: "faint" }, "Prove it on a task suite: ", h("code", {}, "kite proof admit " + p.name + " --suite <suite.yaml>"))) : null)))
           : emptyScene(scenePlug(), ws ? "Nothing was put forward in this project yet." : "Run a task in a project first."))].filter(Boolean));

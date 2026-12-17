@@ -5,14 +5,20 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 
 	"github.com/devmoos/kite/internal/config"
+	"github.com/devmoos/kite/internal/mcp"
 	"github.com/devmoos/kite/internal/memory"
+	"github.com/devmoos/kite/internal/policy"
 	"github.com/devmoos/kite/internal/proof"
 	"github.com/devmoos/kite/internal/skills"
 	"github.com/devmoos/kite/internal/store"
+	"github.com/devmoos/kite/internal/version"
 )
 
 // ProofArtifactText returns what a proof is about: the text of a lesson or
@@ -46,9 +52,10 @@ func ProofArtifactText(ctx context.Context, st *store.Store, kiteDir, ws, kind, 
 	return "", false, fmt.Errorf("name it lesson:<id> or skill:<name>, not %q", kind+":"+ref)
 }
 
-// ProofEnv is the environment a verdict holds in: the model that runs use.
-// An empty alias means the first model of the standard tier.
-func ProofEnv(cfg *config.Config, alias, suiteHash string) (proof.Env, error) {
+// ProofEnv is the environment a verdict holds in: the model that runs use,
+// the project's checks, the apps that are switched on and this version of
+// Kite. An empty alias means the first model of the standard tier.
+func ProofEnv(cfg *config.Config, kiteDir, ws, alias, suiteHash string) (proof.Env, error) {
 	if alias == "" {
 		if tier := cfg.Tiers["standard"]; len(tier) > 0 {
 			alias = tier[0]
@@ -58,7 +65,23 @@ func ProofEnv(cfg *config.Config, alias, suiteHash string) (proof.Env, error) {
 	if !ok {
 		return proof.Env{}, fmt.Errorf("no model %q in the configuration (name one with --model)", alias)
 	}
-	return proof.Env{ModelProvider: m.Provider, Model: m.ID, Suite: suiteHash}, nil
+	env := proof.Env{ModelProvider: m.Provider, Model: m.ID, Suite: suiteHash, Kite: version.Version}
+	// a project without the file has the hash of nothing, so that adding
+	// one later is a change
+	checks, _ := os.ReadFile(filepath.Join(ws, filepath.FromSlash(policy.ProjectFile)))
+	env.Project = proof.Hash(checks)
+	var apps []string
+	if kiteDir != "" {
+		manifests, _, _ := mcp.LoadUsableManifests(kiteDir)
+		for _, mf := range manifests {
+			if mf.Enabled {
+				apps = append(apps, mf.Name+"@"+mf.Version)
+			}
+		}
+	}
+	sort.Strings(apps)
+	env.Apps = proof.Hash([]byte(strings.Join(apps, "\n")))
+	return env, nil
 }
 
 // ProofChange is one artifact a check took out of use.
@@ -69,13 +92,15 @@ type ProofChange struct {
 }
 
 // CheckProofs sets aside every admitted artifact of a workspace whose proof
-// no longer stands: it is gone (retired), its text changed, or it was
-// proven with another model than now (both: revalidating). now may be nil
-// when the model in use is not known; the model is then not compared.
+// no longer stands: it is gone (retired), its text changed, or a watched
+// part of the environment it was proven in is different now (both:
+// revalidating). now may be nil when the environment is not known; it is
+// then not compared.
 //
-// What a person admitted without a test does not depend on the model, as a
-// lesson a person wrote does not: only a change of its text sets it aside.
-func CheckProofs(ctx context.Context, st *store.Store, kiteDir, ws string, now *proof.Env) (held int, changes []ProofChange, err error) {
+// What a person admitted without a test does not depend on the
+// environment, as a lesson a person wrote does not: only a change of its
+// text sets it aside.
+func CheckProofs(ctx context.Context, st *store.Store, kiteDir, ws string, now *proof.Env, watch []string) (held int, changes []ProofChange, err error) {
 	all, err := st.ListProofs(ctx, ws)
 	if err != nil {
 		return 0, nil, err
@@ -104,8 +129,8 @@ func CheckProofs(ctx context.Context, st *store.Store, kiteDir, ws string, now *
 		switch {
 		case proof.Hash([]byte(text)) != p.ContentHash:
 			why = "its text changed since it was proven"
-		case now != nil && verdict.Human != proof.HumanApproved && !was.SameModel(*now):
-			why = fmt.Sprintf("it was proven with %s, runs now use %s", was.Model, now.Model)
+		case now != nil && verdict.Human != proof.HumanApproved:
+			why = was.Changed(*now, watch)
 		}
 		if why == "" {
 			held++
@@ -215,14 +240,42 @@ func (a *Agent) checkProofs(ctx context.Context) {
 	}
 	a.proofsChecked = true
 	var now *proof.Env
-	if env, err := ProofEnv(a.deps.Config, "", ""); err == nil {
+	if env, err := ProofEnv(a.deps.Config, a.deps.KiteDir, a.ws.Root, "", ""); err == nil {
 		now = &env
 	}
-	_, changes, err := CheckProofs(ctx, a.deps.Store, a.deps.KiteDir, a.ws.Root, now)
+	_, changes, err := CheckProofs(ctx, a.deps.Store, a.deps.KiteDir, a.ws.Root, now, a.deps.Config.Proof.Watched())
 	if err != nil {
 		a.emit("warning", map[string]any{"message": "proof: " + err.Error()})
 	}
 	for _, c := range changes {
 		a.emit("warning", map[string]any{"message": fmt.Sprintf("proof: %s is %s and not used: %s", c.Name, c.To, c.Why)})
+	}
+}
+
+// proofOutcome tells the proofs of the lessons this run was given how it
+// ended. An admitted lesson is a claim that it helps; a run that had it
+// and failed is evidence against the claim, and enough failed runs in a
+// row set the lesson aside until it is proven again. One failure says
+// little (a run fails for many reasons), which is why it takes a row of
+// them, and a run that succeeds ends the row.
+func (a *Agent) proofOutcome(ctx context.Context, success bool) {
+	limit := a.deps.Config.Proof.FailuresToSetAside()
+	if !a.deps.Config.Proof.Enabled || limit == 0 || a.parent != nil {
+		return
+	}
+	for _, id := range a.usedMemories {
+		ref := strconv.FormatInt(id, 10)
+		n, err := a.deps.Store.ProofRunOutcome(ctx, a.ws.Root, store.ProofLesson, ref, success)
+		if err != nil || n < limit {
+			continue
+		}
+		p, err := a.deps.Store.Proof(ctx, a.ws.Root, store.ProofLesson, ref)
+		if err != nil || p == nil {
+			continue
+		}
+		if err := a.deps.Store.MoveProof(ctx, p.ID, proof.Admitted, proof.Revalidating, "", "", ""); err != nil {
+			continue
+		}
+		a.emit("warning", map[string]any{"message": fmt.Sprintf("proof: lesson:%s is set aside: %d runs in a row that were given it failed. Make this run a task of your suite with `kite eval add %s`, then prove the lesson again or decide yourself (`kite proof approve lesson:%s`)", ref, n, a.sess.ID, ref)})
 	}
 }

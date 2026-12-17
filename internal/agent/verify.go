@@ -375,6 +375,10 @@ func (a *Agent) learn(ctx context.Context, task string, res *Result) {
 			}
 		}
 	}
+	if success || res.State == StateFailed {
+		// a run that was cancelled or ended unverified says nothing either way
+		a.proofOutcome(ctx, success)
+	}
 	if err := a.mem.RecordEpisode(ctx, summary, success, lessons, a.usedMemories); err != nil {
 		a.emit("warning", map[string]any{"message": "memory: " + err.Error()})
 		return

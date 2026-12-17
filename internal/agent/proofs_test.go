@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -77,7 +78,7 @@ func TestDecideProofAndCheck(t *testing.T) {
 		t.Fatalf("brief before the check:\n%s", brief)
 	}
 	now := proof.Env{ModelProvider: "p", Model: "model-2"}
-	held, changes, err := CheckProofs(ctx, st, kite, ws, &now)
+	held, changes, err := CheckProofs(ctx, st, kite, ws, &now, proof.DefaultWatch())
 	if err != nil || held != 1 || len(changes) != 1 || changes[0].Name != "lesson:"+ref["Second"] || changes[0].To != proof.Revalidating {
 		t.Fatalf("check: held %d, %+v %v", held, changes, err)
 	}
@@ -86,7 +87,7 @@ func TestDecideProofAndCheck(t *testing.T) {
 		t.Fatalf("brief after the check:\n%s", brief)
 	}
 	// without a known model nothing more is set aside
-	if _, changes, err := CheckProofs(ctx, st, kite, ws, nil); err != nil || len(changes) != 0 {
+	if _, changes, err := CheckProofs(ctx, st, kite, ws, nil, proof.DefaultWatch()); err != nil || len(changes) != 0 {
 		t.Fatalf("check without a model: %+v %v", changes, err)
 	}
 
@@ -166,5 +167,127 @@ func TestRunSetsAsideWhatAnotherModelProved(t *testing.T) {
 	}
 	if p, _ = deps.Store.Proof(ctx, ws, store.ProofLesson, ref); p.State != proof.Revalidating {
 		t.Fatalf("state after the run: %s", p.State)
+	}
+}
+
+// A verdict holds in the environment it was reached in. The project's
+// checks are part of it by default; apps and the version of Kite are when
+// the configuration says so; a verdict that did not record a part is not
+// judged by it.
+func TestProofEnvironmentAndWhatIsWatched(t *testing.T) {
+	deps, _ := admitFixture(t)
+	ws, kite := t.TempDir(), t.TempDir()
+	was, err := ProofEnv(deps.Config, kite, ws, "", "sha256:suite")
+	if err != nil || was.Model != "fake-1" || was.Project == "" || was.Apps == "" || was.Kite == "" {
+		t.Fatalf("env: %+v %v", was, err)
+	}
+	if now, _ := ProofEnv(deps.Config, kite, ws, "", ""); was.Changed(now, []string{proof.WatchModel, proof.WatchProject, proof.WatchApps, proof.WatchKite}) != "" {
+		t.Fatal("the same environment reads as changed")
+	}
+	if err := os.MkdirAll(filepath.Join(ws, ".kite"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ws, ".kite", "project.yaml"), []byte("verify:\n  - go test ./...\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	now, _ := ProofEnv(deps.Config, kite, ws, "", "")
+	if why := was.Changed(now, proof.DefaultWatch()); !strings.Contains(why, "project.yaml") {
+		t.Fatalf("a change of the project's checks was not seen: %q", why)
+	}
+	if why := was.Changed(now, []string{proof.WatchModel}); why != "" {
+		t.Fatalf("an unwatched part set it aside: %q", why)
+	}
+	other := now
+	other.Kite, other.Apps = "0.0.1", "sha256:other"
+	if now.Changed(other, proof.DefaultWatch()) != "" || now.Changed(other, []string{proof.WatchKite}) == "" || now.Changed(other, []string{proof.WatchApps}) == "" {
+		t.Fatal("apps and version are watched when not asked, or not when asked")
+	}
+	// a verdict from before these parts were recorded
+	old := proof.Env{ModelProvider: was.ModelProvider, Model: was.Model}
+	if why := old.Changed(now, []string{proof.WatchModel, proof.WatchProject, proof.WatchApps, proof.WatchKite}); why != "" {
+		t.Fatalf("an old verdict was judged by what it did not record: %q", why)
+	}
+
+	// and through the check: the artifact proven before the file changed is set aside
+	ctx := context.Background()
+	id, _ := memory.New(deps.Store, ws, "").Remember(ctx, memory.Lesson, "A lesson", nil)
+	ref := strconv.FormatInt(id, 10)
+	p, _ := deps.Store.ProposeProof(ctx, ws, store.ProofLesson, ref, proof.Hash([]byte("A lesson")))
+	js, _ := proof.CanonicalValue(was)
+	if err := deps.Store.MoveProof(ctx, p.ID, proof.Candidate, proof.Admitted, was.ID(), string(js), `{"decision":"admit","pairs":[{"task":"a"}]}`); err != nil {
+		t.Fatal(err)
+	}
+	_, changes, err := CheckProofs(ctx, deps.Store, kite, ws, &now, deps.Config.Proof.Watched())
+	if err != nil || len(changes) != 1 || changes[0].To != proof.Revalidating || !strings.Contains(changes[0].Why, "project.yaml") {
+		t.Fatalf("check: %+v %v", changes, err)
+	}
+}
+
+// An admitted lesson is a claim that it helps. Runs that were given it and
+// failed, three in a row, set it aside; a run that succeeds ends the row; a
+// lesson that is not admitted is not counted.
+func TestFailedRunsSetAnAdmittedLessonAside(t *testing.T) {
+	deps, _ := admitFixture(t)
+	deps.Config.Proof.Enabled = true
+	var warnings []string
+	deps.Sink = func(ev Event) {
+		if ev.Type == "warning" {
+			warnings = append(warnings, fmt.Sprint(ev.Data))
+		}
+	}
+	ctx := context.Background()
+	a, err := New(ctx, deps, t.TempDir(), "workspace-write", Options{Mode: "auto", NoPlugins: true, NoCompile: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws := a.ws.Root
+	admit := func(text string) (int64, *store.Proof) {
+		id, _ := memory.New(deps.Store, ws, "").Remember(ctx, memory.Lesson, text, nil)
+		p, err := DecideProof(ctx, deps.Store, "", ws, store.ProofLesson, strconv.FormatInt(id, 10), ProofApprove, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id, p
+	}
+	used, _ := admit("A lesson every run is given")
+	candID, _ := memory.New(deps.Store, ws, "").Remember(ctx, memory.Lesson, "Only put forward", nil)
+	if _, err := deps.Store.ProposeProof(ctx, ws, store.ProofLesson, strconv.FormatInt(candID, 10), proof.Hash([]byte("Only put forward"))); err != nil {
+		t.Fatal(err)
+	}
+	a.usedMemories = []int64{used, candID}
+	state := func(id int64) (string, int) {
+		p, _ := deps.Store.Proof(ctx, ws, store.ProofLesson, strconv.FormatInt(id, 10))
+		return p.State, p.Failures
+	}
+	a.proofOutcome(ctx, false)
+	a.proofOutcome(ctx, false)
+	if s, n := state(used); s != proof.Admitted || n != 2 {
+		t.Fatalf("after two failed runs: %s %d", s, n)
+	}
+	a.proofOutcome(ctx, true)
+	if s, n := state(used); s != proof.Admitted || n != 0 {
+		t.Fatalf("a run that succeeded did not end the row: %s %d", s, n)
+	}
+	for i := 0; i < 3; i++ {
+		a.proofOutcome(ctx, false)
+	}
+	if s, n := state(used); s != proof.Revalidating || n != 0 {
+		t.Fatalf("after three failed runs in a row: %s %d", s, n)
+	}
+	if s, n := state(candID); s != proof.Candidate || n != 0 {
+		t.Fatalf("a candidate was counted: %s %d", s, n)
+	}
+	if len(warnings) != 1 || !strings.Contains(warnings[0], "kite eval add "+a.sess.ID) {
+		t.Fatalf("warnings: %v", warnings)
+	}
+	// with the count switched off nothing is set aside
+	again, _ := admit("Another")
+	deps.Config.Proof.LiveFailures = -1
+	a.usedMemories = []int64{again}
+	for i := 0; i < 5; i++ {
+		a.proofOutcome(ctx, false)
+	}
+	if s, _ := state(again); s != proof.Admitted {
+		t.Fatalf("switched off, it still set aside: %s", s)
 	}
 }

@@ -423,6 +423,11 @@ export interface Proof {
   pairs: number;
   improvements: number;
   regressions: string[];
+  /** Tasks that did not give the same result twice and were left out. */
+  unstable: string[];
+  tasks: number;
+  /** Runs in a row that were given it and failed. */
+  failures: number;
   cost_usd: number;
   model?: string;
   updated_at: string;

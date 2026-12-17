@@ -33,38 +33,61 @@ kite proof admit skill:release --suite evals/superagent.yaml --model strong
 kite proof show lesson:12                     # the verdict, in plain words
 ```
 
-`admit` runs every task as a pair: once as it is, once with the lesson (or the skill's instructions) in the prompt. Each run is a run of `kite eval`: its own copy of the workspace, graded by the suite's checks and not by the agent. The pairs feed two gates:
+`admit` runs every task as a pair: once as it is, once with the lesson (or the skill's instructions) in the prompt, the two at the same time. Each run is a run of `kite eval`: its own copy of the workspace, graded by the suite's checks and not by the agent. The pairs feed two gates:
 
-1. **Nothing may get worse.** A task that passes without the artifact and fails with it rejects the artifact on that pair, however much else improved (`max_regressions`, default 0).
-2. **The improvement has to be more than chance.** Pairs where both runs agree say nothing. Among the pairs that differ, an artifact that does nothing improves half of them; one that helps improves most. A sequential test (Wald's SPRT) between those two stops as soon as the evidence is strong enough either way, so a clear case costs a few pairs and not a fixed large number.
+1. **Nothing may get worse.** A task that passes without the artifact and fails with it is run again at once. If it fails again, the artifact is rejected, however much else improved (`max_regressions`, default 0). If it passes the second time, the failure was noise of the model: the task is marked unstable and left out.
+2. **The improvement has to be more than chance.** Tasks where both runs agree say nothing. Among the tasks that differ, an artifact that does nothing improves half of them; one that helps improves most. A sequential test (Wald's SPRT) between those two stops as soon as the evidence is strong enough either way, so a clear case costs a few pairs and not a fixed large number.
 
-The suite is gone round again while the test needs more pairs. It ends with one of:
+**A task has one vote.** The test assumes its observations are independent, and two runs of the same task are not: an artifact that fixes one task fixes it every time. So however often a task is run, it counts once. Running it again is a second measurement, and a task that does not give the same result twice (with the artifact or without it) loses its vote and is listed as unstable in the verdict.
+
+That has a consequence worth knowing before you spend money: with the defaults **six different tasks have to improve**, and none may get worse. A suite in which the artifact can help two tasks cannot admit it, whatever it does to those two. When every task was run and the improvements are too few, the test stops there and says how many were needed; it does not go round the suite again, because that could not change anything. For a lesson that is plainly right and too narrow for a suite to show, see [When a test cannot tell](#when-a-test-cannot-tell).
+
+The suite is gone round a second time only when the evidence is there and `min_pairs` is not reached yet.
+
+The result of each task without the artifact is remembered (per task, model, mode and version of Kite), and a later admission in the same project uses it for the first pair of that task instead of running it again. That is close to half the cost of proving a second lesson on the same suite. `--fresh` runs everything again.
+
+It ends with one of:
 
 | Decision | Meaning | State after |
 | --- | --- | --- |
 | `admit` | improvements beyond chance, no task got worse | admitted |
-| `reject_regression` | it broke a task that worked | rejected |
+| `reject_regression` | it broke a task that worked, twice in a row | rejected |
 | `reject_no_gain` | the evidence says it does not help | rejected |
-| `reject_inconclusive` | the limit of pairs or the budget was reached first | rejected |
+| `reject_inconclusive` | every task was run and too few improved, or the limit of pairs or the budget was reached first | rejected |
 
 A rejected artifact may be put forward again (a better suite, another model): run `admit` again. The command exits with status 1 when the artifact is not admitted, so it can gate a script.
 
-With the defaults, six improvements and no regression admit an artifact, and it takes at least ten pairs.
+With the defaults, six tasks that improve and none that gets worse admit an artifact, and it takes at least ten pairs.
 
-## When the model changes
+## When the environment changes
 
-A verdict holds for the model it was reached with.
+A verdict holds in the environment it was reached in. Kite records four parts of it: the model, the project's checks (the hash of `.kite/project.yaml`), the apps (MCP servers) that are switched on, and the version of Kite. By default a change of the **model** or of the **project's checks** sets an admitted artifact aside; apps and the version change too often to pay for a revalidation each time, and are watched only when you say so:
+
+```yaml
+proof:
+  watch: [model, project, apps, kite]
+```
+
+A verdict reached before a part was recorded is not judged by that part.
 
 ```
 kite proof check            # the model of the standard tier
 kite proof check --model strong
 ```
 
-`check` sets aside (`revalidating`) every admitted artifact that was proven with another model or whose text changed since, and retires one that no longer exists. What is set aside is not used until `kite proof admit` proves it again; if it fails then, it is retired.
+`check` sets aside (`revalidating`) every admitted artifact that was proven in an environment that differs now in a watched part, or whose text changed since, and retires one that no longer exists. What is set aside is not used until `kite proof admit` proves it again; if it fails then, it is retired.
 
-With proof on you do not have to remember to run it: every run makes the same check for its workspace before it reads what was learned, against the first model of the `standard` tier, and says in a warning what it set aside. So a change of that model in the configuration takes effect with the next run. A model pinned for one run (`--model`) does not count as a change.
+With proof on you do not have to remember to run it: every run makes the same check for its workspace before it reads what was learned, against the first model of the `standard` tier and the project as it is, and says in a warning what it set aside. So a change of that model in the configuration, or of the project's checks, takes effect with the next run. A model pinned for one run (`--model`) does not count as a change.
 
 `kite proof retire <ref>` takes an artifact out for good.
+
+## When runs keep failing with it
+
+An admission decides once, on a suite. After it, every run that was given an admitted lesson reports back: a run that fails adds to the lesson's failures in a row, a run that ends done and verified ends the row. At three in a row (`live_failures`) the lesson is set aside like after a change of model, and the run says so with the command that turns it into a task of your suite (`kite eval add <session>`), so the next admission is judged on the case that went wrong. A run that was cancelled or ended unverified counts neither way. `kite proof show` and the dashboard show the count.
+
+One failed run says little, since runs fail for many reasons; that is why it takes a row. `live_failures: -1` switches the count off. Skills are not counted this way.
+
+The score the memory keeps for a lesson is a separate thing: it orders the lessons in the prompt (the twelve best are given), and it falls with failed runs too, but it never changes a lesson's state.
 
 ## When a test cannot tell
 
@@ -95,11 +118,15 @@ proof:
   beta: 0.20           # chance of turning away one that helps
   max_regressions: 0   # tasks that may get worse
   budget_usd: 5        # an undecided test ends when this is spent
+  watch: [model, project]   # what sets an admitted artifact aside when it changes (also: apps, kite)
+  live_failures: 3     # failed runs in a row, each given the lesson, that set it aside (-1: never)
 ```
 
 ## What it does not do
 
 - It does not prove a lesson by itself: admission costs model runs, so a person (or a schedule) starts it. A run only checks what was admitted before.
-- A verdict is as good as the suite. A suite with three easy tasks that all pass either way ends as `reject_inconclusive`: there is nothing to tell the artifact by.
-- The environment it watches is the model of the `standard` tier. A change of a tool or of the project is not noticed, and neither is a router that picks another tier for a task; run `admit` again after a change that matters.
+- A verdict is as good as the suite. A suite with three easy tasks that all pass either way ends as `reject_inconclusive`: there is nothing to tell the artifact by. So does any suite with fewer than six tasks the artifact can improve.
+- A task that is unstable is found only when it is run twice, which happens when it looks like a regression or when the suite is gone round again. A task that fails by chance without the artifact and passes with it, once, has a vote like any other; the test allows for that, as long as such noise is as likely in one direction as in the other.
+- Of the environment it watches the model of the `standard` tier and the project's file of checks. It does not see a router that picks another tier for a task, a change of a built-in tool, or a change of the code the lesson is about; run `admit` again after a change that matters.
+- The runs of an admission use no apps (as `kite eval` does not), so a verdict says nothing about how the artifact works together with them.
 - The same lesson text reached in another workspace is a separate artifact there.

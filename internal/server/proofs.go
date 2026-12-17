@@ -37,13 +37,16 @@ type proofView struct {
 	Pairs        int       `json:"pairs"`
 	Improvements int       `json:"improvements"`
 	Regressions  []string  `json:"regressions"`
+	Unstable     []string  `json:"unstable"` // tasks that did not give the same result twice
+	Tasks        int       `json:"tasks"`
+	Failures     int       `json:"failures"` // runs in a row that were given it and failed
 	CostUSD      float64   `json:"cost_usd"`
 	Model        string    `json:"model,omitempty"`
 	UpdatedAt    time.Time `json:"updated_at"`
 }
 
 func (s *Server) proofView(ctx context.Context, p store.Proof) proofView {
-	v := proofView{Name: p.Kind + ":" + p.Ref, Kind: p.Kind, Ref: p.Ref, State: p.State, Regressions: []string{}, UpdatedAt: p.UpdatedAt}
+	v := proofView{Name: p.Kind + ":" + p.Ref, Kind: p.Kind, Ref: p.Ref, State: p.State, Regressions: []string{}, Unstable: []string{}, Failures: p.Failures, UpdatedAt: p.UpdatedAt}
 	text, found, _ := agent.ProofArtifactText(ctx, s.deps.Store, s.deps.KiteDir, p.Workspace, p.Kind, p.Ref)
 	v.Gone = !found
 	v.Changed = found && proof.Hash([]byte(text)) != p.ContentHash
@@ -57,8 +60,12 @@ func (s *Server) proofView(ctx context.Context, p store.Proof) proofView {
 	if p.Verdict != "" && json.Unmarshal([]byte(p.Verdict), &t) == nil {
 		v.Decision, v.Human, v.Note = t.Decision, t.Human, t.Note
 		v.Pairs, v.Improvements, v.CostUSD = len(t.Pairs), t.Improvements, t.CostUSD
+		v.Tasks = t.Tasks
 		if t.Regressions != nil {
 			v.Regressions = t.Regressions
+		}
+		if t.Unstable != nil {
+			v.Unstable = t.Unstable
 		}
 		v.Explain = t.Explain()
 	}
