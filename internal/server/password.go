@@ -1,18 +1,17 @@
 package server
 
 import (
-	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/devmoos/kite/internal/store"
 )
 
 // Sign-in with an email and a password, for the dashboard of a Kite that
-// runs on a server. Accounts are made on the server with `kite users add`;
-// nobody can register over the network. A sign-in gets the same kind of
+// runs on a server. Accounts are made on the server with `kite users add`
+// or with an invitation from an admin (accounts.go); nobody can register on
+// their own. A sign-in gets the same kind of
 // token as a sign-in with an identity provider, but it is kept in the store
 // (as a hash), so it lasts passwordHours whether or not the server restarts
 // in between. Changing the password ends the account's other sign-ins.
@@ -21,7 +20,7 @@ const passwordHours = 7 * 24
 
 func (s *Server) passwordInfo(w http.ResponseWriter, r *http.Request) {
 	n, _ := s.deps.Store.CountPasswords(r.Context())
-	out := map[string]any{"enabled": n > 0}
+	out := map[string]any{"enabled": n > 0, "min_password": store.MinPasswordLen}
 	// with its own sign-in token, the dashboard learns whose account it is
 	if k := s.passwordAccount(r); k != nil {
 		out["email"] = strings.TrimPrefix(k.Name, "user:")
@@ -151,8 +150,8 @@ func (s *Server) passwordLogin(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, "the sign-in could not be recorded")
 		return
 	}
-	tok := "kses_" + hex.EncodeToString([]byte(randomToken(24)))
-	if err := s.deps.Store.SaveSignin(r.Context(), tok, keyID, store.PasswordOwner, time.Now().Add(passwordHours*time.Hour)); err != nil {
+	tok, err := s.startSignin(r, keyID)
+	if err != nil {
 		writeErr(w, 500, "the sign-in could not be saved")
 		return
 	}

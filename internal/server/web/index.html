@@ -49,25 +49,7 @@
 <div class="frost-edge" aria-hidden="true"><i></i><i></i><i></i></div>
 <main id="app">
   <section id="login" class="login" hidden>
-    <div class="login-card rise">
-      <div class="login-mark" id="login-mark"></div>
-      <h1 id="login-title">Connect to your Kite</h1>
-      <p class="muted" id="login-sub">Paste an API key. Create one with <code>kite keys create dashboard</code>. It stays in this browser.</p>
-      <form id="pw-form" class="login-fields" hidden>
-        <label for="pw-email">Email</label>
-        <input id="pw-email" type="email" autocomplete="username" placeholder="you@example.com" required>
-        <label for="pw-pass">Password</label>
-        <input id="pw-pass" type="password" autocomplete="current-password" required>
-        <button type="submit" class="btn primary" id="pw-submit">Sign in</button>
-      </form>
-      <form id="login-form" class="login-form">
-        <input id="key-input" type="password" placeholder="kite_…" autocomplete="off" required>
-        <button type="submit" class="btn primary">Connect</button>
-      </form>
-      <a id="sso" class="btn sso" href="/auth/oidc/login" hidden>Sign in with SSO</a>
-      <button type="button" id="login-switch" class="login-switch" hidden>Use an API key instead</button>
-      <p id="login-error" class="error-text" role="alert"></p>
-    </div>
+    <div class="login-card rise" id="login-card"></div>
   </section>
   <nav id="subnav" class="subnav" aria-label="Section" hidden></nav>
   <section id="view"></section>

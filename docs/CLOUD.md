@@ -19,9 +19,18 @@ kite users add ann@example.com --role operator
 kite users list
 kite users password you@example.com
 kite users remove ann@example.com
+kite users invite ann@example.com --role operator --url https://kite.example.com   # a link Ann opens to create her account
+kite users invite --role viewer           # a link for whoever opens it first
+kite users reset ann@example.com          # a link to set a new password
 ```
 
-Accounts are made on the server only; nobody can register over the network. A password is stored as a PBKDF2-SHA256 hash with its own salt. A sign-in lasts seven days, also across restarts and updates of the server (the database keeps only a hash of its token), and every sign-in, refusal, sign-out and password change is in the audit log. An account changes its own password in the dashboard under Settings (`POST /auth/password/change` with `{current, new}` and the sign-in's token); that, like `kite users password`, ends the account's other sign-ins. Failed sign-ins are counted per address, like requests with a wrong key.
+Nobody registers on their own: a Kite on a server runs commands, so an account is handed out. The first one is made on the server with `kite users add`. After that an admin invites people, in the dashboard under **Settings > People** or with `kite users invite`: the result is a link (`https://your-kite/#invite=kinv_…`) that the invited person opens to choose a password, and that signs them in. An invitation names an email address or leaves it to whoever opens it, carries the role the account gets, works once, and lasts three days unless you say otherwise (at most 30). Kite sends no email; you pass the link on yourself. In the desktop and Android apps, where a link cannot be opened, the code at its end is pasted on the sign-in page under "I have an invitation".
+
+Someone who forgot their password asks an admin for a reset link (**Settings > People > Manage**, or `kite users reset`): it works once, for a day, sets a new password and ends the account's sign-ins everywhere. Only the hash of a link's code is stored, links not used yet are listed under People and can be withdrawn there, and the routes that take a code count wrong ones per address, as the sign-in does.
+
+Under People an admin also changes roles and removes accounts. The last admin account cannot be demoted or removed, and nobody removes the account they are signed in with. In **Settings** every account sees the devices it is signed in on (browser, system, address, since when) and can sign each one out.
+
+A password is stored as a PBKDF2-SHA256 hash with its own salt. A sign-in lasts seven days, also across restarts and updates of the server (the database keeps only a hash of its token), and every sign-in, refusal, sign-out and password change is in the audit log. An account changes its own password in the dashboard under Settings (`POST /auth/password/change` with `{current, new}` and the sign-in's token); that, like `kite users password`, ends the account's other sign-ins. Failed sign-ins are counted per address, like requests with a wrong key.
 
 With at least one account the dashboard asks for an email and a password; the API key form stays one click away.
 
@@ -52,7 +61,7 @@ az vm create -g kite -n kite --image Ubuntu2404 --size Standard_B2s \
   --public-ip-address-dns-name <a-name-of-yours>
 az vm open-port -g kite -n kite --port 80,443 --priority 900
 # on the VM (ssh azureuser@<a-name-of-yours>.westeurope.cloudapp.azure.com):
-sudo KITE_HOST=<a-name-of-yours>.westeurope.cloudapp.azure.com KITE_VERSION=v0.3.52 \
+sudo KITE_HOST=<a-name-of-yours>.westeurope.cloudapp.azure.com KITE_VERSION=v0.3.53 \
      KITE_ADMIN_EMAIL=you@example.com KITE_ADMIN_PASSWORD_FILE=/root/kite-admin-password \
      bash setup-vm.sh
 ```
