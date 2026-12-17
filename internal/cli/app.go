@@ -23,7 +23,8 @@ func init() {
 // cmdApp is what the Start menu entry, the Store package and a desktop
 // shortcut run: make sure `kite serve` answers, make sure there is an API key
 // for this computer's app window, and open the dashboard in a window of its
-// own (Edge or Chrome in app mode, else the default browser). Started without
+// own (Kite's own window on Windows, Edge or Chrome in app mode elsewhere,
+// else the default browser). Started without
 // a console on Windows (kitew.exe), it then stays in the notification area.
 func cmdApp(ctx context.Context, app *App, args []string) error {
 	fs := flag.NewFlagSet("app", flag.ContinueOnError)
@@ -31,6 +32,15 @@ func cmdApp(ctx context.Context, app *App, args []string) error {
 	background := fs.Bool("background", false, "start the server and the tray icon without opening a window (what Windows runs at sign-in)")
 	if _, err := parseFlags(fs, args); err != nil {
 		return err
+	}
+	// started by openWindow to be the window: this process shows the page
+	// until the window is closed, in a browser's app window if it cannot
+	if u := os.Getenv(appWindowEnv); u != "" && ownWindow {
+		os.Unsetenv(appWindowEnv)
+		if runAppWindow(u) == nil {
+			return nil
+		}
+		return openBrowserWindow(u)
 	}
 	err := openApp(ctx, app, *noWindow, *background)
 	if err != nil {
@@ -184,10 +194,32 @@ func appKey(ctx context.Context, app *App) (string, error) {
 	return tok, nil
 }
 
-// openWindow opens u in a window of its own: Edge, Chrome or Chromium in app
-// mode with a profile kept for Kite, or the default browser when none is
-// there.
+// appWindowEnv carries the address to the process that becomes the window.
+// It is not an argument because the address holds this computer's key, and
+// arguments are what other programs list.
+const appWindowEnv = "KITE_APP_WINDOW"
+
+// openWindow opens u in a window of its own. On Windows that is a window of
+// Kite's, without a title bar, held by a second Kite process so that it
+// outlives the command; elsewhere, and when that window cannot be made, it
+// is a browser's app window.
 func openWindow(u string) error {
+	if ownWindow {
+		if exe, err := os.Executable(); err == nil {
+			cmd := exec.Command(exe, "app")
+			cmd.Env = append(os.Environ(), appWindowEnv+"="+u)
+			detach(cmd)
+			if err := cmd.Start(); err == nil {
+				return cmd.Process.Release()
+			}
+		}
+	}
+	return openBrowserWindow(u)
+}
+
+// openBrowserWindow opens u in Edge, Chrome or Chromium in app mode with a
+// profile kept for Kite, or in the default browser when none is there.
+func openBrowserWindow(u string) error {
 	if b := findAppBrowser(); b != "" {
 		profile := filepath.Join(appDataDir(), "window")
 		cmd := exec.Command(b, "--app="+u, "--user-data-dir="+profile, "--no-first-run", "--no-default-browser-check",
