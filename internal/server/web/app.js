@@ -225,10 +225,10 @@ function menu(anchor, items, align, title) {
 
 // ---------- shell: login, theme, nav ----------
 // Pages that share a sidebar entry, shown as tabs above the page.
-const NAV_OF = { harness: "agents", session: "home", sessions: "home", new: "home", cost: "stats", plugins: "connections", models: "settings", keys: "settings", secrets: "settings", skills: "settings" };
+const NAV_OF = { harness: "agents", session: "home", sessions: "home", new: "home", cost: "stats", plugins: "connections", models: "settings", keys: "settings", secrets: "settings", skills: "settings", proof: "settings" };
 const SUBNAV = {
   connections: [["connections", "Services"], ["plugins", "MCP apps"]],
-  settings: [["settings", "General"], ["models", "Models"], ["secrets", "Secrets"], ["skills", "Skills"], ["keys", "Access keys"]],
+  settings: [["settings", "General"], ["models", "Models"], ["secrets", "Secrets"], ["skills", "Skills"], ["proof", "Learned"], ["keys", "Access keys"]],
 };
 const SUBNAV_TITLE = { connections: "Integrations", settings: "Settings" };
 function paintSubnav(name) {
@@ -389,7 +389,7 @@ function startNotifs() {
 }
 function stopNotifs() { if (notif.es) { notif.es.close(); notif.es = null; } notif.items = []; notif.unread = 0; paintBell(); closeNotifs(); }
 
-const NAV_ICONS = { home: "list", agents: "bot", automations: "clock",stats: "activity", audit: "shieldCheck", models: "cpu", plugins: "box", connections: "plug", keys: "key", secrets: "shield", skills: "spark", settings: "sliders" };
+const NAV_ICONS = { home: "list", agents: "bot", automations: "clock",stats: "activity", audit: "shieldCheck", models: "cpu", plugins: "box", connections: "plug", keys: "key", secrets: "shield", skills: "spark", proof: "brain", settings: "sliders" };
 document.querySelectorAll("#nav a").forEach(a => a.prepend(icon(NAV_ICONS[a.dataset.view] || "spark")));
 $("#new-task").append(icon("plus"), "New task");
 
@@ -494,7 +494,7 @@ async function route() {
   document.querySelectorAll("#nav a").forEach(a => a.classList.toggle("active", a.dataset.view === navName));
   moveIndicator();
   paintRecent(name === "session" ? parts[1] : "");
-  const views = { home: renderHome, welcome: () => renderWelcome(true), automations: renderAutomations, agents: renderAgents, harness: renderHarness, sessions: renderHome, new: renderHome, session: renderSession, cost: renderCost, stats: renderCost, audit: renderAudit, models: renderModels, plugins: renderPlugins, connections: renderConnections, keys: renderKeys, secrets: renderSecrets, skills: renderSkills, settings: renderSettings };
+  const views = { home: renderHome, welcome: () => renderWelcome(true), automations: renderAutomations, agents: renderAgents, harness: renderHarness, sessions: renderHome, new: renderHome, session: renderSession, cost: renderCost, stats: renderCost, audit: renderAudit, models: renderModels, plugins: renderPlugins, connections: renderConnections, keys: renderKeys, secrets: renderSecrets, skills: renderSkills, proof: renderProof, settings: renderSettings };
   const paint = async () => {
     try {
       await (views[name] || renderHome)(parts[1]);
@@ -3308,6 +3308,56 @@ async function renderSkills() {
         d.local ? h("form", { class: "inline-form skill-form", onsubmit: create }, name, desc, where, h("button", { class: "btn primary", type: "submit" }, icon("plus"), "Create"))
           : h("p", { class: "muted" }, "Create skills on the machine Kite runs on: ", h("code", {}, "kite skills new <name>")),
         h("p", { class: "faint", style: "margin-top:10px" }, "A skill is a folder with a SKILL.md file. Project skills live in ", h("code", {}, d.project_dir || ".kite/skills"), ", yours in ", h("code", {}, d.user_dir), ". Edit the file in your editor.")));
+  };
+  await paint();
+}
+
+// ---------- proof: what the agent learned and whether it earned its place ----------
+const PROOF_TAG = { admitted: "ok", candidate: "warn", revalidating: "warn", rejected: "bad" };
+async function renderProof() {
+  const sessions = await api("/sessions").catch(() => []);
+  const spaces = recentWorkspaces(Array.isArray(sessions) ? sessions : sessions.sessions || []);
+  let ws = localStorage.getItem("kite_proof_ws") || spaces[0] || "";
+  if (ws && !spaces.includes(ws)) spaces.unshift(ws);
+  const open = new Set();
+  const notes = new Map();
+  const paint = async () => {
+    const d = ws ? await api("/proofs?workspace=" + encodeURIComponent(ws)).catch(ex => ({ error: ex.message, proofs: [] })) : { proofs: [] };
+    const pick = h("select", { class: "sel", "aria-label": "Project", onchange: (e) => { ws = e.target.value; localStorage.setItem("kite_proof_ws", ws); open.clear(); paint(); } },
+      ...(spaces.length ? spaces.map(x => h("option", { value: x, selected: x === ws }, base(x))) : [h("option", { value: "" }, "No project yet")]));
+    const decide = (p, decision, done) => {
+      api("/proofs/decide", { method: "POST", body: JSON.stringify({ workspace: ws, name: p.name, decision, note: decision === "retire" ? "" : (notes.get(p.name) || "").trim() }) })
+        .then(() => { notes.delete(p.name); toast(done + " " + p.name); return paint(); }).catch(ex => toast(ex.message, true));
+    };
+    const actions = (p) => {
+      const b = [];
+      const mine = p.state !== "admitted" && p.state !== "retired" && p.state !== "superseded" && !p.gone;
+      if (mine || p.state === "candidate") b.push(h("input", { class: "proof-note", placeholder: "Why? Kept with the verdict (optional)", "aria-label": "Note for " + p.name, maxlength: "500", autocomplete: "off", value: notes.get(p.name) || "", oninput: (e) => notes.set(p.name, e.target.value) }));
+      if (mine) b.push(h("button", { type: "button", class: "btn small primary", onclick: () => decide(p, "approve", "Admitted") }, icon("check"), "Admit it myself"));
+      if (p.state === "candidate") b.push(h("button", { type: "button", class: "btn small", onclick: () => decide(p, "reject", "Rejected") }, "Reject"));
+      if (p.state !== "retired" && p.state !== "superseded") b.push(h("button", { type: "button", class: "btn small", onclick: () => decide(p, "retire", "Retired") }, "Retire for good"));
+      return b;
+    };
+    const used = d.proofs.filter(p => p.used).length;
+    view().replaceChildren(...[
+      pageHead("Learned", "Lessons a run taught itself, and skills put forward, have to earn their place: each is proven on a task suite, or decided by you, before later runs are given it.", pick),
+      d.error ? h("div", { class: "card rise", style: "--i:1" }, h("p", { class: "muted" }, d.error)) : null,
+      d.enabled === false ? h("div", { class: "card rise", style: "--i:1" }, h("p", { class: "muted" }, "Proof is off, so every learned lesson is used. Turn it on with ", h("code", {}, "proof: {enabled: true}"), " in the configuration.")) : null,
+      h("div", { class: "card rise", style: "--i:2" },
+        h("div", { class: "card-head" }, h("h3", {}, "Put forward"), h("span", { class: "faint" }, d.proofs.length ? used + " of " + d.proofs.length + " in use" : "0")),
+        d.proofs.length ? h("div", { class: "agents" }, ...d.proofs.map((p, i) => h("div", { class: "agent" + (open.has(p.name) ? " open" : ""), style: `--i:${i}` },
+          h("button", { type: "button", class: "agent-row skill-row", "aria-expanded": String(open.has(p.name)), onclick: () => { open.has(p.name) ? open.delete(p.name) : open.add(p.name); paint(); } },
+            h("span", { class: "app-tile" }, icon(p.kind === "skill" ? "spark" : "brain")),
+            h("span", { class: "t" }, h("b", {}, p.name), h("span", {}, p.gone ? "It no longer exists." : p.what)),
+            tag(p.state, PROOF_TAG[p.state] || "plain"), icon("chevron")),
+          open.has(p.name) ? h("div", { class: "skill-body" },
+            p.gone ? null : h("p", {}, p.what),
+            p.changed ? h("p", { class: "muted" }, "Its text changed since it was judged, so it is not used until it is judged again.") : null,
+            h("p", { class: "proof-explain" }, (p.explain || "No verdict yet: nobody proved it and nobody decided.\n") + (p.state === "retired" ? "Retired since: no run is given it, and it stays so." : "")),
+            h("p", { class: "faint" }, [p.model ? "Proven with " + p.model : "", p.pairs ? p.pairs + " pairs, " + usd(p.cost_usd) : "", p.failures ? p.failures + (p.failures === 1 ? " failed run" : " failed runs") + " in a row with it" : "", "changed " + when(p.updated_at)].filter(Boolean).join(" \u00b7 ")),
+            h("div", { class: "conn-actions" }, ...actions(p)),
+            p.gone || p.state === "retired" || p.state === "superseded" ? null : h("p", { class: "faint" }, "Prove it on a task suite: ", h("code", {}, "kite proof admit " + p.name + " --suite <suite.yaml>"))) : null)))
+          : emptyScene(scenePlug(), ws ? "Nothing was put forward in this project yet." : "Run a task in a project first."))].filter(Boolean));
   };
   await paint();
 }

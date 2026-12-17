@@ -402,6 +402,37 @@ export interface Guard {
   created_at?: string;
 }
 
+/** Where a learned lesson or skill stands: proven on a task suite, decided by a person, or neither yet. */
+export interface Proof {
+  /** `lesson:12` or `skill:release`. */
+  name: string;
+  kind: "lesson" | "skill";
+  ref: string;
+  state: "candidate" | "admitted" | "rejected" | "revalidating" | "retired" | "superseded";
+  /** Whether runs are given it now. */
+  used: boolean;
+  what: string;
+  gone?: boolean;
+  changed?: boolean;
+  /** Decision of the test, when one was run. */
+  decision?: string;
+  /** `approved` or `rejected`, when a person decided. */
+  human?: string;
+  note?: string;
+  explain?: string;
+  pairs: number;
+  improvements: number;
+  regressions: string[];
+  /** Tasks that did not give the same result twice and were left out. */
+  unstable: string[];
+  tasks: number;
+  /** Runs in a row that were given it and failed. */
+  failures: number;
+  cost_usd: number;
+  model?: string;
+  updated_at: string;
+}
+
 export interface WhatIfResponse {
   invariants: string[];
   would_block: Array<Record<string, unknown>>;

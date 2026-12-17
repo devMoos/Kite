@@ -158,6 +158,33 @@ type Proof struct {
 	Beta           float64 `yaml:"beta,omitempty"`
 	MaxRegressions int     `yaml:"max_regressions,omitempty"`
 	BudgetUSD      float64 `yaml:"budget_usd,omitempty"`
+	// Watch names what sets an admitted artifact aside when it changes:
+	// model, project, apps, kite. Empty: model and project.
+	Watch []string `yaml:"watch,omitempty"`
+	// LiveFailures is how many failed runs in a row, each of which was
+	// given an admitted lesson, set that lesson aside. 0: three. Negative:
+	// never.
+	LiveFailures int `yaml:"live_failures,omitempty"`
+}
+
+// Watched is what sets an admitted artifact aside when it changes.
+func (p Proof) Watched() []string {
+	if len(p.Watch) == 0 {
+		return proof.DefaultWatch()
+	}
+	return p.Watch
+}
+
+// FailuresToSetAside is the number of failed runs in a row that set an
+// admitted lesson aside, or 0 for never.
+func (p Proof) FailuresToSetAside() int {
+	switch {
+	case p.LiveFailures < 0:
+		return 0
+	case p.LiveFailures == 0:
+		return 3
+	}
+	return p.LiveFailures
 }
 
 // Rule is the admission rule: the defaults, with what the configuration
@@ -563,6 +590,11 @@ func (c *Config) Validate() error {
 	}
 	if _, err := c.Server.ProxyNets(); err != nil {
 		problems = append(problems, err.Error())
+	}
+	for _, w := range c.Proof.Watch {
+		if !proof.ValidWatch(w) {
+			return fmt.Errorf("proof: watch names %q; it can name model, project, apps and kite", w)
+		}
 	}
 	if err := c.Proof.Rule().Check(); err != nil {
 		problems = append(problems, err.Error())

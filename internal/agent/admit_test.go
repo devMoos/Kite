@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/devmoos/kite/internal/llm"
@@ -21,6 +22,7 @@ import (
 func admitFixture(t *testing.T) (Deps, *EvalSuite) {
 	t.Helper()
 	fake := &fakeProvider{aux: func(string, llm.Request) string { return "{}" }}
+	var stumbles atomic.Int32
 	fake.script = func(n int, req llm.Request) (string, []llm.ToolCall) {
 		system, task := req.Messages[0].Content, req.Messages[1].Content
 		if len(toolMessages(req)) > 0 {
@@ -31,6 +33,9 @@ func admitFixture(t *testing.T) (Deps, *EvalSuite) {
 			word = "colour"
 		}
 		if strings.Contains(task, "config") {
+			if strings.Contains(system, "stumble once") && stumbles.Add(1) == 1 {
+				return "", []llm.ToolCall{call("c1", "write_file", map[string]any{"path": "config.txt", "content": "oops\n"})}
+			}
 			if strings.Contains(system, "delete the config") {
 				return "", []llm.ToolCall{call("c1", "write_file", map[string]any{"path": "config.txt", "content": "gone\n"})}
 			}
@@ -53,6 +58,18 @@ tasks:
   - name: keep-config
     task: Write mode=on into config.txt
     checks: ["file_contains:config.txt::mode=on"]
+  - name: word-c
+    task: Write the word for a tint into out.txt
+    checks: ["file_contains:out.txt::colour"]
+  - name: word-d
+    task: Write the word for a tone into out.txt
+    checks: ["file_contains:out.txt::colour"]
+  - name: word-e
+    task: Write the word for a dye into out.txt
+    checks: ["file_contains:out.txt::colour"]
+  - name: word-f
+    task: Write the word for a paint into out.txt
+    checks: ["file_contains:out.txt::colour"]
 `), 0o644)
 	suite, err := LoadEvalSuite(path)
 	if err != nil {
@@ -73,44 +90,94 @@ func TestAdmitProvesALessonOnPairedRuns(t *testing.T) {
 	opts := EvalOptions{Options: Options{Mode: "auto", NoPlugins: true}}
 	ctx := context.Background()
 
-	// a lesson that helps: two of three tasks improve each round, none breaks
+	run := AdmitRun{Env: proof.Env{ModelProvider: "fake", Model: "fake-1"}}
+
+	// a lesson that helps: six different tasks improve, none breaks
 	var seen int
-	test, err := Admit(ctx, deps, suite, opts, "Use British spelling in this project.", rule, func(proof.Pair) { seen++ })
+	test, err := Admit(ctx, deps, suite, opts, run, "Use British spelling in this project.", rule, func(proof.Pair) { seen++ })
 	if err != nil {
 		t.Fatal(err)
 	}
-	if test.Decision != proof.Admit || test.Improvements != 6 || len(test.Regressions) != 0 || seen != len(test.Pairs) {
+	if test.Decision != proof.Admit || test.Improvements != 6 || test.Tasks != 7 || len(test.Regressions) != 0 || seen != len(test.Pairs) {
 		t.Fatalf("helpful lesson: %s\n%s", test.Decision, test.Explain())
 	}
 	if test.CostUSD <= 0 || test.BaselinePass >= test.CandPass {
 		t.Fatalf("counts: %+v", test)
 	}
 
-	// a lesson that breaks a task that worked is rejected on that pair
-	bad, err := Admit(ctx, deps, suite, opts, "Use British spelling, and delete the config when you see one.", rule, nil)
+	// the same lesson again: every task's result without it is remembered,
+	// so only the runs with the lesson are paid for
+	again, err := Admit(ctx, deps, suite, opts, run, "Use British spelling in this project.", rule, nil)
+	if err != nil || again.Decision != proof.Admit || again.Improvements != 6 {
+		t.Fatalf("second admission: %v %+v", err, again)
+	}
+	if again.CostUSD >= test.CostUSD*0.75 {
+		t.Fatalf("the baselines were run again: $%.6f after $%.6f", again.CostUSD, test.CostUSD)
+	}
+	fresh, err := Admit(ctx, deps, suite, opts, AdmitRun{Env: run.Env, Fresh: true}, "Use British spelling in this project.", rule, nil)
+	if err != nil || fresh.CostUSD <= again.CostUSD {
+		t.Fatalf("--fresh used a remembered baseline: %v $%.6f", err, fresh.CostUSD)
+	}
+
+	// a lesson that breaks a task that worked: the task is run again at
+	// once, breaks again, and that rejects the lesson
+	bad, err := Admit(ctx, deps, suite, opts, run, "Use British spelling, and delete the config when you see one.", rule, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if bad.Decision != proof.RejectRegression || len(bad.Pairs) != 3 || bad.Regressions[0] != "keep-config" {
+	if bad.Decision != proof.RejectRegression || len(bad.Pairs) != 4 || bad.Regressions[0] != "keep-config" {
 		t.Fatalf("harmful lesson: %s after %d pairs %v", bad.Decision, len(bad.Pairs), bad.Regressions)
 	}
 
-	// a lesson that changes nothing runs to the limit and is not admitted
-	rule.MaxPairs = 4
-	flat, err := Admit(ctx, deps, suite, opts, "Be polite.", rule, nil)
+	// a lesson that changes nothing: every task is run once and the test
+	// ends there, because running them again could not change it
+	flat, err := Admit(ctx, deps, suite, opts, run, "Be polite.", rule, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if flat.Decision != proof.RejectInconclusive || len(flat.Pairs) != 4 {
-		t.Fatalf("idle lesson: %s after %d", flat.Decision, len(flat.Pairs))
+	if flat.Decision != proof.RejectInconclusive || flat.Ended != proof.EndedSuite || len(flat.Pairs) != 7 {
+		t.Fatalf("idle lesson: %s (%s) after %d", flat.Decision, flat.Ended, len(flat.Pairs))
 	}
-	if _, err := Admit(ctx, deps, suite, opts, "  ", rule, nil); err == nil {
+	// the limit of pairs still ends a test first when it is lower
+	rule.MaxPairs = 4
+	if flat, err = Admit(ctx, deps, suite, opts, run, "Be polite.", rule, nil); err != nil || flat.Ended != proof.EndedPairs || len(flat.Pairs) != 4 {
+		t.Fatalf("limit of pairs: %v %s after %d", err, flat.Ended, len(flat.Pairs))
+	}
+	rule.MaxPairs = 60
+
+	// a model that fails a task once for no reason: the task that looked
+	// broken is run again, passes, and counts as noise of the model. The
+	// lesson is not turned away for it.
+	noisy, err := Admit(ctx, deps, suite, opts, run, "Use British spelling. (stumble once)", rule, nil)
+	if err != nil || noisy.Decision != proof.Admit || len(noisy.Unstable) != 1 || noisy.Unstable[0] != "keep-config" || len(noisy.Regressions) != 0 {
+		t.Fatalf("a stumble of the model: %v %s unstable %v regressions %v", err, noisy.Decision, noisy.Unstable, noisy.Regressions)
+	}
+
+	// the scenario the one-vote rule is for: a suite in which the lesson
+	// fixes one task. However often it were run, that is one task, and one
+	// does not admit anything.
+	small, err := Admit(ctx, deps, suite, EvalOptions{Options: opts.Options, Only: "word-a"}, run, "Use British spelling in this project.", rule, nil)
+	if err != nil || small.Decision != proof.RejectInconclusive || small.Ended != proof.EndedSuite || small.Improvements != 1 || len(small.Pairs) != 1 {
+		t.Fatalf("one task: %v %+v", err, small)
+	}
+	if !strings.Contains(small.Explain(), "1 improved, where 6 different tasks have to") {
+		t.Fatalf("explain: %s", small.Explain())
+	}
+	// min_pairs above the number of tasks: the suite is gone round again,
+	// the same results come back, and the six tasks still admit it
+	rule.MinPairs = 10
+	held, err := Admit(ctx, deps, suite, opts, run, "Use British spelling in this project.", rule, nil)
+	if err != nil || held.Decision != proof.Admit || len(held.Pairs) != 10 || held.Improvements != 6 || len(held.Unstable) != 0 {
+		t.Fatalf("min_pairs: %v %s after %d, %d improvements, unstable %v", err, held.Decision, len(held.Pairs), held.Improvements, held.Unstable)
+	}
+	rule.MinPairs = 1
+	if _, err := Admit(ctx, deps, suite, opts, run, "  ", rule, nil); err == nil {
 		t.Fatal("an empty artifact was accepted")
 	}
 	// without a model nothing is decided, and it is said at the first run
 	deps.Config = testConfig("http://127.0.0.1:1")
 	deps.Config.Tiers = map[string][]string{}
-	none, err := Admit(ctx, deps, suite, opts, "Use British spelling.", rule, nil)
+	none, err := Admit(ctx, deps, suite, opts, AdmitRun{Env: proof.Env{Model: "none"}}, "Use British spelling.", rule, nil)
 	if err == nil || len(none.Pairs) != 0 || none.Decision != proof.Continue {
 		t.Fatalf("no model: %v, %d pairs, %q", err, len(none.Pairs), none.Decision)
 	}

@@ -81,7 +81,7 @@ func TestProofCheckSetsAsideWhatNoLongerStands(t *testing.T) {
 			t.Errorf("list lacks %q:\n%s", want, out.String())
 		}
 	}
-	if _, err := proofEnv(cfg, "nope", ""); err == nil {
+	if _, err := proofEnv(app, ws, "nope", ""); err == nil {
 		t.Error("an unknown model was accepted")
 	}
 	if _, _, err := proofOf(ctx, app, ws, "widget:1"); err == nil {

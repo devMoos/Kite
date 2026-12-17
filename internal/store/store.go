@@ -202,6 +202,13 @@ var migrations = []migration{
 		_, err := s.db.Exec(schemaProofs)
 		return err
 	}},
+	{"proof_failures", func(s *Store) error {
+		return s.addColumn("proofs", "failures", "INTEGER NOT NULL DEFAULT 0")
+	}},
+	{"proof_baselines", func(s *Store) error {
+		_, err := s.db.Exec(schemaProofBaselines)
+		return err
+	}},
 }
 
 // SchemaVersion is the schema this binary reads and writes.

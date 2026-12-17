@@ -374,6 +374,8 @@ test("connections use the documented routes", async () => {
   await c.setScheduleEnabled("nightly", false);
   await c.runSchedule("nightly");
   await c.removeSchedule("nightly");
+  await c.proofs("/w");
+  await c.decideProof("/w", "lesson:3", "approve", "right");
   assert.deepEqual(seen, [
     ["GET", "/connections", undefined],
     ["GET", "/connections/providers/github", undefined],
@@ -388,6 +390,8 @@ test("connections use the documented routes", async () => {
     ["PATCH", "/schedules/nightly", { enabled: false }],
     ["POST", "/schedules/nightly/run", undefined],
     ["DELETE", "/schedules/nightly", undefined],
+    ["GET", "/proofs", undefined],
+    ["POST", "/proofs/decide", { workspace: "/w", name: "lesson:3", decision: "approve", note: "right" }],
   ]);
 });
 

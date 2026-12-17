@@ -92,6 +92,37 @@ func TestConnections(t *testing.T) {
 	}
 }
 
+func TestProofs(t *testing.T) {
+	var seen []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen = append(seen, r.Method+" "+r.URL.Path+" "+r.URL.Query().Get("workspace"))
+		if r.Method == "GET" {
+			fmt.Fprint(w, `{"enabled":true,"proofs":[{"name":"lesson:3","kind":"lesson","ref":"3","state":"candidate","used":false,"what":"Run the linter","pairs":0,"improvements":0,"regressions":[],"cost_usd":0,"updated_at":"2026-12-17T08:00:00Z"}]}`)
+			return
+		}
+		var req map[string]string
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		if req["workspace"] != "/w s" || req["name"] != "lesson:3" || req["decision"] != "approve" || req["note"] != "right" {
+			t.Errorf("body: %v", req)
+		}
+		fmt.Fprint(w, `{"name":"lesson:3","state":"admitted","used":true,"human":"approved","note":"right","regressions":[],"updated_at":"2026-12-17T08:01:00Z"}`)
+	}))
+	defer srv.Close()
+	ctx := context.Background()
+	c := New(srv.URL, "k")
+	list, on, err := c.Proofs(ctx, "/w s")
+	if err != nil || !on || len(list) != 1 || list[0].Name != "lesson:3" || list[0].State != "candidate" || list[0].UpdatedAt.IsZero() {
+		t.Fatalf("list: %+v %v %v", list, on, err)
+	}
+	p, err := c.DecideProof(ctx, "/w s", "lesson:3", "approve", "right")
+	if err != nil || p.State != "admitted" || !p.Used || p.Human != "approved" {
+		t.Fatalf("decide: %+v %v", p, err)
+	}
+	if got := fmt.Sprint(seen); got != "[GET /proofs /w s POST /proofs/decide ]" {
+		t.Fatalf("routes: %s", got)
+	}
+}
+
 func TestSchedules(t *testing.T) {
 	var seen []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

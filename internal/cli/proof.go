@@ -7,22 +7,18 @@ import (
 	"flag"
 	"fmt"
 	"os"
-	"strconv"
 	"strings"
 	"text/tabwriter"
 
 	"github.com/devmoos/kite/internal/agent"
-	"github.com/devmoos/kite/internal/config"
 	"github.com/devmoos/kite/internal/cost"
-	"github.com/devmoos/kite/internal/memory"
 	"github.com/devmoos/kite/internal/proof"
-	"github.com/devmoos/kite/internal/skills"
 	"github.com/devmoos/kite/internal/store"
 )
 
 func init() {
 	register(command{name: "proof", summary: "make what the agent learned earn its place: prove a lesson or a skill on a task suite",
-		usage: "proof [list] | proof admit <lesson:id|skill:name> --suite <suite.yaml> [--model alias] [--mode m] [--only name] | proof show <ref> | proof check [--model alias] | proof retire <ref>", run: cmdProof})
+		usage: "proof [list] | proof admit <lesson:id|skill:name> --suite <suite.yaml> [--model alias] [--mode m] [--only name] [--fresh] | proof show <ref> | proof check [--model alias] | proof approve <ref> [--note why] | proof reject <ref> [--note why] | proof retire <ref>", run: cmdProof})
 }
 
 func cmdProof(ctx context.Context, app *App, args []string) error {
@@ -53,6 +49,9 @@ func cmdProof(ctx context.Context, app *App, args []string) error {
 		if p.Env != "" {
 			fmt.Fprintf(app.Out, "environment %s\n", p.Env)
 		}
+		if p.Failures > 0 {
+			fmt.Fprintf(app.Out, "%d run(s) in a row that were given it failed (%d set it aside)\n", p.Failures, app.Cfg.Proof.FailuresToSetAside())
+		}
 		var t proof.Test
 		if p.Verdict != "" && json.Unmarshal([]byte(p.Verdict), &t) == nil {
 			fmt.Fprint(app.Out, t.Explain())
@@ -65,24 +64,31 @@ func cmdProof(ctx context.Context, app *App, args []string) error {
 			return err
 		}
 		return proofCheck(ctx, app, ws, *model)
-	case "retire":
-		if len(args) != 2 {
-			return errors.New("usage: kite proof retire <lesson:id|skill:name>")
-		}
-		p, _, err := proofOf(ctx, app, ws, args[1])
+	case "approve", "reject", "retire":
+		fs := flag.NewFlagSet("proof "+args[0], flag.ContinueOnError)
+		note := fs.String("note", "", "why, kept with the verdict")
+		pos, err := parseFlags(fs, args[1:])
 		if err != nil {
 			return err
 		}
-		if p == nil {
-			return fmt.Errorf("%s was never put forward", args[1])
+		kind, ref, ok := "", "", false
+		if len(pos) == 1 {
+			kind, ref, ok = strings.Cut(pos[0], ":")
 		}
-		if err := app.Store.MoveProof(ctx, p.ID, p.State, proof.Retired, "", "", ""); err != nil {
+		if !ok || ref == "" {
+			return fmt.Errorf("usage: kite proof %s <lesson:id|skill:name> [--note why]", args[0])
+		}
+		p, err := agent.DecideProof(ctx, app.Store, app.Dir, ws, kind, ref, args[0], *note)
+		if err != nil {
 			return err
 		}
-		fmt.Fprintf(app.Out, "%s:%s retired\n", p.Kind, p.Ref)
+		fmt.Fprintf(app.Out, "%s:%s is now %s, by your decision\n", p.Kind, p.Ref, p.State)
+		if p.State == proof.Admitted && !app.Cfg.Proof.Enabled {
+			fmt.Fprintln(app.Out, "note: proof is off in the configuration, so unproven lessons are used as well")
+		}
 		return nil
 	}
-	return fmt.Errorf("unknown subcommand %q (list, admit, show, check, retire)", args[0])
+	return fmt.Errorf("unknown subcommand %q (list, admit, show, check, approve, reject, retire)", args[0])
 }
 
 func short(hash string) string {
@@ -95,32 +101,7 @@ func short(hash string) string {
 // artifactText returns what a reference stands for: the text of a lesson or
 // the instructions of a skill. ok is false when it is no longer there.
 func artifactText(ctx context.Context, app *App, ws, kind, ref string) (text string, ok bool, err error) {
-	switch kind {
-	case store.ProofLesson:
-		id, err := strconv.ParseInt(ref, 10, 64)
-		if err != nil {
-			return "", false, fmt.Errorf("a lesson is named by its number (kite memory list): %q", ref)
-		}
-		all, err := app.Store.ListMemories(ctx, ws, []string{memory.Lesson}, 0)
-		if err != nil {
-			return "", false, err
-		}
-		for _, m := range all {
-			if m.ID == id {
-				return m.Content, true, nil
-			}
-		}
-		return "", false, nil
-	case store.ProofSkill:
-		for _, sk := range skills.Load(ws, app.Dir) {
-			if sk.Name == ref {
-				body, err := skills.Body(sk)
-				return body, err == nil, err
-			}
-		}
-		return "", false, nil
-	}
-	return "", false, fmt.Errorf("name it lesson:<id> or skill:<name>, not %q", kind+":"+ref)
+	return agent.ProofArtifactText(ctx, app.Store, app.Dir, ws, kind, ref)
 }
 
 // proofOf resolves "lesson:12" or "skill:release" to its standing (nil when
@@ -139,17 +120,8 @@ func proofOf(ctx context.Context, app *App, ws, name string) (*store.Proof, stri
 }
 
 // proofEnv is the environment a verdict holds in: the model that runs use.
-func proofEnv(cfg *config.Config, alias, suiteHash string) (proof.Env, error) {
-	if alias == "" {
-		if tier := cfg.Tiers["standard"]; len(tier) > 0 {
-			alias = tier[0]
-		}
-	}
-	m, ok := cfg.Models[alias]
-	if !ok {
-		return proof.Env{}, fmt.Errorf("no model %q in the configuration (name one with --model)", alias)
-	}
-	return proof.Env{ModelProvider: m.Provider, Model: m.ID, Suite: suiteHash}, nil
+func proofEnv(app *App, ws, alias, suiteHash string) (proof.Env, error) {
+	return agent.ProofEnv(app.Cfg, app.Dir, ws, alias, suiteHash)
 }
 
 func proofList(ctx context.Context, app *App, ws string) error {
@@ -186,12 +158,13 @@ func proofAdmit(ctx context.Context, app *App, ws string, args []string) error {
 	model := fs.String("model", "", "pin a model alias")
 	mode := fs.String("mode", "auto", "router mode for every run")
 	only := fs.String("only", "", "use only tasks whose name contains this")
+	fresh := fs.Bool("fresh", false, "run every task without the artifact again instead of using the result remembered from an earlier admission")
 	pos, err := parseFlags(fs, args)
 	if err != nil {
 		return err
 	}
 	if len(pos) != 1 || *suitePath == "" {
-		return errors.New("usage: kite proof admit <lesson:id|skill:name> --suite <suite.yaml> [--model alias] [--mode m] [--only name]")
+		return errors.New("usage: kite proof admit <lesson:id|skill:name> --suite <suite.yaml> [--model alias] [--mode m] [--only name] [--fresh]")
 	}
 	kind, ref, _ := strings.Cut(pos[0], ":")
 	text, found, err := artifactText(ctx, app, ws, kind, ref)
@@ -209,7 +182,7 @@ func proofAdmit(ctx context.Context, app *App, ws string, args []string) error {
 	if err != nil {
 		return err
 	}
-	env, err := proofEnv(app.Cfg, *model, proof.Hash(raw))
+	env, err := proofEnv(app, ws, *model, proof.Hash(raw))
 	if err != nil {
 		return err
 	}
@@ -234,7 +207,7 @@ func proofAdmit(ctx context.Context, app *App, ws string, args []string) error {
 	rule := app.Cfg.Proof.Rule()
 	fmt.Fprintf(app.Out, "proving %s on suite %s (%d tasks), model %s\n", pos[0], suite.Name, len(suite.Tasks), env.Model)
 	opts := agent.EvalOptions{Options: agent.Options{Mode: *mode, Pin: *model, NoPlugins: true}, Only: *only}
-	test, runErr := agent.Admit(ctx, app.deps(nil, nil), suite, opts, text, rule, func(pr proof.Pair) {
+	test, runErr := agent.Admit(ctx, app.deps(nil, nil), suite, opts, agent.AdmitRun{Env: env, Fresh: *fresh}, text, rule, func(pr proof.Pair) {
 		fmt.Fprintf(app.Out, "  %-28s without %-5s with %-5s %s  llr %+.3f\n", pr.Task, passWord(pr.Baseline), passWord(pr.Candidate), cost.Format(pr.CostUSD), pr.LLR)
 	})
 	if runErr != nil {
@@ -280,54 +253,24 @@ func passWord(ok bool) string {
 // proofCheck sets aside every admitted artifact whose proof no longer
 // stands: the model changed, or the artifact is gone or reads differently.
 func proofCheck(ctx context.Context, app *App, ws, model string) error {
-	now, err := proofEnv(app.Cfg, model, "")
+	now, err := proofEnv(app, ws, model, "")
 	if err != nil {
 		return err
 	}
-	all, err := app.Store.ListProofs(ctx, ws)
+	held, changes, err := agent.CheckProofs(ctx, app.Store, app.Dir, ws, &now, app.Cfg.Proof.Watched())
+	for _, c := range changes {
+		if c.To == proof.Retired {
+			fmt.Fprintf(app.Out, "%s retired: %s\n", c.Name, c.Why)
+		} else {
+			fmt.Fprintf(app.Out, "%s set aside for revalidation: %s\n", c.Name, c.Why)
+		}
+	}
 	if err != nil {
 		return err
 	}
-	held, aside := 0, 0
-	for _, p := range all {
-		if p.State != proof.Admitted {
-			continue
-		}
-		name := p.Kind + ":" + p.Ref
-		text, found, err := artifactText(ctx, app, ws, p.Kind, p.Ref)
-		if err != nil {
-			return err
-		}
-		if !found {
-			if err := app.Store.MoveProof(ctx, p.ID, proof.Admitted, proof.Retired, "", "", ""); err != nil {
-				return err
-			}
-			fmt.Fprintf(app.Out, "%s retired: it no longer exists\n", name)
-			aside++
-			continue
-		}
-		var was proof.Env
-		_ = json.Unmarshal([]byte(p.Env), &was)
-		why := ""
-		switch {
-		case proof.Hash([]byte(text)) != p.ContentHash:
-			why = "its text changed since it was proven"
-		case !was.SameModel(now):
-			why = fmt.Sprintf("it was proven with %s, runs now use %s", was.Model, now.Model)
-		}
-		if why == "" {
-			held++
-			continue
-		}
-		if err := app.Store.MoveProof(ctx, p.ID, proof.Admitted, proof.Revalidating, "", "", ""); err != nil {
-			return err
-		}
-		fmt.Fprintf(app.Out, "%s set aside for revalidation: %s\n", name, why)
-		aside++
-	}
-	fmt.Fprintf(app.Out, "%d admitted artifact(s) still stand, %d set aside\n", held, aside)
-	if aside > 0 {
-		fmt.Fprintln(app.Out, "prove them again with `kite proof admit <ref> --suite <suite.yaml>`")
+	fmt.Fprintf(app.Out, "%d admitted artifact(s) still stand, %d set aside\n", held, len(changes))
+	if len(changes) > 0 {
+		fmt.Fprintln(app.Out, "prove them again with `kite proof admit <ref> --suite <suite.yaml>`, or decide yourself with `kite proof approve <ref>`")
 	}
 	return nil
 }
