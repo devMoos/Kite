@@ -318,6 +318,49 @@ func (c *Client) RemoveSchedule(ctx context.Context, name string) error {
 	return c.do(ctx, http.MethodDelete, "/schedules/"+url.PathEscape(name), nil, nil)
 }
 
+// Proof is where a learned lesson or skill stands in a workspace: whether
+// it was proven on a task suite, or decided by a person, and whether runs
+// are given it.
+type Proof struct {
+	Name         string    `json:"name"` // lesson:12, skill:release
+	Kind         string    `json:"kind"`
+	Ref          string    `json:"ref"`
+	State        string    `json:"state"` // candidate, admitted, rejected, revalidating, retired, superseded
+	Used         bool      `json:"used"`
+	What         string    `json:"what"`
+	Gone         bool      `json:"gone,omitempty"`
+	Changed      bool      `json:"changed,omitempty"`
+	Decision     string    `json:"decision,omitempty"` // of the test: admit, reject_regression, reject_no_gain, reject_inconclusive
+	Human        string    `json:"human,omitempty"`    // approved or rejected, when a person decided
+	Note         string    `json:"note,omitempty"`
+	Explain      string    `json:"explain,omitempty"`
+	Pairs        int       `json:"pairs"`
+	Improvements int       `json:"improvements"`
+	Regressions  []string  `json:"regressions"`
+	CostUSD      float64   `json:"cost_usd"`
+	Model        string    `json:"model,omitempty"`
+	UpdatedAt    time.Time `json:"updated_at"`
+}
+
+// Proofs lists what was put forward for proof in a workspace. enabled says
+// whether the server holds back what is not admitted.
+func (c *Client) Proofs(ctx context.Context, workspace string) (proofs []Proof, enabled bool, err error) {
+	var out struct {
+		Enabled bool    `json:"enabled"`
+		Proofs  []Proof `json:"proofs"`
+	}
+	err = c.do(ctx, http.MethodGet, "/proofs?workspace="+url.QueryEscape(workspace), nil, &out)
+	return out.Proofs, out.Enabled, err
+}
+
+// DecideProof records a person's decision about a learned artifact
+// ("lesson:12", "skill:release"): approve, reject or retire. It needs an
+// admin key.
+func (c *Client) DecideProof(ctx context.Context, workspace, name, decision, note string) (*Proof, error) {
+	var out Proof
+	return &out, c.do(ctx, http.MethodPost, "/proofs/decide", map[string]string{"workspace": workspace, "name": name, "decision": decision, "note": note}, &out)
+}
+
 // SignIn is the answer to a sign-in with an email and a password. Token is
 // used like an API key: client.New(url, signIn.Token). It ends after Hours.
 type SignIn struct {

@@ -74,7 +74,17 @@ type Test struct {
 	CandPass     int      `json:"candidate_successes"`
 	CostUSD      float64  `json:"cost_usd"`
 	Decision     string   `json:"decision"`
+	// Human is set when a person decided instead of, or after, the test;
+	// Note is what they gave as the reason.
+	Human string `json:"human,omitempty"`
+	Note  string `json:"note,omitempty"`
 }
+
+// What a person decided about an artifact.
+const (
+	HumanApproved = "approved"
+	HumanRejected = "rejected"
+)
 
 // NewTest starts a test under a rule.
 func NewTest(r Rule) *Test { return &Test{Rule: r, Regressions: []string{}} }
@@ -130,6 +140,9 @@ func (t *Test) Add(p Pair) string {
 // Explain says in plain words how the test came to where it is, from what
 // it holds and nothing else.
 func (t *Test) Explain() string {
+	if len(t.Pairs) == 0 && t.Human != "" {
+		return "No test was run.\n" + t.human()
+	}
 	upper, lower := t.Bounds()
 	discordant := t.Improvements + len(t.Regressions)
 	s := fmt.Sprintf("%d pairs: without the artifact %d passed, with it %d passed.\n", len(t.Pairs), t.BaselinePass, t.CandPass)
@@ -151,5 +164,22 @@ func (t *Test) Explain() string {
 	default:
 		s += "Not decided yet.\n"
 	}
-	return s
+	return s + t.human()
+}
+
+// human is the line about a person's decision, or "".
+func (t *Test) human() string {
+	s := ""
+	switch t.Human {
+	case HumanApproved:
+		s = "A person admitted it."
+	case HumanRejected:
+		s = "A person rejected it."
+	default:
+		return ""
+	}
+	if t.Note != "" {
+		s += " Note: " + t.Note
+	}
+	return s + "\n"
 }

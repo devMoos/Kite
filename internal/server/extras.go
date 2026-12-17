@@ -57,6 +57,8 @@ func (s *Server) extraRoutes(api func(string, http.HandlerFunc)) {
 	api("POST /connections/{name}/test", s.testConnection)
 	api("DELETE /connections/{name}", s.removeConnection)
 	api("GET /skills", s.listSkills)
+	api("GET /proofs", s.listProofs)
+	api("POST /proofs/decide", s.decideProof)
 	api("GET /agents", s.listAgents)
 	api("GET /harness", s.harnessReport)
 	api("POST /harness/init", s.harnessInit)

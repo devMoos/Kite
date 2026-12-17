@@ -62,7 +62,26 @@ kite proof check --model strong
 
 `check` sets aside (`revalidating`) every admitted artifact that was proven with another model or whose text changed since, and retires one that no longer exists. What is set aside is not used until `kite proof admit` proves it again; if it fails then, it is retired.
 
+With proof on you do not have to remember to run it: every run makes the same check for its workspace before it reads what was learned, against the first model of the `standard` tier, and says in a warning what it set aside. So a change of that model in the configuration takes effect with the next run. A model pinned for one run (`--model`) does not count as a change.
+
 `kite proof retire <ref>` takes an artifact out for good.
+
+## When a test cannot tell
+
+Some lessons are plainly right and no suite you have can show it; some are plainly wrong. A person can decide:
+
+```
+kite proof approve lesson:12 --note "the lockfile is pnpm's"
+kite proof reject lesson:13 --note "true on one branch only"
+```
+
+`approve` admits the artifact as it reads now: a candidate, one that a test rejected, or one set aside for revalidation. `reject` turns a candidate away. The verdict keeps the test that was run before, if there was one, and records that a person decided, with the note; `kite proof show` says so.
+
+What a person admitted is treated like a lesson a person wrote: it does not fall with a change of model. A change of its text still sets it aside.
+
+## In the dashboard and over HTTP
+
+**Settings > Learned** lists what was put forward in a project, its state, the verdict in plain words, and has the same three decisions as buttons. `GET /proofs?workspace=` and `POST /proofs/decide` are the routes behind it ([API.md](API.md)); a decision needs an admin key. Admission itself is started from the command line, because it costs model runs.
 
 ## The rule
 
@@ -80,7 +99,7 @@ proof:
 
 ## What it does not do
 
-- It does not prove a lesson by itself: admission costs model runs, so a person (or a schedule) starts it.
+- It does not prove a lesson by itself: admission costs model runs, so a person (or a schedule) starts it. A run only checks what was admitted before.
 - A verdict is as good as the suite. A suite with three easy tasks that all pass either way ends as `reject_inconclusive`: there is nothing to tell the artifact by.
-- The environment it watches is the model. A change of a tool or of the project is not noticed; run `admit` again after one that matters.
+- The environment it watches is the model of the `standard` tier. A change of a tool or of the project is not noticed, and neither is a router that picks another tier for a task; run `admit` again after a change that matters.
 - The same lesson text reached in another workspace is a separate artifact there.

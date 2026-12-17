@@ -4,6 +4,14 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.3.50] - 2026-12-17
+
+### Added
+
+- **A person can settle what a test cannot.** `kite proof approve <lesson:id|skill:name> [--note why]` admits a learned artifact as it reads now, whether it is a candidate, was rejected by a test or was set aside for revalidation; `kite proof reject` turns a candidate away. The verdict keeps the test that was run before and records that a person decided, with the note. What a person admitted does not fall with a change of model, only with a change of its text.
+- **A change of model takes effect by itself.** With proof on, every run first checks what was admitted in its workspace: an artifact proven with another model than the first of the `standard` tier, or whose text changed, is set aside, one that no longer exists is retired, and the run says so in a warning. `kite proof check` is no longer something to remember.
+- **Settings > Learned** in the dashboard: the lessons and skills put forward in a project, the state of each, its verdict in plain words, and the decisions approve, reject and retire. `GET /proofs` and `POST /proofs/decide` are the routes behind it (a decision needs an admin key); the Go client and the TypeScript SDK have `Proofs`/`proofs` and `DecideProof`/`decideProof`.
+
 ## [0.3.49] - 2026-12-16
 
 ### Added
@@ -559,7 +567,8 @@ The first published release.
 - **SDKs.** Go client in `pkg/client`; TypeScript SDK `@devmoos/kite-sdk`.
 - **Distribution.** Binaries for Linux, macOS and Windows (amd64, arm64); `kite.exe` with icon, version information and manifest; install scripts for shell and PowerShell; container image `ghcr.io/devmoos/kite`.
 
-[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.49...HEAD
+[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.50...HEAD
+[0.3.50]: https://github.com/devmoos/kite/compare/v0.3.49...v0.3.50
 [0.3.49]: https://github.com/devmoos/kite/compare/v0.3.48...v0.3.49
 [0.3.48]: https://github.com/devmoos/kite/compare/v0.3.47...v0.3.48
 [0.3.47]: https://github.com/devmoos/kite/compare/v0.3.46...v0.3.47

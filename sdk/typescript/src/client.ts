@@ -15,6 +15,7 @@ import type {
   ConnectionTest,
   Forecast,
   Guard,
+  Proof,
   NotificationsResponse,
   Receipt,
   SecretsResponse,
@@ -334,6 +335,17 @@ export class KiteClient {
   async removeGuard(workspace: string, invariant: string): Promise<Guard[]> {
     const r = await this.request<{ guards: Guard[] | null }>("DELETE", "/guards", { body: { workspace, invariant } });
     return r.guards ?? [];
+  }
+
+  /** `GET /proofs`: learned lessons and skills put forward for proof in `workspace`, and where each stands. */
+  async proofs(workspace: string): Promise<{ enabled: boolean; proofs: Proof[] }> {
+    const r = await this.request<{ enabled: boolean; proofs: Proof[] | null }>("GET", "/proofs", { query: { workspace } });
+    return { enabled: r.enabled, proofs: r.proofs ?? [] };
+  }
+
+  /** `POST /proofs/decide`: a person's decision about a learned artifact such as `lesson:12`. Needs an admin key. */
+  decideProof(workspace: string, name: string, decision: "approve" | "reject" | "retire", note?: string): Promise<Proof> {
+    return this.request("POST", "/proofs/decide", { body: { workspace, name, decision, note } });
   }
 
   /** Replays a finished run against extra invariants: what would they have blocked? */

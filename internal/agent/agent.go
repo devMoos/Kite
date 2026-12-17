@@ -228,6 +228,7 @@ type Agent struct {
 	tokenRatio      map[string]float64 // per model: actual/estimated prompt tokens
 	lastVerify      string
 	usedMemories    []int64
+	proofsChecked   bool
 	denials         int
 	toolErrors      []string
 	foresightMode   string
@@ -811,6 +812,9 @@ func (a *Agent) run(ctx context.Context, input string) (*Result, error) {
 	}
 	if len(a.messages) == 0 {
 		a.appendMessages(ctx, llm.Message{Role: "system", Content: a.systemPrompt()})
+	}
+	if a.parent == nil {
+		a.checkProofs(ctx)
 	}
 	brief, used, err := a.mem.Brief(ctx, input)
 	if err == nil {
