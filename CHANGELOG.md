@@ -9,6 +9,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Added
 
 - `kite bot` lists each configured chat bot and whether it would run; `kite bot test [telegram|discord|slack]` also asks the service whether it takes the tokens, without sending a message. It fails with the reason when a bot would stay off.
+- The Go client (`pkg/client`) and the TypeScript SDK have the account routes of 0.3.53: list accounts and open links, invite, make a reset link, change a role, remove an account, withdraw a link, look a link up, sign up, set a new password, and list and end an account's sign-ins.
 
 ## [0.3.55] - 2026-12-17
 
