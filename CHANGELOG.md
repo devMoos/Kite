@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- **Kite for Android.** An app (`kite-android.apk` on the release page, Android 8 and newer) that is the window of your Kite server on a phone: enter the server's address once, and the whole dashboard is there, signed in as in a browser. On top of that it sends and saves files, follows the dashboard's light or dark theme into the system bars, takes text shared from other apps as the start of a new task, and shows notifications for approvals and for finished, failed and deferred tasks; a tap opens the task. Notifications need no Google service: the app asks your server itself, about every fifteen minutes while it is closed. It is written against the Android framework alone, with no third-party library. See docs/ANDROID.md.
+
 ## [0.3.52] - 2026-12-17
 
 ### Changed
