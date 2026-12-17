@@ -36,7 +36,7 @@ shot 4-dashboard
 # close the keyboard, then the film a new installation opens with
 adb shell input keyevent 4
 sleep 2
-adb shell input tap 860 1470
+adb shell input tap 640 1557
 sleep 6
 shot 5-home
 # a page further in, then the system's back, which must stay in the app
