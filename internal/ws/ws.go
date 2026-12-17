@@ -277,7 +277,7 @@ func (c *Conn) Read() ([]byte, error) {
 }
 
 func (c *Conn) write(op byte, p []byte) error {
-	buf := make([]byte, 0, len(p)+14)
+	buf := make([]byte, 0, 14) // the header; append makes room for the payload
 	buf = append(buf, 0x80|op)
 	mb := byte(0)
 	if c.client {
