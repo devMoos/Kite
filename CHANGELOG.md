@@ -4,6 +4,13 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.3.55] - 2026-12-17
+
+### Added
+
+- **Discord and Slack bots.** `bots.discord` and `bots.slack` in the config work like the Telegram bot: `!run <project> <task>`, `!status`, `!stop`, `!sessions`, `!projects` (with `!`, because both services keep `/` for themselves), approvals with Allow / Always / Deny buttons, questions answered by reply or button, and a message when the run ends. The same limits apply: allowed user IDs only, named projects only, at most `workspace-write`. Discord is reached over its Gateway and needs the Message Content Intent; Slack runs in Socket Mode and needs the app-level token as a second connection (`kite connect add slack --name slack-app --no-test`). Neither needs a public address. A token or intent the service refuses stops the bot with the reason instead of a retry loop. See docs/BOTS.md.
+- `internal/ws`: a WebSocket client written for these bots, with no new dependency.
+
 ## [0.3.54] - 2026-12-17
 
 ### Added
@@ -617,7 +624,8 @@ The first published release.
 - **SDKs.** Go client in `pkg/client`; TypeScript SDK `@devmoos/kite-sdk`.
 - **Distribution.** Binaries for Linux, macOS and Windows (amd64, arm64); `kite.exe` with icon, version information and manifest; install scripts for shell and PowerShell; container image `ghcr.io/devmoos/kite`.
 
-[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.54...HEAD
+[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.55...HEAD
+[0.3.55]: https://github.com/devmoos/kite/compare/v0.3.54...v0.3.55
 [0.3.54]: https://github.com/devmoos/kite/compare/v0.3.53...v0.3.54
 [0.3.53]: https://github.com/devmoos/kite/compare/v0.3.52...v0.3.53
 [0.3.52]: https://github.com/devmoos/kite/compare/v0.3.51...v0.3.52

@@ -419,6 +419,9 @@ type Bot struct {
 	// Connection names the connection (kite connect add telegram) whose token
 	// the bot uses; default: the platform's name.
 	Connection string `yaml:"connection,omitempty"`
+	// AppConnection, for Slack only, names the connection that holds the
+	// app-level token (xapp-...) Socket Mode connects with; default slack-app.
+	AppConnection string `yaml:"app_connection,omitempty"`
 	// Allowed are the user IDs the bot takes orders from. Nobody else can
 	// use it; an empty list keeps the bot off.
 	Allowed []string `yaml:"allowed"`

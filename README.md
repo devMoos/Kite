@@ -108,7 +108,7 @@ A task does not end as done on the agent's word. Acceptance criteria written as 
 
 **In your editor.** `kite mcp` makes Kite an MCP server for Claude Desktop, Claude Code (`claude mcp add kite -- kite mcp`), Cursor and VS Code. [docs/MCP.md](docs/MCP.md)
 
-**Triggers.** Webhooks (`kite hook add`) start tasks from GitHub, Slack, Stripe or any service, with the signature checked. `kite schedule add` runs a task on a cron schedule. A Telegram bot takes `/run <project> <task>` from people you allow and asks for approvals with buttons. [docs/BOTS.md](docs/BOTS.md)
+**Triggers.** Webhooks (`kite hook add`) start tasks from GitHub, Slack, Stripe or any service, with the signature checked. `kite schedule add` runs a task on a cron schedule. A Telegram, Discord or Slack bot takes `/run <project> <task>` from people you allow and asks for approvals with buttons. [docs/BOTS.md](docs/BOTS.md)
 
 **Skills and hooks.** Skills are instructions the agent reads only when a task needs them (`.kite/skills/<name>/SKILL.md`). Hooks in `.kite/project.yaml` run your formatter after every edit and your linter before a task may finish.
 
