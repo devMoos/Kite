@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Kite</string>
+    <string name="setup_title">Connect to your Kite</string>
+    <string name="setup_lead">Kite runs on your server or computer. This app is its window: enter the address you open the dashboard at.</string>
+    <string name="setup_hint">https://kite.example.com</string>
+    <string name="setup_label">Server address</string>
+    <string name="setup_connect">Connect</string>
+    <string name="setup_checking">Checking…</string>
+    <string name="setup_note">Your tasks, keys and files stay on that server. The app keeps only its address and your sign-in.</string>
+    <string name="err_empty">Enter the address of your Kite.</string>
+    <string name="err_address">That is not an address. It looks like https://kite.example.com</string>
+    <string name="err_http">An address that starts with http:// is only accepted inside your own network. Use https:// for a server on the internet.</string>
+    <string name="err_not_kite">That address answers, but not as a Kite server.</string>
+    <string name="err_unreachable">The server did not answer. Check the address and your connection.</string>
+    <string name="offline_title">Kite did not answer</string>
+    <string name="offline_lead">The app could not reach %1$s.</string>
+    <string name="retry">Try again</string>
+    <string name="change_server">Change server</string>
+    <string name="change_server_ask">Disconnect from %1$s? Your sign-in on this phone is forgotten.</string>
+    <string name="cancel">Cancel</string>
+    <string name="disconnect">Disconnect</string>
+    <string name="channel_approvals">Approvals</string>
+    <string name="channel_approvals_about">A task is waiting for your answer</string>
+    <string name="channel_tasks">Tasks</string>
+    <string name="channel_tasks_about">A task finished, failed or was put off</string>
+    <string name="saved">Saved %1$s to Downloads</string>
+    <string name="save_failed">The file could not be saved</string>
+    <string name="downloading">Downloading %1$s</string>
+</resources>

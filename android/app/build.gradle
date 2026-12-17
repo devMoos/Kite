@@ -1,0 +1,38 @@
+plugins {
+    id 'com.android.application'
+}
+
+// -PkiteVersion=0.3.54 on a release; the code Android compares versions by
+// is derived from it, so a newer release always installs over an older one.
+def kiteVersion = (project.findProperty('kiteVersion') ?: '0.0.0').toString().replaceFirst(/^v/, '')
+def parts = (kiteVersion.tokenize('.-') + ['0', '0', '0']).take(3).collect { it.isInteger() ? it.toInteger() : 0 }
+def kiteCode = Math.max(1, parts[0] * 1000000 + parts[1] * 1000 + parts[2])
+
+android {
+    namespace 'dev.kite.app'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'dev.kite.app'
+        minSdk 26
+        targetSdk 35
+        versionCode kiteCode
+        versionName kiteVersion
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    buildFeatures {
+        buildConfig true
+    }
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}
