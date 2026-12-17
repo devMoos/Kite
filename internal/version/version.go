@@ -2,7 +2,7 @@
 package version
 
 // Version is the Kite version.
-var Version = "0.3.55"
+var Version = "0.3.56"
 
 // Commit is the git commit the binary was built from.
 var Commit = "unknown"

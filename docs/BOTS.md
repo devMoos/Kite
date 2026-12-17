@@ -29,6 +29,16 @@ A bot lets you start Kite tasks from a chat, answer their approvals with a butto
 
 4. **Start the server:** `kite serve`. The output shows `telegram bot: on (…)`, or the reason the bot stays off.
 
+## Checking a bot
+
+```bash
+kite bot            # each configured bot: would it run, and with what limits
+kite bot test       # the same, and asks the service whether it takes the tokens
+kite bot test slack # one bot only
+```
+
+`kite bot test` sends no message to any chat. It exits with an error when a bot would stay off, and says why.
+
 ## Discord
 
 1. **Create the bot.** In the [Developer Portal](https://discord.com/developers/applications) make an application, open its **Bot** page, press **Reset Token** and copy the token.
