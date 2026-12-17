@@ -33,6 +33,16 @@ adb shell input keyevent 66
 sleep 20
 shot 4-dashboard
 
+# close the keyboard, then the film a new installation opens with
+adb shell input keyevent 4
+sleep 2
+adb shell input tap 860 1470
+sleep 6
+shot 5-home
+# a page further in, then the system's back, which must stay in the app
+adb shell input tap 60 200
+sleep 4
+shot 6-menu
 adb shell input keyevent 4
 sleep 2
 adb logcat -d -s AndroidRuntime:E > "$out/crashes.txt" || true
@@ -45,5 +55,5 @@ fi
 # the app is still there, and it kept the server and the sign-in
 adb shell am start -W -n dev.kite.app/.MainActivity
 sleep 10
-shot 5-reopened
+shot 7-reopened
 adb shell pidof dev.kite.app > /dev/null

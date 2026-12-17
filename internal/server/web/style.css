@@ -1320,6 +1320,8 @@ kbd { font-family: var(--mono); font-size: 11px; min-width: 18px; height: 18px; 
 .trailer { width: min(960px, 100%); border-radius: 12px; overflow: hidden; background: var(--surface); box-shadow: 0 0 0 1px var(--line-strong), 0 30px 80px -20px rgba(0, 0, 0, .5); animation: rise .25s var(--ease-out) both; }
 .trailer video { display: block; width: 100%; aspect-ratio: 16 / 9; background: #fafaf9; }
 .trailer-foot { display: flex; align-items: center; gap: 8px; padding: 14px 16px; border-top: 1px solid var(--line); }
+/* on a phone the words get the full width and the buttons a row of their own */
+@media (max-width: 560px) { .trailer-foot { flex-wrap: wrap; } .trailer-foot .trailer-t { flex: 1 1 100%; margin-bottom: 4px; } }
 .trailer-t { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .trailer-t b { font-weight: 600; }
 .trailer-t span { color: var(--muted); font-size: 13px; }
