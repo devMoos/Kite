@@ -67,7 +67,9 @@ func (s *Server) proofView(ctx context.Context, p store.Proof) proofView {
 
 func (s *Server) listProofs(w http.ResponseWriter, r *http.Request) {
 	ws := r.URL.Query().Get("workspace")
-	if !s.mayUseWorkspace(r, ws) {
+	// a workspace is named by its clean path: one that climbs is refused
+	// before it is compared with the roots
+	if strings.Contains(ws, "..") || !s.mayUseWorkspace(r, ws) {
 		writeErr(w, 400, "workspace query parameter is required and must be a workspace this key may use")
 		return
 	}
@@ -94,7 +96,8 @@ func (s *Server) decideProof(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "invalid JSON")
 		return
 	}
-	if !s.mayUseWorkspace(r, req.Workspace) {
+	ws := req.Workspace
+	if strings.Contains(ws, "..") || !s.mayUseWorkspace(r, ws) {
 		writeErr(w, 400, "workspace is required and must be a workspace this key may use")
 		return
 	}
@@ -103,7 +106,7 @@ func (s *Server) decideProof(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "name it lesson:<id> or skill:<name>")
 		return
 	}
-	p, err := agent.DecideProof(r.Context(), s.deps.Store, s.deps.KiteDir, req.Workspace, kind, ref, req.Decision, req.Note)
+	p, err := agent.DecideProof(r.Context(), s.deps.Store, s.deps.KiteDir, ws, kind, ref, req.Decision, req.Note)
 	if err != nil {
 		writeErr(w, 400, err.Error())
 		return

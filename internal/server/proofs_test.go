@@ -104,6 +104,7 @@ func TestProofRoutes(t *testing.T) {
 		t.Fatalf("list outside the roots: %d", rec.Code)
 	}
 	for _, bad := range []map[string]string{
+		{"workspace": ws + string(filepath.Separator) + ".." + string(filepath.Separator) + "project", "name": name, "decision": "approve"},
 		{"workspace": ws, "name": "lesson", "decision": "approve"},
 		{"workspace": ws, "name": name, "decision": "promote"},
 		{"workspace": ws, "name": "lesson:99999", "decision": "approve"},

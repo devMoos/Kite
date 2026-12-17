@@ -133,7 +133,12 @@ func TestRunSetsAsideWhatAnotherModelProved(t *testing.T) {
 	deps, _ := admitFixture(t)
 	deps.Config.Proof.Enabled = true
 	ctx := context.Background()
-	ws := t.TempDir()
+	a, err := New(ctx, deps, t.TempDir(), "workspace-write", Options{Mode: "auto", NoPlugins: true, NoCompile: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// the workspace as the run names it (a temporary directory may be a link)
+	ws := a.ws.Root
 	id, err := memory.New(deps.Store, ws, "").Remember(ctx, memory.Lesson, "Use British spelling in this project.", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -148,9 +153,9 @@ func TestRunSetsAsideWhatAnotherModelProved(t *testing.T) {
 	if err := deps.Store.MoveProof(ctx, p.ID, proof.Candidate, proof.Admitted, old.ID(), string(js), `{"decision":"admit","pairs":[{"task":"a"}]}`); err != nil {
 		t.Fatal(err)
 	}
-	a, err := New(ctx, deps, ws, "workspace-write", Options{Mode: "auto", NoPlugins: true, NoCompile: true})
-	if err != nil {
-		t.Fatal(err)
+	// admitted, it is in what a run is told
+	if brief, _, _ := a.mem.Brief(ctx, "anything"); !strings.Contains(brief, "British spelling") {
+		t.Fatalf("an admitted lesson is not in the brief:\n%s", brief)
 	}
 	if _, err := a.Run(ctx, "Write the word for a hue into out.txt"); err != nil {
 		t.Fatal(err)
