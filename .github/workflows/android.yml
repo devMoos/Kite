@@ -1,0 +1,76 @@
+name: android
+# The Android app: built on every change to it, then installed on an emulator
+# and pointed at a Kite server that runs in the same job.
+on:
+  pull_request:
+    paths: ["android/**", "scripts/android/**", ".github/workflows/android.yml"]
+  push:
+    branches: [main]
+    paths: ["android/**", "scripts/android/**", ".github/workflows/android.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          gradle-version: "8.11.1"
+      - name: build
+        run: gradle -p android --no-daemon assembleDebug lintDebug -PkiteVersion=0.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kite-android-debug
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+      # a Kite server for the app to talk to
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.26"
+          check-latest: true
+      - name: start a Kite server
+        run: |
+          go build -o "$RUNNER_TEMP/kite" ./cmd/kite
+          export KITE_HOME="$RUNNER_TEMP/kite-home"
+          mkdir -p "$KITE_HOME" "$RUNNER_TEMP/work"
+          "$RUNNER_TEMP/kite" keys create emulator | grep -o 'kite_[0-9a-f]*' | head -1 > "$RUNNER_TEMP/key"
+          test -s "$RUNNER_TEMP/key"
+          (cd "$RUNNER_TEMP/work" && nohup "$RUNNER_TEMP/kite" serve --addr 0.0.0.0:7878 > "$RUNNER_TEMP/serve.log" 2>&1 &)
+          for i in $(seq 30); do curl -fsS http://127.0.0.1:7878/api/health && break; sleep 1; done
+      - name: let the emulator use hardware virtualization
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: run the app on an emulator
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 34
+          arch: x86_64
+          target: default
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          script: scripts/android/smoke.sh android/app/build/outputs/apk/debug/app-debug.apk "$(cat "$RUNNER_TEMP/key")" android-shots
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-screenshots
+          path: |
+            android-shots
+            android/app/build/reports/lint-results-debug.txt
+          if-no-files-found: warn

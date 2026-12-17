@@ -2,7 +2,7 @@
 # Sets up Kite on a fresh Ubuntu server: Docker, a machine image for agents,
 # Kite as a service behind Caddy (HTTPS), and the first account.
 #
-#   sudo KITE_HOST=kite.example.com KITE_VERSION=v0.3.53 \
+#   sudo KITE_HOST=kite.example.com KITE_VERSION=v0.3.54 \
 #        KITE_ADMIN_EMAIL=you@example.com KITE_ADMIN_PASSWORD_FILE=/root/kite-admin-password \
 #        bash setup-vm.sh
 #

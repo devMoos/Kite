@@ -122,6 +122,35 @@ jobs:
           $name = if ($env:MSIX_PUBLISHER_NAME) { $env:MSIX_PUBLISHER_NAME } else { 'devMoos' }
           ./scripts/packaging/msix/build.ps1 -Version $env:GITHUB_REF_NAME -Commit $env:GITHUB_SHA -Name $env:MSIX_IDENTITY_NAME -Publisher $env:MSIX_PUBLISHER -PublisherName $name -DisplayName $env:MSIX_DISPLAY_NAME
           gh release upload $env:GITHUB_REF_NAME (Get-Item dist\*.msixbundle).FullName --clobber
+  # The Android app, attached as kite-android.apk. An update installs over an
+  # older version only when both carry the same signature, so a release is
+  # signed with the key in the secrets ANDROID_SIGNING_KEY (base64 of the
+  # PKCS#8 private key) and ANDROID_SIGNING_CERT (base64 of the PEM
+  # certificate); see docs/ANDROID.md. Without them the job attaches a build
+  # signed with a throwaway key under a name that says so. A failure here
+  # leaves the rest of the release as it is.
+  android:
+    if: github.event_name == 'push'
+    needs: release
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          gradle-version: "8.11.1"
+      - name: build, sign and attach the app
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ANDROID_SIGNING_KEY: ${{ secrets.ANDROID_SIGNING_KEY }}
+          ANDROID_SIGNING_CERT: ${{ secrets.ANDROID_SIGNING_CERT }}
+        run: ./scripts/android/release.sh "$GITHUB_REF_NAME"
   # container image on GitHub Packages: ghcr.io/<owner>/kite:<version>, :<major.minor>, :latest
   image:
     runs-on: ubuntu-latest

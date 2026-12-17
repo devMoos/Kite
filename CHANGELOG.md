@@ -4,6 +4,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.3.54] - 2026-12-17
+
+### Added
+
+- **Kite for Android.** An app (`kite-android.apk` on the release page, Android 8 and newer) that is the window of your Kite server on a phone: enter the server's address once, and the whole dashboard is there, signed in as in a browser. On top of that it sends and saves files, follows the dashboard's light or dark theme into the system bars, takes text shared from other apps as the start of a new task, and shows notifications for approvals and for finished, failed and deferred tasks; a tap opens the task. Notifications need no Google service: the app asks your server itself, about every fifteen minutes while it is closed. It is written against the Android framework alone, with no third-party library. See docs/ANDROID.md.
+
 ## [0.3.53] - 2026-12-17
 
 ### Added
@@ -611,7 +617,8 @@ The first published release.
 - **SDKs.** Go client in `pkg/client`; TypeScript SDK `@devmoos/kite-sdk`.
 - **Distribution.** Binaries for Linux, macOS and Windows (amd64, arm64); `kite.exe` with icon, version information and manifest; install scripts for shell and PowerShell; container image `ghcr.io/devmoos/kite`.
 
-[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.53...HEAD
+[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.54...HEAD
+[0.3.54]: https://github.com/devmoos/kite/compare/v0.3.53...v0.3.54
 [0.3.53]: https://github.com/devmoos/kite/compare/v0.3.52...v0.3.53
 [0.3.52]: https://github.com/devmoos/kite/compare/v0.3.51...v0.3.52
 [0.3.51]: https://github.com/devmoos/kite/compare/v0.3.50...v0.3.51

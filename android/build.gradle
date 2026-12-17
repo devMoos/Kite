@@ -1,0 +1,6 @@
+// The Android app is a thin shell around the dashboard of your Kite server.
+// It uses the Android framework only: no library has to be trusted or kept
+// up to date with it.
+plugins {
+    id 'com.android.application' version '8.7.3' apply false
+}

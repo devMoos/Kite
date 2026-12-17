@@ -45,6 +45,7 @@ Every step, cost and permission decision is visible in the CLI, the dashboard an
 | macOS, Linux | `brew tap devmoos/kite https://github.com/devmoos/kite && brew install kite` |
 | Linux, macOS (script) | `curl -fsSL https://raw.githubusercontent.com/devmoos/kite/HEAD/scripts/install.sh \| sh` |
 | Debian, Ubuntu, Fedora | the `.deb` or `.rpm` from the [latest release](https://github.com/devmoos/kite/releases/latest): `sudo apt install ./kite_*.deb` or `sudo dnf install ./kite-*.rpm` |
+| **Android** | [kite-android.apk](https://github.com/devmoos/kite/releases/latest/download/kite-android.apk) from the latest release: the dashboard of your Kite server as an app, with notifications. See [docs/ANDROID.md](docs/ANDROID.md). |
 | Container | `docker run -p 7878:7878 -v kite-data:/home/kite/.kite -v "$PWD:/home/kite/work" ghcr.io/devmoos/kite` |
 | From source (Go 1.26+) | `go install github.com/devmoos/kite/cmd/kite@latest` |
 
