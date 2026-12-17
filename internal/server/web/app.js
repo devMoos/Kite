@@ -8,6 +8,12 @@ if (location.hash.startsWith("#signin=")) {
   localStorage.setItem("kite_key", location.hash.slice(8));
   history.replaceState(null, "", location.pathname);
 }
+// an invitation or a reset link: its token leaves the address bar at once
+let pendingLink = null;
+{
+  const m = location.hash.match(/^#(?:invite|reset)=(kinv_[0-9a-f]+)$/);
+  if (m) { pendingLink = m[1]; history.replaceState(null, "", location.pathname); }
+}
 const state = { key: localStorage.getItem("kite_key") || "", es: null, plugins: null, models: null };
 const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const $ = (s, r = document) => r.querySelector(s);
@@ -104,7 +110,13 @@ async function api(path, opts = {}) {
     ...opts,
     headers: { "Authorization": "Bearer " + state.key, "Content-Type": "application/json", ...(opts.headers || {}) },
   });
-  if (res.status === 401) { showLogin("That key was rejected. Create one with `kite keys create`."); throw new Error("unauthorized"); }
+  if (res.status === 401) {
+    // a sign-in that has ended is forgotten, so the page asks once and not at every request
+    const account = state.key.startsWith("kses_");
+    if (account) { localStorage.removeItem("kite_key"); state.key = ""; }
+    showLogin(account ? "Your sign-in has ended. Sign in again." : "That key was rejected. Create one with `kite keys create`.");
+    throw new Error("unauthorized");
+  }
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(body.error || res.statusText);
   return body;
@@ -225,10 +237,10 @@ function menu(anchor, items, align, title) {
 
 // ---------- shell: login, theme, nav ----------
 // Pages that share a sidebar entry, shown as tabs above the page.
-const NAV_OF = { harness: "agents", session: "home", sessions: "home", new: "home", cost: "stats", plugins: "connections", models: "settings", keys: "settings", secrets: "settings", skills: "settings", proof: "settings" };
+const NAV_OF = { harness: "agents", session: "home", sessions: "home", new: "home", cost: "stats", plugins: "connections", models: "settings", keys: "settings", secrets: "settings", skills: "settings", proof: "settings", people: "settings" };
 const SUBNAV = {
   connections: [["connections", "Services"], ["plugins", "MCP apps"]],
-  settings: [["settings", "General"], ["models", "Models"], ["secrets", "Secrets"], ["skills", "Skills"], ["proof", "Learned"], ["keys", "Access keys"]],
+  settings: [["settings", "General"], ["models", "Models"], ["secrets", "Secrets"], ["skills", "Skills"], ["proof", "Learned"], ["people", "People"], ["keys", "Access keys"]],
 };
 const SUBNAV_TITLE = { connections: "Integrations", settings: "Settings" };
 function paintSubnav(name) {
@@ -239,22 +251,212 @@ function paintSubnav(name) {
   bar.replaceChildren(h("h1", { class: "subnav-title" }, SUBNAV_TITLE[NAV_OF[name] || name]),
     h("div", { class: "subnav-tabs" }, ...tabs.map(([v, label]) => h("a", { href: "#/" + v, class: v === name ? "on" : "", "aria-current": v === name ? "page" : null }, label))));
 }
+// ---------- signing in ----------
+// One card, several views: sign in with an account, connect with an API
+// key, create the account of an invitation, set a new password with a reset
+// link. Accounts are handed out (an admin invites, in Settings > People or
+// with `kite users invite`), so there is no form that registers on its own.
+Object.assign(ICONS, {
+  eye: '<path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/>',
+  eyeOff: '<path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/>',
+  users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+  link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+  monitor: '<rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/>',
+  phone: '<rect width="14" height="20" x="5" y="2" rx="2"/><path d="M12 18h.01"/>',
+});
+const login = { view: "", accounts: false, minPass: 10, sso: null, link: pendingLink, info: null };
+const LINK_RE = /kinv_[0-9a-f]{16,}/;
+function signedIn(token, email) {
+  state.key = token; localStorage.setItem("kite_key", token);
+  if (email) localStorage.setItem("kite_email", email);
+  login.link = null; login.info = null;
+  $("#login").hidden = true;
+  route();
+}
+// post sends a form of the sign-in card and returns the answer, or throws
+// what the server said.
+async function loginPost(path, body) {
+  const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(j.error || "That did not work. Try again.");
+  return j;
+}
+// A password field with a button that shows what was typed, and a note when
+// Caps Lock is on.
+function passField(id, label, auto) {
+  const input = h("input", { id, type: "password", autocomplete: auto, required: true });
+  const eye = h("button", { type: "button", class: "pass-eye", "aria-label": "Show the password", "aria-pressed": "false", onclick: () => {
+    const show = input.type === "password";
+    input.type = show ? "text" : "password";
+    eye.setAttribute("aria-pressed", String(show));
+    eye.setAttribute("aria-label", show ? "Hide the password" : "Show the password");
+    eye.replaceChildren(icon(show ? "eyeOff" : "eye"));
+    input.focus();
+  } }, icon("eye"));
+  const caps = h("small", { class: "pass-caps", hidden: true }, "Caps Lock is on");
+  input.addEventListener("keyup", (e) => { if (e.getModifierState) caps.hidden = !e.getModifierState("CapsLock"); });
+  input.addEventListener("blur", () => { caps.hidden = true; });
+  return { input, node: h("div", { class: "lf" }, h("label", { for: id }, label), h("div", { class: "pass-wrap" }, input, eye), caps) };
+}
+// How much a password holds, 0 to 4, by its length and by what it is made of.
+function passScore(p) {
+  if (p.length < login.minPass) return 0;
+  const kinds = [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9]/].filter(re => re.test(p)).length;
+  const words = p.trim().split(/\s+/).length;
+  return Math.min(4, 1 + (p.length >= 14 ? 1 : 0) + (p.length >= 20 ? 1 : 0) + (kinds >= 3 || words >= 4 ? 1 : 0));
+}
+// The two fields and the meter that every "choose a password" form has.
+function newPassword() {
+  const a = passField("np-pass", "Password", "new-password");
+  const b = passField("np-again", "Password again", "new-password");
+  a.input.minLength = login.minPass;
+  const bars = [0, 1, 2, 3].map(() => h("i", {}));
+  const note = h("span", {}, "At least " + login.minPass + " characters. A few words in a row work well.");
+  const meter = h("div", { class: "pass-meter", "aria-live": "polite" }, h("div", { class: "pass-bars" }, ...bars), note);
+  a.input.addEventListener("input", () => {
+    const n = passScore(a.input.value);
+    bars.forEach((el, i) => el.classList.toggle("on", i < n));
+    meter.dataset.n = n;
+    note.textContent = !a.input.value ? "At least " + login.minPass + " characters. A few words in a row work well."
+      : n === 0 ? (login.minPass - a.input.value.length) + " more to go" : ["", "Enough", "Good", "Strong", "Very strong"][n];
+  });
+  return { nodes: [a.node, meter, b.node], value: () => a.input.value, first: a.input,
+    check: () => a.input.value.length < login.minPass ? "The password needs at least " + login.minPass + " characters." : a.input.value !== b.input.value ? "The two passwords differ." : "" };
+}
+function paintLogin(viewName, dir) {
+  login.view = viewName;
+  const card = $("#login-card");
+  const error = h("p", { class: "error-text", role: "alert" });
+  const fail = (ex, focus) => {
+    error.textContent = ex.message || String(ex);
+    card.classList.remove("shake"); void card.offsetWidth; card.classList.add("shake");
+    if (focus) focus.select();
+  };
+  const go = (v, back) => () => paintLogin(v, back ? "back" : "fwd");
+  const linkBtn = (label, onclick) => h("button", { type: "button", class: "login-link", onclick }, label);
+  // submit runs a form's request with its button busy
+  const submit = (btn, busy, fn, focus) => async (e) => {
+    e.preventDefault();
+    const idle = btn.textContent;
+    btn.disabled = true; btn.textContent = busy; error.textContent = "";
+    try { await fn(); } catch (ex) { fail(ex, focus && focus()); } finally { btn.disabled = false; btn.textContent = idle; }
+  };
+  const sso = login.sso ? h("a", { class: "btn sso", href: "/auth/oidc/login" }, icon("shield"), login.sso) : null;
+  const or = sso ? h("div", { class: "login-or" }, h("span", {}, "or")) : null;
+  const leave = state.key ? linkBtn("Stay signed in", () => { login.link = null; $("#login").hidden = true; route(); }) : null;
+  let title, sub, body, foot, focus;
+
+  if (viewName === "signin") {
+    const email = h("input", { id: "pw-email", type: "email", autocomplete: "username", placeholder: "you@example.com", required: true, value: localStorage.getItem("kite_email") || "" });
+    const pass = passField("pw-pass", "Password", "current-password");
+    const btn = h("button", { type: "submit", class: "btn primary", id: "pw-submit" }, "Sign in");
+    title = "Sign in to Kite"; sub = "With the account an admin of this Kite gave you.";
+    body = h("form", { class: "login-fields", onsubmit: submit(btn, "Signing in…", async () => {
+      const j = await loginPost("/auth/password/login", { email: email.value, password: pass.input.value });
+      signedIn(j.token, j.email);
+    }, () => pass.input) },
+      h("div", { class: "lf" }, h("label", { for: "pw-email" }, "Email"), email), pass.node,
+      h("div", { class: "login-row" }, linkBtn("Forgot your password?", go("forgot"))), btn, or, sso);
+    foot = [linkBtn("I have an invitation", go("code")), linkBtn("Use an API key", go("key"))];
+    focus = email.value ? pass.input : email;
+  } else if (viewName === "key") {
+    const key = h("input", { id: "key-input", type: "password", placeholder: "kite_…", autocomplete: "off", required: true, class: "mono" });
+    const btn = h("button", { type: "submit", class: "btn primary" }, "Connect");
+    title = "Connect to your Kite"; sub = null;
+    body = h("form", { class: "login-fields", onsubmit: (e) => { e.preventDefault(); signedIn(key.value.trim()); } },
+      h("p", { class: "muted login-note" }, "Paste an API key. Create one with ", h("code", {}, "kite keys create dashboard"), ". It stays in this browser."),
+      h("div", { class: "lf" }, h("label", { for: "key-input" }, "API key"), key), btn, or, sso);
+    foot = [login.accounts ? linkBtn("Sign in with email and password", go("signin", true)) : null, linkBtn("I have an invitation", go("code"))];
+    focus = key;
+  } else if (viewName === "code") {
+    const code = h("input", { id: "inv-code", type: "text", autocomplete: "off", spellcheck: "false", placeholder: "https://…/#invite=kinv_…", required: true, class: "mono" });
+    const btn = h("button", { type: "submit", class: "btn primary" }, "Continue");
+    title = "Use an invitation"; sub = "Paste the link or the code you were sent. A reset link goes here too.";
+    body = h("form", { class: "login-fields", onsubmit: submit(btn, "Checking…", async () => {
+      const m = code.value.match(LINK_RE);
+      if (!m) throw new Error("That is not an invitation: its code starts with kinv_.");
+      await openLink(m[0]);
+    }, () => code) }, h("div", { class: "lf" }, h("label", { for: "inv-code" }, "Invitation"), code), btn);
+    foot = [linkBtn("Back to sign in", go(login.accounts ? "signin" : "key", true))];
+    focus = code;
+  } else if (viewName === "create") {
+    const fixed = !!login.info.email;
+    const email = h("input", { id: "su-email", type: "email", autocomplete: "username", placeholder: "you@example.com", required: true, value: login.info.email || "", readOnly: fixed });
+    const pw = newPassword();
+    const btn = h("button", { type: "submit", class: "btn primary" }, "Create account");
+    title = "Create your account";
+    sub = h("span", {}, "You were invited to this Kite as ", h("b", {}, ROLE_WORD[login.info.role] || login.info.role), ". ", ROLE_CAN[login.info.role] || "");
+    body = h("form", { class: "login-fields", onsubmit: submit(btn, "Creating…", async () => {
+      const bad = pw.check();
+      if (bad) throw new Error(bad);
+      const j = await loginPost("/auth/signup", { token: login.link, email: email.value, password: pw.value() });
+      toast("Welcome to Kite");
+      signedIn(j.token, j.email);
+    }) }, h("div", { class: "lf" }, h("label", { for: "su-email" }, "Email"), email, fixed ? h("small", { class: "faint" }, "The invitation is for this address.") : null), ...pw.nodes, btn);
+    foot = [linkBtn("I already have an account", go(login.accounts ? "signin" : "key", true)), leave];
+    focus = fixed ? pw.first : email;
+  } else if (viewName === "reset") {
+    const pw = newPassword();
+    const btn = h("button", { type: "submit", class: "btn primary" }, "Set password and sign in");
+    title = "Choose a new password";
+    sub = h("span", {}, "For ", h("b", {}, login.info.email), ". Every device signed in to this account is signed out.");
+    body = h("form", { class: "login-fields", onsubmit: submit(btn, "Saving…", async () => {
+      const bad = pw.check();
+      if (bad) throw new Error(bad);
+      const j = await loginPost("/auth/reset", { token: login.link, password: pw.value() });
+      toast("Password changed");
+      signedIn(j.token, j.email);
+    }) }, h("input", { type: "email", autocomplete: "username", value: login.info.email, hidden: true, readOnly: true }), ...pw.nodes, btn);
+    foot = [linkBtn("Back to sign in", go(login.accounts ? "signin" : "key", true)), leave];
+    focus = pw.first;
+  } else if (viewName === "forgot") {
+    title = "Forgot your password?"; sub = "Kite sends no email, so a person resets it for you.";
+    body = h("div", { class: "login-steps" },
+      h("div", { class: "login-step" }, h("i", {}, "1"), h("div", {}, h("b", {}, "Ask an admin of this Kite for a reset link"), h("div", { class: "muted" }, "They make one in Settings, under People."))),
+      h("div", { class: "login-step" }, h("i", {}, "2"), h("div", {}, h("b", {}, "Or make one on the server"), h("code", { class: "login-cmd" }, "kite users reset you@example.com"))),
+      h("div", { class: "login-step" }, h("i", {}, "3"), h("div", {}, h("b", {}, "Open the link"), h("div", { class: "muted" }, "It works once, for a day, and lets you choose a new password."))),
+      h("button", { type: "button", class: "btn primary", onclick: go("code") }, "I have a reset link"));
+    foot = [linkBtn("Back to sign in", go("signin", true))];
+  } else if (viewName === "gone") {
+    title = "This link no longer works"; sub = "It was used already, was withdrawn, or has run out. Ask whoever sent it for a new one.";
+    body = h("div", { class: "login-fields" }, h("button", { type: "button", class: "btn primary", onclick: go(login.accounts ? "signin" : "key", true) }, "Go to sign in"));
+    foot = [linkBtn("Paste another link", go("code")), leave];
+  }
+  const inner = h("div", { class: "login-view" + (dir ? " from-" + dir : "") },
+    h("div", { class: "login-mark" }, glassMark(72)), h("h1", { id: "login-title" }, title),
+    sub ? h("p", { class: "muted login-sub" }, sub) : null, body, error,
+    h("div", { class: "login-foot" }, ...(foot || []).filter(Boolean)));
+  card.replaceChildren(inner);
+  if (focus && !$("#login").hidden) setTimeout(() => focus.focus(), 60);
+}
+const ROLE_WORD = { admin: "an admin", operator: "an operator", viewer: "a viewer" };
+const ROLE_CAN = { admin: "You can change everything, and invite others.", operator: "You can start tasks and answer them.", viewer: "You can read, and nothing else." };
+// openLink asks the server what a link is for and shows its form.
+async function openLink(token) {
+  const res = await fetch("/auth/invite?token=" + encodeURIComponent(token));
+  const j = await res.json().catch(() => ({}));
+  if (res.status === 404) { login.link = null; return paintLogin("gone", "fwd"); }
+  if (!res.ok) throw new Error(j.error || "The link could not be checked. Try again.");
+  login.link = token; login.info = j;
+  if (j.min_password) login.minPass = j.min_password;
+  paintLogin(j.kind === "reset" ? "reset" : "create", "fwd");
+}
 function showLogin(msg) {
+  const wasOpen = !$("#login").hidden && !!$("#login-card").firstChild;
   $("#subnav").hidden = true;
   $("#login").hidden = false;
-  $("#login-error").textContent = msg || "";
   view().replaceChildren();
   $("#logout").hidden = true;
   $("#sidebar").hidden = true;
-  setTimeout(() => $($("#pw-form").hidden ? "#key-input" : "#pw-email").focus(), 50);
+  if (login.link && !login.info) {
+    paintLogin("code");
+    openLink(login.link).catch(ex => { $("#login-card .error-text").textContent = ex.message; });
+  } else if (!wasOpen) {
+    // a card that is open keeps what was typed into it
+    paintLogin(login.info ? (login.info.kind === "reset" ? "reset" : "create") : login.accounts ? "signin" : "key");
+  }
+  if (msg) $("#login-card .error-text").textContent = msg;
 }
-$("#login-form").addEventListener("submit", (e) => {
-  e.preventDefault();
-  state.key = $("#key-input").value.trim();
-  localStorage.setItem("kite_key", state.key);
-  $("#login").hidden = true;
-  route();
-});
 $("#help").addEventListener("click", () => quick($("#help"), [
   { icon: "spark", label: "Tutorial", pick: () => openTour() },
   { icon: "play", label: "Trailer", pick: () => openTrailer() },
@@ -265,45 +467,13 @@ $("#logout").addEventListener("click", () => {
   if (state.key.startsWith("kses_")) fetch("/auth/oidc/signout", { method: "POST", headers: { "Authorization": "Bearer " + state.key } }).catch(() => {});
   localStorage.removeItem("kite_key"); state.key = ""; stopNotifs(); showLogin();
 });
-fetch("/auth/oidc").then(r => r.json()).then(j => {
-  if (!j.enabled) return;
-  $("#sso").textContent = j.label;
-  $("#sso").hidden = false;
-}).catch(() => {});
-// A server with accounts asks for an email and a password; the key form
-// stays one click away.
-function loginMode(pw) {
-  $("#pw-form").hidden = !pw;
-  $("#login-form").hidden = pw;
-  $("#login-title").textContent = pw ? "Sign in to Kite" : "Connect to your Kite";
-  $("#login-sub").hidden = pw;
-  $("#login-switch").textContent = pw ? "Use an API key instead" : "Sign in with email and password";
-  $("#login-error").textContent = "";
-  if (!$("#login").hidden) setTimeout(() => $(pw ? "#pw-email" : "#key-input").focus(), 50);
-}
-fetch("/auth/password").then(r => r.json()).then(j => {
-  if (!j.enabled) return;
-  $("#login-switch").hidden = false;
-  loginMode(true);
-}).catch(() => {});
-$("#login-switch").addEventListener("click", () => loginMode($("#pw-form").hidden));
-$("#pw-form").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const btn = $("#pw-submit");
-  btn.disabled = true; btn.textContent = "Signing in…"; $("#login-error").textContent = "";
-  try {
-    const res = await fetch("/auth/password/login", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: $("#pw-email").value, password: $("#pw-pass").value }) });
-    const j = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(j.error || "Sign-in failed");
-    state.key = j.token; localStorage.setItem("kite_key", j.token);
-    $("#pw-pass").value = ""; $("#login").hidden = true;
-    route();
-  } catch (ex) {
-    $("#login-error").textContent = ex.message;
-    const c = document.querySelector(".login-card"); c.classList.remove("shake"); void c.offsetWidth; c.classList.add("shake");
-    $("#pw-pass").select();
-  } finally { btn.disabled = false; btn.textContent = "Sign in"; }
+// what this server offers: accounts with a password, single sign-on
+const loginReady = Promise.all([
+  fetch("/auth/oidc").then(r => r.json()).then(j => { if (j.enabled) login.sso = j.label || "Sign in with SSO"; }).catch(() => {}),
+  fetch("/auth/password").then(r => r.json()).then(j => { login.accounts = !!j.enabled; if (j.min_password) login.minPass = j.min_password; }).catch(() => {}),
+]).then(() => {
+  // the card was painted before the answers came: paint the view they call for
+  if (!$("#login").hidden && (login.view === "key" || login.view === "signin") && !$("#login-card input")?.value) paintLogin(login.accounts ? "signin" : "key");
 });
 
 // memory of a machine, in the unit a person reads
@@ -389,7 +559,7 @@ function startNotifs() {
 }
 function stopNotifs() { if (notif.es) { notif.es.close(); notif.es = null; } notif.items = []; notif.unread = 0; paintBell(); closeNotifs(); }
 
-const NAV_ICONS = { home: "list", agents: "bot", automations: "clock",stats: "activity", audit: "shieldCheck", models: "cpu", plugins: "box", connections: "plug", keys: "key", secrets: "shield", skills: "spark", proof: "brain", settings: "sliders" };
+const NAV_ICONS = { home: "list", agents: "bot", automations: "clock",stats: "activity", audit: "shieldCheck", models: "cpu", plugins: "box", connections: "plug", keys: "key", secrets: "shield", skills: "spark", proof: "brain", people: "users", settings: "sliders" };
 document.querySelectorAll("#nav a").forEach(a => a.prepend(icon(NAV_ICONS[a.dataset.view] || "spark")));
 $("#new-task").append(icon("plus"), "New task");
 
@@ -476,13 +646,12 @@ window.addEventListener("hashchange", route);
 // the frosted edge at the top appears once the page has moved under it
 addEventListener("scroll", () => document.documentElement.classList.toggle("scrolled", scrollY > 12), { passive: true });
 $("#brand-word").replaceChildren(glassIcon(26), wordmark());
-$("#login-mark").replaceChildren(glassMark(84));
 fetch("/api/health").then(r => r.json()).then(j => { $("#version").textContent = "v" + String(j.version).replace(/^v/, ""); }).catch(() => {});
 
 async function route() {
   closeMenu();
   if (state.es) { state.es.close(); state.es = null; }
-  if (!state.key) return showLogin();
+  if (!state.key || login.link) return showLogin();
   $("#login").hidden = true;
   $("#logout").hidden = false;
   $("#sidebar").hidden = false;
@@ -494,7 +663,7 @@ async function route() {
   document.querySelectorAll("#nav a").forEach(a => a.classList.toggle("active", a.dataset.view === navName));
   moveIndicator();
   paintRecent(name === "session" ? parts[1] : "");
-  const views = { home: renderHome, welcome: () => renderWelcome(true), automations: renderAutomations, agents: renderAgents, harness: renderHarness, sessions: renderHome, new: renderHome, session: renderSession, cost: renderCost, stats: renderCost, audit: renderAudit, models: renderModels, plugins: renderPlugins, connections: renderConnections, keys: renderKeys, secrets: renderSecrets, skills: renderSkills, proof: renderProof, settings: renderSettings };
+  const views = { home: renderHome, welcome: () => renderWelcome(true), automations: renderAutomations, agents: renderAgents, harness: renderHarness, sessions: renderHome, new: renderHome, session: renderSession, cost: renderCost, stats: renderCost, audit: renderAudit, models: renderModels, plugins: renderPlugins, connections: renderConnections, keys: renderKeys, secrets: renderSecrets, skills: renderSkills, proof: renderProof, people: renderPeople, settings: renderSettings };
   const paint = async () => {
     try {
       await (views[name] || renderHome)(parts[1]);
@@ -3408,6 +3577,82 @@ async function renderKeys() {
     h("div", { class: "card rise", style: "--i:2" }, list));
 }
 
+// ---------- people: the accounts of this Kite and the links that make them ----------
+async function renderPeople() {
+  let d;
+  try { d = await api("/users"); } catch (ex) {
+    if (ex.message === "unauthorized") throw ex;
+    return view().replaceChildren(pageHead("People", "Who can sign in to this Kite."),
+      h("div", { class: "card rise" }, h("p", { class: "muted" }, "Only an admin of this Kite sees and manages its accounts.")));
+  }
+  const reveal = h("div", {});
+  const list = h("div", {});
+  const open = h("div", {});
+  // how long from now, for a time that is still to come
+  const until = (t) => {
+    const min = Math.round((new Date(t) - Date.now()) / 60000);
+    if (min < 1) return "in a moment";
+    if (min < 90) return "in " + min + " min";
+    if (min < 36 * 60) return "in " + Math.round(min / 60) + " hours";
+    return "in " + Math.round(min / 1440) + " days";
+  };
+  const reload = async () => { d = await api("/users"); paint(); };
+  const fail = (ex) => toast(ex.message, true);
+  // a link is shown once, whole, with what to do with it
+  const showLink = (r, what) => {
+    const url = location.origin + r.path;
+    const copy = (text, said) => navigator.clipboard.writeText(text).then(() => toast(said)).catch(() => toast("Select the link and copy it", true));
+    reveal.replaceChildren(h("div", { class: "token-box link-box" },
+      h("div", {}, h("b", {}, what + " "), h("span", { class: "muted" }, "It works once and until " + new Date(r.expires_at).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) + ". It is not shown again.")),
+      h("div", { class: "token-row" }, h("code", {}, url), h("button", { type: "button", class: "btn small primary", onclick: () => copy(url, "Link copied") }, icon("copy"), "Copy link")),
+      h("div", { class: "link-alt muted" }, "In the Kite app, where a link cannot be opened: ", h("button", { type: "button", class: "login-link", onclick: () => copy(r.token, "Code copied") }, "copy the code"), " and paste it under “I have an invitation”.")));
+    reveal.scrollIntoView({ block: "nearest", behavior: reduced ? "auto" : "smooth" });
+  };
+  const email = h("input", { type: "email", placeholder: "Email (leave empty for a link anyone can use once)", autocomplete: "off", spellcheck: "false" });
+  const role = h("select", { class: "sel", "aria-label": "Role" }, ...[["operator", "Operator: runs tasks"], ["viewer", "Viewer: reads"], ["admin", "Admin: everything"]].map(([v, l]) => h("option", { value: v }, l)));
+  const days = h("select", { class: "sel", "aria-label": "How long the invitation lasts" }, ...[[24, "1 day"], [72, "3 days"], [168, "7 days"], [720, "30 days"]].map(([v, l]) => h("option", { value: v, selected: v === 72 }, l)));
+  const tenant = d.tenants.length ? h("select", { class: "sel", "aria-label": "Tenant" }, h("option", { value: "" }, "This installation"), ...d.tenants.map(t => h("option", { value: t }, "Tenant " + t))) : null;
+  const inviteBtn = h("button", { type: "submit", class: "btn primary" }, icon("link"), "Make invitation");
+  const invite = h("form", { class: "inline-form people-form", onsubmit: async (e) => {
+    e.preventDefault();
+    inviteBtn.disabled = true;
+    try {
+      const r = await api("/users/invite", { method: "POST", body: JSON.stringify({ email: email.value.trim(), role: role.value, hours: Number(days.value), tenant: tenant ? tenant.value : "" }) });
+      showLink(r, r.email ? "Send this link to " + r.email + "." : "Send this link to the person you invite.");
+      email.value = "";
+      await reload();
+    } catch (ex) { fail(ex); } finally { inviteBtn.disabled = false; }
+  } }, email, role, days, tenant, inviteBtn);
+  const paint = () => {
+    list.replaceChildren(tableOf(["Account", "Role", "Signed in on", "Last active", ""], d.users.map(u => {
+      const pick = h("select", { class: "sel small", "aria-label": "Role of " + u.email, disabled: u.you, title: u.you ? "Another admin changes your role" : null, onchange: (e) => {
+        api(`/users/${encodeURIComponent(u.id)}/role`, { method: "POST", body: JSON.stringify({ role: e.target.value }) })
+          .then(() => toast(u.email + " is now " + e.target.value)).catch(fail).finally(reload);
+      } }, ...["admin", "operator", "viewer"].map(r => h("option", { value: r, selected: r === u.role }, r)));
+      const more = h("button", { class: "btn small", "aria-label": "Actions for " + u.email, onclick: (e) => menu(e.currentTarget, [
+        { label: "Make a password reset link", icon: "key", desc: "For when they forgot it. Using it signs their devices out.",
+          pick: () => api(`/users/${encodeURIComponent(u.id)}/reset`, { method: "POST" }).then(r => { showLink(r, "Send this reset link to " + u.email + "."); return reload(); }).catch(fail) },
+        ...(u.you ? [] : [{ label: "Remove " + u.email, icon: "x", red: true, desc: "They are signed out everywhere and cannot sign in again.",
+          pick: () => api(`/users/${encodeURIComponent(u.id)}`, { method: "DELETE" }).then(() => { toast("Removed " + u.email); return reload(); }).catch(fail) }]),
+      ], "right") }, "Manage");
+      return h("tr", {}, h("td", {}, h("b", {}, u.email), u.you ? h("span", { class: "tag you-tag" }, "you") : null, u.tenant ? h("span", { class: "tag" }, u.tenant) : null),
+        h("td", {}, pick), h("td", { class: "muted" }, u.signins ? u.signins + (u.signins === 1 ? " device" : " devices") : "nowhere"),
+        h("td", { class: "muted" }, u.last_used ? rel(u.last_used) : "never"), h("td", { class: "num" }, more));
+    })));
+    open.replaceChildren(...(d.invites.length ? [h("h3", { class: "people-h" }, "Links not used yet"),
+      tableOf(["For", "Kind", "Made by", "Runs out", ""], d.invites.map(v => h("tr", {},
+        h("td", {}, v.email ? h("b", {}, v.email) : h("span", { class: "muted" }, "anyone with the link")),
+        h("td", {}, v.kind === "reset" ? tag("password reset", "warn") : tag("invitation · " + (v.role || "admin"), "")),
+        h("td", { class: "muted" }, v.created_by || ""), h("td", { class: "muted" }, until(v.expires_at)),
+        h("td", { class: "num" }, h("button", { class: "btn small danger", onclick: () => api(`/users/invites/${encodeURIComponent(v.id)}`, { method: "DELETE" }).then(() => { toast("Withdrawn"); return reload(); }).catch(fail) }, "Withdraw")))))] : []));
+  };
+  paint();
+  view().replaceChildren(
+    pageHead("People", "Who can sign in to this Kite. Nobody registers on their own: you make an invitation, they open it and choose a password."),
+    h("div", { class: "card rise", style: "--i:1" }, h("div", { class: "people-lead" }, icon("users"), h("div", {}, h("b", {}, "Invite someone"), h("div", { class: "muted" }, "Kite sends no email. You get a link and pass it on yourself."))), invite, reveal),
+    h("div", { class: "card rise", style: "--i:2" }, list, open));
+}
+
 // ---------- secrets ----------
 async function renderSecrets() {
   const add = new URLSearchParams((location.hash.split("?")[1] || "")).get("add") || "";
@@ -3546,15 +3791,33 @@ async function renderSettings() {
         if (!res.ok) throw new Error(j.error || "The password was not changed");
         cur.value = nw.value = again.value = ""; form.hidden = true; open.hidden = false;
         toast("Password changed. Other devices are signed out.");
+        drawDevices();
       } catch (ex) { err.textContent = ex.message; } finally { btn.disabled = false; }
     } },
       field("Current password", cur), field("New password", nw, "At least 10 characters."), field("New password again", again), err,
       h("div", { class: "acct-actions" }, btn, h("button", { type: "button", class: "btn ghost", onclick: () => { form.hidden = true; open.hidden = false; } }, "Cancel")));
     const open = h("button", { type: "button", class: "btn", onclick: () => { form.hidden = false; open.hidden = true; cur.focus(); } }, icon("shield"), "Change password");
+    // where the account is signed in, and a way to end each of those
+    const devices = h("div", { class: "dev-list" });
+    const auth = { "Authorization": "Bearer " + state.key };
+    const drawDevices = async () => {
+      const j = await fetch("/auth/signins", { headers: auth }).then(r => r.ok ? r.json() : null).catch(() => null);
+      if (!j || !j.signins.length) return devices.replaceChildren();
+      devices.replaceChildren(h("div", { class: "dev-h" }, "Signed in on"), ...j.signins.map(si => h("div", { class: "dev-row" + (si.current ? " here" : "") },
+        icon(/Android|iOS/.test(si.device || "") ? "phone" : "monitor"),
+        h("div", { class: "dev-what" }, h("b", {}, si.device || "A device"),
+          h("div", { class: "muted" }, [si.created_at && !si.created_at.startsWith("0001") ? "since " + rel(si.created_at) : "", si.ip || ""].filter(Boolean).join(" \u00b7 "))),
+        si.current ? h("span", { class: "tag ok" }, "this device") : h("button", { type: "button", class: "btn small", onclick: (e) => {
+          e.currentTarget.disabled = true;
+          fetch("/auth/signins/" + encodeURIComponent(si.id), { method: "DELETE", headers: auth }).then(r => { if (!r.ok) throw new Error("It could not be signed out"); toast("Signed out " + (si.device || "the device")); })
+            .catch(ex => toast(ex.message, true)).finally(drawDevices);
+        } }, "Sign out"))));
+    };
+    drawDevices();
     return h("div", { class: "card rise acct" },
       h("div", { class: "acct-head" },
         h("div", {}, h("b", {}, acc.email), h("div", { class: "muted" }, "Signed in with a password · " + acc.role)), open),
-      form);
+      form, devices);
   };
   // the machines of all sessions, on a server that gives each one its own
   let machines = await api("/machines").catch(() => null);
