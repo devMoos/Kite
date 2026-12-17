@@ -3781,6 +3781,10 @@ async function renderSettings() {
   }
   if (sessionStorage.getItem("kite_app") !== "1") return;
   document.documentElement.classList.add("app-mode");
+  // The window's own bar repeats the name next to the icon, above a sidebar
+  // that already carries it. A left-to-right mark is a title with nothing
+  // to draw: an empty one would make the browser show the address instead.
+  document.title = "\u200E";
   // an <a href> shows its address in a corner bubble on hover; in the app
   // the in-page links move to data-href and are followed on click
   const one = (a) => { a.dataset.href = a.getAttribute("href"); a.removeAttribute("href"); a.setAttribute("role", "link"); a.tabIndex = 0; };

@@ -4,6 +4,13 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.3.51] - 2026-12-17
+
+### Changed
+
+- The app window no longer repeats "Kite" in its top bar: the bar shows the icon and the window buttons, and the name stays where it was, in the sidebar. In a browser tab the title is "Kite" as before.
+- `kite.exe`, the app's shortcuts and the icon in the notification area use the glass Kite of the dashboard instead of the flat one from before it.
+
 ## [0.3.50] - 2026-12-17
 
 ### Changed
@@ -581,7 +588,8 @@ The first published release.
 - **SDKs.** Go client in `pkg/client`; TypeScript SDK `@devmoos/kite-sdk`.
 - **Distribution.** Binaries for Linux, macOS and Windows (amd64, arm64); `kite.exe` with icon, version information and manifest; install scripts for shell and PowerShell; container image `ghcr.io/devmoos/kite`.
 
-[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.50...HEAD
+[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.51...HEAD
+[0.3.51]: https://github.com/devmoos/kite/compare/v0.3.50...v0.3.51
 [0.3.50]: https://github.com/devmoos/kite/compare/v0.3.49...v0.3.50
 [0.3.49]: https://github.com/devmoos/kite/compare/v0.3.48...v0.3.49
 [0.3.48]: https://github.com/devmoos/kite/compare/v0.3.47...v0.3.48
