@@ -4,6 +4,14 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.3.52] - 2026-12-17
+
+### Changed
+
+- **The app window on Windows has no bar on top.** `kite app` used to open the dashboard in Edge's or Chrome's app mode, whose window always carries the browser's bar: an icon, a menu and the window buttons on a strip of its own. Kite now makes the window itself and shows the dashboard in it through WebView2, the browser engine that comes with Windows 11 and with Edge. The page reaches the top edge of the window, the three window buttons sit in its top right corner, the window moves when the top strip of the page is dragged and a double click there maximizes it. The edges resize it and Windows snaps it as any other window. Opening Kite again brings the window that is already open to the front.
+- Where WebView2 is not installed or does not start, `kite app` opens the browser's app window as before. macOS and Linux are unchanged.
+- The window keeps its own browser profile (`%LOCALAPPDATA%\Kite\webview`), so a Kite on a server asks you to sign in once more after this update.
+
 ## [0.3.51] - 2026-12-17
 
 ### Changed
@@ -588,7 +596,8 @@ The first published release.
 - **SDKs.** Go client in `pkg/client`; TypeScript SDK `@devmoos/kite-sdk`.
 - **Distribution.** Binaries for Linux, macOS and Windows (amd64, arm64); `kite.exe` with icon, version information and manifest; install scripts for shell and PowerShell; container image `ghcr.io/devmoos/kite`.
 
-[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.51...HEAD
+[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.52...HEAD
+[0.3.52]: https://github.com/devmoos/kite/compare/v0.3.51...v0.3.52
 [0.3.51]: https://github.com/devmoos/kite/compare/v0.3.50...v0.3.51
 [0.3.50]: https://github.com/devmoos/kite/compare/v0.3.49...v0.3.50
 [0.3.49]: https://github.com/devmoos/kite/compare/v0.3.48...v0.3.49

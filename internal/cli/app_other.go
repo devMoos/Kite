@@ -19,6 +19,11 @@ func showAppError(string) {}
 
 const guiDefault = ""
 
+// ownWindow says whether Kite can make the app window itself.
+const ownWindow = false
+
+func runAppWindow(string) error { return errors.New("no window of its own on this system") }
+
 // There is no tray outside Windows yet: `kite app` opens the window and ends.
 const trayAvailable = false
 
