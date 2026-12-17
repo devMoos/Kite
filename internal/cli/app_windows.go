@@ -43,6 +43,10 @@ func showAppError(msg string) {
 // the Start menu runs) falls back to when it is started with no arguments.
 const guiDefault = "app"
 
+// ownWindow says whether Kite can make the app window itself (see
+// window_windows.go).
+const ownWindow = true
+
 // hasConsole reports whether Kite runs in a terminal (kite.exe) rather than
 // from the Start menu or at sign-in (kitew.exe, no console).
 func hasConsole() bool {
