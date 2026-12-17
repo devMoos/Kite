@@ -52,7 +52,7 @@ az vm create -g kite -n kite --image Ubuntu2404 --size Standard_B2s \
   --public-ip-address-dns-name <a-name-of-yours>
 az vm open-port -g kite -n kite --port 80,443 --priority 900
 # on the VM (ssh azureuser@<a-name-of-yours>.westeurope.cloudapp.azure.com):
-sudo KITE_HOST=<a-name-of-yours>.westeurope.cloudapp.azure.com KITE_VERSION=v0.3.50 \
+sudo KITE_HOST=<a-name-of-yours>.westeurope.cloudapp.azure.com KITE_VERSION=v0.3.51 \
      KITE_ADMIN_EMAIL=you@example.com KITE_ADMIN_PASSWORD_FILE=/root/kite-admin-password \
      bash setup-vm.sh
 ```
