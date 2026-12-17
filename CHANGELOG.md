@@ -4,9 +4,26 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.3.54] - 2026-12-17
+
 ### Added
 
 - **Kite for Android.** An app (`kite-android.apk` on the release page, Android 8 and newer) that is the window of your Kite server on a phone: enter the server's address once, and the whole dashboard is there, signed in as in a browser. On top of that it sends and saves files, follows the dashboard's light or dark theme into the system bars, takes text shared from other apps as the start of a new task, and shows notifications for approvals and for finished, failed and deferred tasks; a tap opens the task. Notifications need no Google service: the app asks your server itself, about every fifteen minutes while it is closed. It is written against the Android framework alone, with no third-party library. See docs/ANDROID.md.
+
+## [0.3.53] - 2026-12-17
+
+### Added
+
+- **Invitations.** An account used to exist only after someone ran `kite users add` on the server. Now an admin makes an invitation, in the dashboard under **Settings > People** or with `kite users invite [email] [--role] [--hours] [--url]`, and passes the link on; the invited person opens it, chooses a password and is signed in. An invitation names an address or leaves it open, carries the role, works once and runs out (three days by default, 30 at most). Nobody registers on their own, as before: a Kite on a server runs commands.
+- **Reset links.** `kite users reset <email>` or **People > Manage** makes a link that sets a new password once, within a day, and ends the account's sign-ins everywhere. The sign-in page explains this under "Forgot your password?".
+- **People.** A page for admins with the accounts (role, where signed in, last active), a role picker, removing an account, and the links not used yet, which can be withdrawn. The last admin account cannot be demoted or removed.
+- **Devices.** Settings shows an account where it is signed in (browser, system, address, since when) and signs any of them out.
+- Routes: `GET /users`, `POST /users/invite`, `POST /users/{id}/reset`, `POST /users/{id}/role`, `DELETE /users/{id}`, `DELETE /users/invites/{id}` for admins; `GET /auth/invite`, `POST /auth/signup`, `POST /auth/reset` for whoever holds a link; `GET /auth/signins`, `DELETE /auth/signins/{id}` for an account itself. See docs/API.md.
+
+### Changed
+
+- **A new sign-in page.** One card with a view for each way in: email and password, an API key, an invitation, a reset link. Passwords can be shown while typing, Caps Lock is pointed out, a new password gets a meter, and the views slide between each other. The address of an invitation or a reset link leaves the address bar as soon as the page has read it.
+- A sign-in that has ended says so ("Your sign-in has ended") instead of "That key was rejected".
 
 ## [0.3.52] - 2026-12-17
 
@@ -600,7 +617,9 @@ The first published release.
 - **SDKs.** Go client in `pkg/client`; TypeScript SDK `@devmoos/kite-sdk`.
 - **Distribution.** Binaries for Linux, macOS and Windows (amd64, arm64); `kite.exe` with icon, version information and manifest; install scripts for shell and PowerShell; container image `ghcr.io/devmoos/kite`.
 
-[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.52...HEAD
+[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.54...HEAD
+[0.3.54]: https://github.com/devmoos/kite/compare/v0.3.53...v0.3.54
+[0.3.53]: https://github.com/devmoos/kite/compare/v0.3.52...v0.3.53
 [0.3.52]: https://github.com/devmoos/kite/compare/v0.3.51...v0.3.52
 [0.3.51]: https://github.com/devmoos/kite/compare/v0.3.50...v0.3.51
 [0.3.50]: https://github.com/devmoos/kite/compare/v0.3.49...v0.3.50

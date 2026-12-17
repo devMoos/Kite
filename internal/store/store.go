@@ -198,6 +198,18 @@ var migrations = []migration{
 		_, err := s.db.Exec(schemaSignins)
 		return err
 	}},
+	{"invites", func(s *Store) error {
+		_, err := s.db.Exec(schemaInvites)
+		return err
+	}},
+	{"signin_devices", func(s *Store) error {
+		for _, c := range [][2]string{{"created_at", "INTEGER NOT NULL DEFAULT 0"}, {"device", "TEXT NOT NULL DEFAULT ''"}, {"ip", "TEXT NOT NULL DEFAULT ''"}} {
+			if err := s.addColumn("signins", c[0], c[1]); err != nil {
+				return err
+			}
+		}
+		return nil
+	}},
 	{"proofs", func(s *Store) error {
 		_, err := s.db.Exec(schemaProofs)
 		return err

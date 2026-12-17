@@ -321,6 +321,17 @@ Changing apps or creating skills runs commands or writes files on the Kite machi
 | `POST /keys/{id}/revoke` | revokes a key by id or prefix (`409` for the key making the request). Stream tokens the key asked for stop working with it |
 | `GET /memory?workspace=/path` | persistent memory entries for a project |
 | `GET /proofs?workspace=/path` | `enabled`, `proofs[{name, kind, ref, state, used, what, gone, changed, decision, human, note, explain, pairs, improvements, regressions, unstable, tasks, failures, cost_usd, model, updated_at}]`: the lessons and skills put forward for proof and where each stands ([PROOF.md](PROOF.md)). The workspace is named by its clean path: one with `..` in it is `400` |
+| `GET /users` | accounts that sign in with a password (`id`, `email`, `role`, `signins`, `last_used`, `you`), the `invites` not used yet, and the `tenants` an invitation can name. Admin |
+| `POST /users/invite` | body `{"email"?, "role"?: "operator", "hours"?: 72, "tenant"?}`: an invitation. Answers `token` (shown once) and `path`, the part after the server's address that opens it (`/#invite=kinv_…`). Admin |
+| `POST /users/{id}/reset` | a link that sets a new password for the account, good for a day; a newer one replaces the older. Admin |
+| `POST /users/{id}/role` | body `{"role"}`. `409` for the last admin account. Admin |
+| `DELETE /users/{id}` | remove the account and end its sign-ins. `409` for your own account and for the last admin. Admin |
+| `DELETE /users/invites/{id}` | withdraw an invitation or a reset link. Admin |
+| `GET /auth/invite?token=` | open, counted per address: what a link is for (`kind`: `invite` or `reset`, `email`, `role`, `expires_at`), `404` once it is used, withdrawn or has run out |
+| `POST /auth/signup` | open: body `{"token", "email"?, "password"}` makes the account of an invitation and signs it in (`token`, `email`, `role`). The invitation's own address wins over the body's |
+| `POST /auth/reset` | open: body `{"token", "password"}` sets the password of a reset link's account, ends its sign-ins and signs it in |
+| `GET /auth/signins` | with a sign-in's token: where the account is signed in (`id`, `device`, `ip`, `created_at`, `current`) |
+| `DELETE /auth/signins/{id}` | with a sign-in's token: sign one of the account's devices out |
 | `POST /proofs/decide` | body `{"workspace", "name": "lesson:12", "decision": "approve"\|"reject"\|"retire", "note"}`: the artifact after a person's decision, `400` when its state does not allow it. Admin key |
 | `GET /files?workspace=/path&q=text` | up to 20 file paths in the project that match `q`, for `@` mentions in the dashboard. Names only, never contents; hidden files and dependency folders are skipped |
 | `GET /api/health` | `{"ok": true, "version": "…"}` (no auth) |

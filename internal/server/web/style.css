@@ -2224,18 +2224,87 @@ code, .md code { -webkit-box-decoration-break: clone; box-decoration-break: clon
 .card .empty, .card .empty-scene, .empty-scene { background: none; box-shadow: none; border: 1px dashed var(--line-strong); }
 .empty-scene p { color: var(--faint); }
 
-/* ---------- signing in with an email and a password ---------- */
-.login-fields { display: grid; gap: 6px; margin-top: 18px; text-align: left; }
-.login-fields label { font-size: 12px; color: var(--muted); margin-top: 8px; }
-.login-fields input { height: 42px; border-radius: 10px; border: 0; background: var(--surface); color: inherit; box-shadow: 0 0 0 1px var(--line-strong); padding: 0 14px; outline: none; font: inherit; font-size: 14px; transition: box-shadow .15s; }
+/* ---------- signing in: one card, several views ---------- */
+.login { min-height: calc(100vh - 76px); min-height: calc(100dvh - 76px); }
+.login-card { width: min(400px, 100%); padding: 32px 28px 22px; text-align: left; overflow: hidden; }
+.login-view { animation: loginIn .32s var(--ease-out) both; }
+.login-view.from-fwd { animation-name: loginFwd; }
+.login-view.from-back { animation-name: loginBack; }
+@keyframes loginIn { from { opacity: 0; transform: translateY(6px); } }
+@keyframes loginFwd { from { opacity: 0; transform: translateX(18px); } }
+@keyframes loginBack { from { opacity: 0; transform: translateX(-18px); } }
+.login-card .login-mark { margin: 0 0 18px; justify-items: start; }
+.login-card h1 { font-size: 26px; line-height: 1.15; letter-spacing: -.02em; }
+.login-card .login-sub { margin: 8px 0 0; font-size: 13.5px; }
+.login-card .login-note { margin: 0; font-size: 13px; }
+.login-fields { display: grid; gap: 14px; margin-top: 22px; }
+.lf { display: grid; gap: 6px; }
+.lf label { font-size: 12px; font-weight: 500; color: var(--muted); }
+.login-fields input { width: 100%; box-sizing: border-box; height: 42px; border-radius: 10px; border: 0; background: var(--surface); color: inherit; box-shadow: 0 0 0 1px var(--line-strong); padding: 0 14px; outline: none; font: inherit; font-size: 14px; transition: box-shadow .15s, background .15s; }
+.login-fields input.mono { font-family: var(--mono); font-size: 13px; }
+.login-fields input:hover { box-shadow: 0 0 0 1px var(--faint); }
 .login-fields input:focus { box-shadow: 0 0 0 2px var(--blue); }
-.login-fields .btn { height: 42px; margin-top: 14px; }
-.login-switch { margin-top: 14px; border: 0; background: none; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
-.login-switch:hover { color: var(--text); }
-.login-card .error-text { margin: 12px 0 0; }
+.login-fields input[readonly] { background: var(--surface-2); color: var(--muted); box-shadow: none; }
+.login-fields .btn { height: 42px; font-size: 14px; border-radius: 10px; }
+.login-fields .btn.primary { margin-top: 4px; }
+.pass-wrap { position: relative; }
+.pass-wrap input { padding-right: 44px; }
+.pass-eye { position: absolute; top: 5px; right: 5px; width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: 8px; background: none; color: var(--faint); cursor: pointer; transition: color .15s, background .15s, transform .2s var(--spring); }
+.pass-eye:hover { color: var(--text); background: var(--surface-2); }
+.pass-eye:active { transform: scale(.9); }
+.pass-eye:focus-visible { outline: 2px solid var(--blue); }
+.pass-eye .ico { width: 16px; height: 16px; }
+.pass-caps { color: var(--amber); font-size: 12px; }
+.pass-caps[hidden] { display: none; }
+.pass-meter { display: grid; gap: 6px; margin-top: -6px; font-size: 12px; color: var(--muted); }
+.pass-bars { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.pass-bars i { height: 3px; border-radius: 2px; background: var(--surface-3); transform-origin: left; transition: background .25s; }
+.pass-bars i.on { background: var(--amber); animation: passBar .3s var(--ease-out); }
+.pass-meter[data-n="2"] i.on { background: var(--blue); }
+.pass-meter[data-n="3"] i.on, .pass-meter[data-n="4"] i.on { background: var(--green); }
+@keyframes passBar { from { transform: scaleX(0); } }
+.login-row { display: flex; justify-content: flex-end; margin-top: -6px; }
+.login-link { border: 0; padding: 0; background: none; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; transition: color .15s, text-decoration-color .15s; }
+.login-link:hover { color: var(--text); text-decoration-color: currentColor; }
+.login-link:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; border-radius: 4px; }
+.login-or { display: flex; align-items: center; gap: 12px; color: var(--faint); font-size: 12px; }
+.login-or::before, .login-or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.login-fields .btn.sso { text-decoration: none; }
+.login-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 16px; margin-top: 22px; padding-top: 16px; border-top: 1px solid var(--line); }
+.login-foot:empty { display: none; }
+.login-card .error-text { margin: 12px 0 0; min-height: 0; font-size: 13px; }
+.login-card .error-text:not(:empty) { animation: rise .2s ease both; }
+.login-steps { display: grid; gap: 14px; margin-top: 22px; }
+.login-steps .btn { height: 42px; font-size: 14px; border-radius: 10px; margin-top: 4px; }
+.login-step { display: grid; grid-template-columns: 24px 1fr; gap: 12px; align-items: start; font-size: 13.5px; animation: rise .3s ease both; }
+.login-step:nth-child(2) { animation-delay: .05s; }
+.login-step:nth-child(3) { animation-delay: .1s; }
+.login-step > i { width: 24px; height: 24px; border-radius: 12px; display: grid; place-items: center; background: var(--surface-2); color: var(--muted); font-style: normal; font-size: 12px; font-weight: 600; }
+.login-cmd { display: block; margin-top: 6px; padding: 8px 10px; border-radius: 8px; background: var(--surface-2); font-size: 12px; overflow-x: auto; white-space: nowrap; user-select: all; }
 .login-card.shake { animation: loginShake .35s; }
 @keyframes loginShake { 20% { transform: translateX(-6px); } 50% { transform: translateX(5px); } 80% { transform: translateX(-3px); } }
-@media (prefers-reduced-motion: reduce) { .login-card.shake { animation: none; } }
+@media (max-width: 480px) { .login { place-items: start center; padding-top: 8px; } .login-card { padding: 26px 20px 18px; } }
+@media (prefers-reduced-motion: reduce) { .login-card.shake, .login-view, .login-step, .pass-bars i.on { animation: none; } }
+/* ---------- people and devices ---------- */
+.people-lead { display: flex; gap: 12px; align-items: center; margin-bottom: 14px; }
+.people-lead > .ico { width: 20px; height: 20px; color: var(--muted); flex: none; }
+.people-form { flex-wrap: wrap; }
+.people-form input { flex: 1 1 260px; min-width: 0; }
+.people-h { font-size: 12px; font-weight: 500; color: var(--muted); margin: 22px 0 8px; }
+.link-box { animation: rise .28s var(--ease-out) both; }
+.link-alt { margin-top: 10px; font-size: 12.5px; }
+.sel.small { height: 28px; padding: 0 8px; font-size: 12.5px; border-radius: 8px; }
+.you-tag { margin-left: 8px; }
+td .tag + .tag { margin-left: 6px; }
+.dev-list { display: grid; gap: 2px; margin-top: 16px; }
+.dev-list:empty { display: none; }
+.dev-h { font-size: 12px; font-weight: 500; color: var(--muted); margin-bottom: 6px; }
+.dev-row { display: grid; grid-template-columns: 20px 1fr auto; gap: 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); animation: rise .25s ease both; }
+.dev-row > .ico { width: 18px; height: 18px; color: var(--muted); }
+.dev-row.here > .ico { color: var(--green); }
+.dev-what { min-width: 0; }
+.dev-what .muted { font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) { .dev-row, .link-box { animation: none; } }
 .picker-new { display: grid; grid-template-columns: minmax(110px, 1fr) minmax(0, 2fr) auto; gap: 6px; margin: 8px 0; }
 .picker-new[hidden] { display: none; }
 .picker-new input { height: 32px; min-width: 0; border-radius: 8px; border: 0; background: var(--surface); color: inherit; box-shadow: 0 0 0 1px var(--line-strong); padding: 0 10px; outline: none; font: inherit; font-size: 13px; }
