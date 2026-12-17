@@ -337,11 +337,11 @@ func callerName(k *store.APIKey) string {
 }
 
 type userView struct {
-	ID       string     `json:"id"`
-	Email    string     `json:"email"`
-	Role     string     `json:"role"`
-	Tenant   string     `json:"tenant,omitempty"`
-	Created  time.Time  `json:"created_at"`
+	ID      string    `json:"id"`
+	Email   string    `json:"email"`
+	Role    string    `json:"role"`
+	Tenant  string    `json:"tenant,omitempty"`
+	Created time.Time `json:"created_at"`
 	// LastUsed is the later of the last request and the last sign-in.
 	LastUsed *time.Time `json:"last_used,omitempty"`
 	Signins  int        `json:"signins"`
