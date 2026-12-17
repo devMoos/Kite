@@ -1,5 +1,5 @@
-// Package bots lets people start and follow Kite tasks from a chat: Telegram
-// now, Discord and Slack through the same core. A bot takes orders only from
+// Package bots lets people start and follow Kite tasks from a chat:
+// Telegram, Discord and Slack through the same core. A bot takes orders only from
 // the user IDs its config allows, runs tasks only in the workspaces its
 // config names, never with more than workspace-write, and goes through the
 // same server checks, approvals and audit log as the HTTP API.
@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -80,6 +81,7 @@ type Bot struct {
 	be    Backend
 	st    *store.Store
 	perm  string
+	pre   string // what a command starts with in this chat
 	allow map[string]bool
 
 	mu      sync.Mutex
@@ -100,6 +102,10 @@ type buttonRef struct {
 func New(ch Channel, cfg config.Bot, be Backend, st *store.Store) (*Bot, error) {
 	b := &Bot{ch: ch, cfg: cfg, be: be, st: st, allow: map[string]bool{},
 		owner: map[string]string{}, last: map[string]string{}, shown: map[string]bool{}, buttons: map[string]buttonRef{}, waiting: map[string]buttonRef{}}
+	b.pre = "/"
+	if p, ok := ch.(interface{ Prefix() string }); ok && p.Prefix() != "" {
+		b.pre = p.Prefix()
+	}
 	for _, id := range cfg.Allowed {
 		if id = strings.TrimSpace(id); id != "" {
 			b.allow[id] = true
@@ -165,6 +171,9 @@ func (b *Bot) handle(ctx context.Context, m Message) {
 	if text == "" {
 		return
 	}
+	if b.pre != "/" && strings.HasPrefix(text, b.pre) {
+		text = "/" + strings.TrimPrefix(text, b.pre)
+	}
 	if strings.HasPrefix(text, "/") {
 		b.command(ctx, m, text)
 		return
@@ -184,15 +193,15 @@ func (b *Bot) handle(ctx context.Context, m Message) {
 	case last != "" && !b.be.Busy(last):
 		started, err := b.be.Continue(ctx, last, fromChat(b.ch.Name(), m, text))
 		if err != nil || !started {
-			b.say(ctx, m.ChatID, "Could not continue the last task; start a new one with /run.")
+			b.tell(ctx, m.ChatID, "Could not continue the last task; start a new one with /run.")
 			return
 		}
 		b.say(ctx, m.ChatID, "Continuing the last task.")
 		go b.watch(ctx, m.ChatID, last)
 	case last != "":
-		b.say(ctx, m.ChatID, "The last task is still working. /stop stops it.")
+		b.tell(ctx, m.ChatID, "The last task is still working. /stop stops it.")
 	default:
-		b.say(ctx, m.ChatID, help)
+		b.tell(ctx, m.ChatID, help)
 	}
 }
 
@@ -211,7 +220,7 @@ func (b *Bot) command(ctx context.Context, m Message, text string) {
 	rest = strings.TrimSpace(rest)
 	switch name {
 	case "/start", "/help":
-		b.say(ctx, m.ChatID, help)
+		b.tell(ctx, m.ChatID, help)
 	case "/projects", "/workspaces":
 		b.say(ctx, m.ChatID, "Projects: "+strings.Join(b.projects(), ", "))
 	case "/run":
@@ -219,7 +228,7 @@ func (b *Bot) command(ctx context.Context, m Message, text string) {
 		task = strings.TrimSpace(task)
 		ws, ok := b.cfg.Workspaces[project]
 		if project == "" || task == "" {
-			b.say(ctx, m.ChatID, "Usage: /run <project> <task>. Projects: "+strings.Join(b.projects(), ", "))
+			b.tell(ctx, m.ChatID, "Usage: /run <project> <task>. Projects: "+strings.Join(b.projects(), ", "))
 			return
 		}
 		if !ok {
@@ -248,7 +257,7 @@ func (b *Bot) command(ctx context.Context, m Message, text string) {
 			b.mu.Unlock()
 		}
 		if id == "" {
-			b.say(ctx, m.ChatID, "No task from this chat yet. /sessions lists recent ones.")
+			b.tell(ctx, m.ChatID, "No task from this chat yet. /sessions lists recent ones.")
 			return
 		}
 		b.say(ctx, m.ChatID, b.status(ctx, id))
@@ -273,7 +282,7 @@ func (b *Bot) command(ctx context.Context, m Message, text string) {
 		}
 		b.say(ctx, m.ChatID, sb.String())
 	default:
-		b.say(ctx, m.ChatID, "Unknown command. "+help)
+		b.tell(ctx, m.ChatID, "Unknown command. "+help)
 	}
 }
 
@@ -284,6 +293,17 @@ func (b *Bot) projects() []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+var commandWord = regexp.MustCompile(`(^|\s)/(run|projects|status|stop|sessions|help)\b`)
+
+// tell says one of the bot's own texts, naming commands the way this chat
+// writes them.
+func (b *Bot) tell(ctx context.Context, chat, text string) {
+	if b.pre != "/" {
+		text = commandWord.ReplaceAllString(text, "${1}"+b.pre+"${2}")
+	}
+	b.say(ctx, chat, text)
 }
 
 func (b *Bot) say(ctx context.Context, chat, text string) {

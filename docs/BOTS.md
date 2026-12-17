@@ -1,6 +1,6 @@
 # Chat bots
 
-A bot lets you start Kite tasks from a chat, answer their approvals with a button, and get the result as a message. The bot runs inside `kite serve`. This version supports **Telegram**; Discord and Slack follow.
+A bot lets you start Kite tasks from a chat, answer their approvals with a button, and get the result as a message. The bot runs inside `kite serve`. There are three: **Telegram**, **Discord** and **Slack**. They share the configuration, the commands and the limits; only the setup at the service differs. None of them needs Kite to have a public address.
 
 ## Telegram
 
@@ -29,7 +29,40 @@ A bot lets you start Kite tasks from a chat, answer their approvals with a butto
 
 4. **Start the server:** `kite serve`. The output shows `telegram bot: on (…)`, or the reason the bot stays off.
 
-### In the chat
+## Discord
+
+1. **Create the bot.** In the [Developer Portal](https://discord.com/developers/applications) make an application, open its **Bot** page, press **Reset Token** and copy the token.
+2. **Let it read messages.** On the same page switch on **Message Content Intent**. Without it Discord refuses the connection, and `kite serve` says so.
+3. **Invite it.** Under **OAuth2 > URL Generator** tick the scope `bot` and the permissions *View Channels*, *Send Messages* and *Read Message History*, then open the address it gives you and pick your server.
+4. **Store the token:** `kite connect add discord`.
+5. **Configure** `bots.discord` exactly like `bots.telegram` above. `allowed` holds Discord user IDs (Settings > Advanced > Developer Mode, then right-click a person > *Copy User ID*; or write to the bot and it tells you yours). `notify_chat` is a channel ID.
+
+Commands start with `!` on Discord, because `/` opens Discord's own command list: `!run web add a dark mode toggle`. Mentioning the bot first (`@Kite !status`) works too, and so do direct messages to the bot.
+
+## Slack
+
+Slack needs two tokens, because the bot connects in Socket Mode.
+
+1. **Create the app** at [api.slack.com/apps](https://api.slack.com/apps) (*From scratch*).
+2. **Socket Mode:** switch it on. Slack makes an app-level token with the scope `connections:write`; it starts with `xapp-`. Copy it.
+3. **OAuth & Permissions > Bot Token Scopes:** `chat:write`, `channels:history`, `groups:history`, `im:history`.
+4. **Event Subscriptions:** switch on, and under *Subscribe to bot events* add `message.channels`, `message.groups` and `message.im`.
+5. **Interactivity & Shortcuts:** switch on (the buttons need it; with Socket Mode there is no address to fill in).
+6. **Install the app** to the workspace and copy the *Bot User OAuth Token* (`xoxb-`). Invite the bot to a channel with `/invite @YourApp`, or allow direct messages under *App Home*.
+7. **Store both tokens:**
+
+   ```bash
+   kite connect add slack                            # the xoxb- bot token
+   kite connect add slack --name slack-app --no-test # the xapp- app-level token
+   ```
+
+8. **Configure** `bots.slack` like `bots.telegram` above. `allowed` holds Slack member IDs (a person's profile > ⋮ > *Copy member ID*; or write to the bot and it tells you yours). `notify_chat` is a channel ID. If the app-level token is stored under another name, give it as `app_connection`.
+
+Commands start with `!` on Slack too: `!run web add a dark mode toggle`.
+
+## In the chat
+
+On Telegram a command starts with `/`, on Discord and Slack with `!`.
 
 | Message | Does |
 |---|---|
@@ -49,6 +82,8 @@ When a task wants to do something the policy marks "ask", the bot posts it with 
 - **Limited permission.** Runs get at most `workspace-write`; `full` is refused. Each run has a budget of $1 unless `budget_usd` says otherwise. Every action still goes through the policy, the approvals and the audit log, as with the dashboard.
 - **The token stays in the vault.** It is read from the connection when the server starts and never appears in errors or logs. If the vault is locked, the bot stays off.
 - **No surprise runs.** Messages sent while `kite serve` was stopped are skipped when it starts.
-- **No public address.** The bot uses long polling, so Kite needs no public address.
+- **No public address.** Telegram is asked by long polling; Discord and Slack are reached over a connection Kite opens. Nothing connects to Kite.
+- **Other bots are ignored,** and so are edited messages. On Discord and Slack nothing in a message the bot posts can mention people or be read as a link or formatting.
+- **No proxy.** The Discord and Slack connections go straight out; an HTTP proxy from the environment is not used for them.
 
-The chat is as trusted as the people in `allowed`. Anyone holding one of those Telegram accounts can run tasks in your projects within these limits.
+The chat is as trusted as the people in `allowed`. Anyone holding one of those accounts can run tasks in your projects within these limits.
