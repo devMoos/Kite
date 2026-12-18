@@ -4,6 +4,13 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.3.56] - 2026-12-17
+
+### Added
+
+- `kite bot` lists each configured chat bot and whether it would run; `kite bot test [telegram|discord|slack]` also asks the service whether it takes the tokens, without sending a message. It fails with the reason when a bot would stay off.
+- The Go client (`pkg/client`) and the TypeScript SDK have the account routes of 0.3.53: list accounts and open links, invite, make a reset link, change a role, remove an account, withdraw a link, look a link up, sign up, set a new password, and list and end an account's sign-ins.
+
 ## [0.3.55] - 2026-12-17
 
 ### Added
@@ -624,7 +631,8 @@ The first published release.
 - **SDKs.** Go client in `pkg/client`; TypeScript SDK `@devmoos/kite-sdk`.
 - **Distribution.** Binaries for Linux, macOS and Windows (amd64, arm64); `kite.exe` with icon, version information and manifest; install scripts for shell and PowerShell; container image `ghcr.io/devmoos/kite`.
 
-[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.55...HEAD
+[Unreleased]: https://github.com/devmoos/kite/compare/v0.3.56...HEAD
+[0.3.56]: https://github.com/devmoos/kite/compare/v0.3.55...v0.3.56
 [0.3.55]: https://github.com/devmoos/kite/compare/v0.3.54...v0.3.55
 [0.3.54]: https://github.com/devmoos/kite/compare/v0.3.53...v0.3.54
 [0.3.53]: https://github.com/devmoos/kite/compare/v0.3.52...v0.3.53

@@ -434,3 +434,43 @@ func TestSlackBot(t *testing.T) {
 		t.Fatalf("connections: %d", conns)
 	}
 }
+
+func TestCheck(t *testing.T) {
+	ctx := context.Background()
+	lines, ok := Check(ctx, config.Bots{}, nil, false, "")
+	if !ok || len(lines) != 1 || !strings.Contains(lines[0], "no bots are configured") {
+		t.Fatalf("nothing configured: %v %v", lines, ok)
+	}
+	if lines, ok := Check(ctx, config.Bots{}, nil, true, "slack"); ok || !strings.Contains(lines[0], "no bots.slack section") {
+		t.Fatalf("a bot that is not configured: %v %v", lines, ok)
+	}
+	// without the vault no bot can have its token, and each says so
+	cfg := config.Bots{Telegram: &config.Bot{Allowed: []string{"1"}, Workspaces: map[string]string{"p": "/p"}}, Discord: &config.Bot{}}
+	lines, ok = Check(ctx, cfg, nil, false, "")
+	if ok || len(lines) != 2 || !strings.HasPrefix(lines[0], "telegram: off: the vault is locked") || !strings.HasPrefix(lines[1], "discord: off: ") {
+		t.Fatalf("locked vault: %v %v", lines, ok)
+	}
+	if lines, _ := Check(ctx, cfg, nil, false, "discord"); len(lines) != 1 || !strings.HasPrefix(lines[0], "discord: ") {
+		t.Fatalf("one platform: %v", lines)
+	}
+
+	// the parts of a test against the services
+	f := &fakeChat{t: t}
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		f.record(r)
+		if r.URL.Path == "/apps.connections.open" && r.Header.Get("Authorization") != "Bearer xapp-APP" {
+			fmt.Fprint(w, `{"ok":false,"error":"not_allowed_token_type"}`)
+			return
+		}
+		fmt.Fprint(w, `{"ok":true,"user":"kite","user_id":"UBOT","url":"wss://example.invalid"}`)
+	}))
+	defer api.Close()
+	good, bad := NewSlack("xoxb-BOT", "xapp-APP"), NewSlack("xoxb-BOT", "xoxb-BOT")
+	good.API, bad.API = api.URL, api.URL
+	if err := good.Socket(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := bad.Socket(ctx); err == nil || !strings.Contains(err.Error(), "not_allowed_token_type") || !strings.Contains(err.Error(), "xapp-") {
+		t.Fatalf("a bot token in place of the app token: %v", err)
+	}
+}

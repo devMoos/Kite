@@ -164,6 +164,96 @@ func TestSchedules(t *testing.T) {
 	}
 }
 
+func TestAccounts(t *testing.T) {
+	var seen []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		line := r.Method + " " + r.URL.RequestURI()
+		if len(body) > 0 {
+			b, _ := json.Marshal(body)
+			line += " " + string(b)
+		}
+		seen = append(seen, line)
+		switch r.Method + " " + r.URL.Path {
+		case "GET /users":
+			fmt.Fprint(w, `{"users":[{"id":"k1","email":"ann@example.com","role":"admin","signins":2,"you":true,"created_at":"2026-12-17T10:00:00Z","last_used":"2026-12-17T11:00:00Z"}],
+				"invites":[{"id":"i1","kind":"invite","role":"operator","created_at":"2026-12-17T10:00:00Z","expires_at":"2026-12-20T10:00:00Z"}],"tenants":["acme"]}`)
+		case "POST /users/invite", "POST /users/k2/reset":
+			fmt.Fprint(w, `{"id":"i2","kind":"invite","role":"viewer","token":"kinv_abc","path":"/#invite=kinv_abc","expires_at":"2026-12-20T10:00:00Z"}`)
+		case "GET /auth/invite":
+			fmt.Fprint(w, `{"kind":"invite","email":"bob@example.com","role":"viewer","expires_at":"2026-12-20T10:00:00Z"}`)
+		case "POST /auth/signup", "POST /auth/reset":
+			fmt.Fprint(w, `{"token":"kses_1","email":"bob@example.com","hours":720}`)
+		case "GET /auth/signins":
+			fmt.Fprint(w, `{"signins":[{"id":"0123456789abcdef","device":"Chrome on Windows","current":true,"created_at":"2026-12-17T10:00:00Z","expires_at":"2027-01-16T10:00:00Z"}]}`)
+		default:
+			fmt.Fprint(w, `{"ok":true}`)
+		}
+	}))
+	defer srv.Close()
+	ctx := context.Background()
+	c := New(srv.URL, "k")
+	us, err := c.Users(ctx)
+	if err != nil || len(us.Users) != 1 || !us.Users[0].You || us.Users[0].LastUsed == nil || us.Users[0].Signins != 2 ||
+		len(us.Invites) != 1 || us.Invites[0].Expires.IsZero() || fmt.Sprint(us.Tenants) != "[acme]" {
+		t.Fatalf("users: %+v %v", us, err)
+	}
+	link, err := c.InviteUser(ctx, InviteUser{Email: "bob@example.com", Role: "viewer", Hours: 24})
+	if err != nil || link.Token != "kinv_abc" || link.Path != "/#invite=kinv_abc" || link.Expires.IsZero() {
+		t.Fatalf("invite: %+v %v", link, err)
+	}
+	if _, err := c.InviteUser(ctx, InviteUser{}); err != nil {
+		t.Fatal(err)
+	}
+	if link, err := c.ResetUser(ctx, "k2"); err != nil || link.Token == "" {
+		t.Fatalf("reset link: %+v %v", link, err)
+	}
+	if err := c.SetUserRole(ctx, "k2", "operator"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.RemoveUser(ctx, "k2"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.WithdrawInvite(ctx, "i1"); err != nil {
+		t.Fatal(err)
+	}
+	anon := New(srv.URL, "")
+	if info, err := anon.LinkInfo(ctx, "kinv_a b"); err != nil || info.Kind != "invite" || info.Email != "bob@example.com" {
+		t.Fatalf("link info: %+v %v", info, err)
+	}
+	if in, err := anon.SignUp(ctx, "kinv_abc", "", "correct horse battery"); err != nil || in.Token != "kses_1" {
+		t.Fatalf("sign up: %+v %v", in, err)
+	}
+	if in, err := anon.ResetPassword(ctx, "kinv_r", "staple staple staple"); err != nil || in.Token != "kses_1" {
+		t.Fatalf("reset: %+v %v", in, err)
+	}
+	list, err := c.Signins(ctx)
+	if err != nil || len(list) != 1 || !list[0].Current || list[0].Device != "Chrome on Windows" {
+		t.Fatalf("signins: %+v %v", list, err)
+	}
+	if err := c.EndSignin(ctx, list[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		`GET /users`,
+		`POST /users/invite {"email":"bob@example.com","hours":24,"role":"viewer"}`,
+		`POST /users/invite`,
+		`POST /users/k2/reset`,
+		`POST /users/k2/role {"role":"operator"}`,
+		`DELETE /users/k2`,
+		`DELETE /users/invites/i1`,
+		`GET /auth/invite?token=kinv_a+b`,
+		`POST /auth/signup {"email":"","password":"correct horse battery","token":"kinv_abc"}`,
+		`POST /auth/reset {"password":"staple staple staple","token":"kinv_r"}`,
+		`GET /auth/signins`,
+		`DELETE /auth/signins/0123456789abcdef`,
+	}
+	if fmt.Sprint(seen) != fmt.Sprint(want) {
+		t.Fatalf("routes:\n got %q\nwant %q", seen, want)
+	}
+}
+
 func TestSignInAndMachines(t *testing.T) {
 	var seen []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

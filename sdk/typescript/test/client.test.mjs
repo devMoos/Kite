@@ -395,6 +395,47 @@ test("connections use the documented routes", async () => {
   ]);
 });
 
+test("accounts use the documented routes", async () => {
+  const seen = [];
+  const fetchFn = async (url, init) => {
+    const u = new URL(url);
+    seen.push([init.method, u.pathname + u.search, init.body ? JSON.parse(init.body) : undefined]);
+    return new Response(JSON.stringify({ ok: true, token: "kinv_abc", path: "/#invite=kinv_abc", signins: [{ id: "s1", current: true }], users: [], invites: [], tenants: [] }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  };
+  const c = new KiteClient({ baseUrl: "http://kite.test", apiKey: "k", fetch: fetchFn });
+  assert.deepEqual((await c.users()).users, []);
+  assert.equal((await c.inviteUser({ email: "bob@example.com", role: "viewer", hours: 24 })).path, "/#invite=kinv_abc");
+  await c.inviteUser();
+  await c.resetUser("k2");
+  await c.setUserRole("k2", "operator");
+  await c.removeUser("k2");
+  await c.withdrawInvite("i1");
+  await c.linkInfo("kinv_a b");
+  await c.signUp("kinv_abc", "correct horse battery");
+  await c.signUp("kinv_abc", "correct horse battery", "bob@example.com");
+  await c.resetPassword("kinv_r", "staple staple staple");
+  assert.equal((await c.signins())[0].id, "s1");
+  await c.endSignin("s1");
+  assert.deepEqual(seen, [
+    ["GET", "/users", undefined],
+    ["POST", "/users/invite", { email: "bob@example.com", role: "viewer", hours: 24 }],
+    ["POST", "/users/invite", {}],
+    ["POST", "/users/k2/reset", undefined],
+    ["POST", "/users/k2/role", { role: "operator" }],
+    ["DELETE", "/users/k2", undefined],
+    ["DELETE", "/users/invites/i1", undefined],
+    ["GET", "/auth/invite?token=kinv_a+b", undefined],
+    ["POST", "/auth/signup", { token: "kinv_abc", password: "correct horse battery" }],
+    ["POST", "/auth/signup", { token: "kinv_abc", email: "bob@example.com", password: "correct horse battery" }],
+    ["POST", "/auth/reset", { token: "kinv_r", password: "staple staple staple" }],
+    ["GET", "/auth/signins", undefined],
+    ["DELETE", "/auth/signins/s1", undefined],
+  ]);
+});
+
 test("sign-in and machines use the documented routes", async () => {
   const seen = [];
   const fetchFn = async (url, init) => {

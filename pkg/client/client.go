@@ -386,6 +386,154 @@ func (c *Client) ChangePassword(ctx context.Context, current, new string) error 
 	return c.do(ctx, http.MethodPost, "/auth/password/change", map[string]string{"current": current, "new": new}, nil)
 }
 
+// User is an account that signs in with a password.
+type User struct {
+	ID       string     `json:"id"`
+	Email    string     `json:"email"`
+	Role     string     `json:"role"` // admin, operator or viewer
+	Tenant   string     `json:"tenant,omitempty"`
+	Created  time.Time  `json:"created_at"`
+	LastUsed *time.Time `json:"last_used,omitempty"`
+	// Signins is how many devices the account is signed in on.
+	Signins int `json:"signins"`
+	// You marks the account the request was made with.
+	You bool `json:"you"`
+}
+
+// Invite is an invitation or a reset link that was not used yet. The link
+// itself is known only to whoever made it.
+type Invite struct {
+	ID        string    `json:"id"`
+	Kind      string    `json:"kind"` // invite or reset
+	Email     string    `json:"email,omitempty"`
+	Role      string    `json:"role,omitempty"`
+	Tenant    string    `json:"tenant,omitempty"`
+	CreatedBy string    `json:"created_by,omitempty"`
+	Created   time.Time `json:"created_at"`
+	Expires   time.Time `json:"expires_at"`
+}
+
+// Users is the answer of GET /users.
+type Users struct {
+	Users   []User   `json:"users"`
+	Invites []Invite `json:"invites"`
+	// Tenants are the tenants an invitation can name.
+	Tenants []string `json:"tenants"`
+}
+
+// Link is a fresh invitation or reset link. Token is shown this once; the
+// address to send is the server's address followed by Path.
+type Link struct {
+	ID      string    `json:"id"`
+	Kind    string    `json:"kind"`
+	Email   string    `json:"email,omitempty"`
+	Role    string    `json:"role,omitempty"`
+	Token   string    `json:"token"`
+	Path    string    `json:"path"`
+	Expires time.Time `json:"expires_at"`
+}
+
+// InviteUser is the body of POST /users/invite. Everything is optional:
+// without Email the invited person chooses their own, Role defaults to
+// operator and Hours to 72.
+type InviteUser struct {
+	Email  string `json:"email,omitempty"`
+	Role   string `json:"role,omitempty"`
+	Tenant string `json:"tenant,omitempty"`
+	Hours  int    `json:"hours,omitempty"`
+}
+
+// LinkInfo says what a link is for.
+type LinkInfo struct {
+	Kind    string    `json:"kind"` // invite or reset
+	Email   string    `json:"email,omitempty"`
+	Role    string    `json:"role,omitempty"`
+	Expires time.Time `json:"expires_at"`
+}
+
+// Signin is one device an account is signed in on.
+type Signin struct {
+	ID      string    `json:"id"`
+	Device  string    `json:"device,omitempty"`
+	IP      string    `json:"ip,omitempty"`
+	Created time.Time `json:"created_at"`
+	Expires time.Time `json:"expires_at"`
+	// Current marks the sign-in the request was made with.
+	Current bool `json:"current"`
+}
+
+// Users lists the accounts and the links still open. Managing accounts
+// needs an admin of the whole installation.
+func (c *Client) Users(ctx context.Context) (*Users, error) {
+	var out Users
+	return &out, c.do(ctx, http.MethodGet, "/users", nil, &out)
+}
+
+// InviteUser makes an invitation. Nobody can register without one.
+func (c *Client) InviteUser(ctx context.Context, req InviteUser) (*Link, error) {
+	var out Link
+	return &out, c.do(ctx, http.MethodPost, "/users/invite", req, &out)
+}
+
+// ResetUser makes a link that sets a new password for an account. It is
+// good for a day, and a newer one replaces the older.
+func (c *Client) ResetUser(ctx context.Context, id string) (*Link, error) {
+	var out Link
+	return &out, c.do(ctx, http.MethodPost, "/users/"+url.PathEscape(id)+"/reset", nil, &out)
+}
+
+// SetUserRole changes an account's role. The last admin cannot lose it.
+func (c *Client) SetUserRole(ctx context.Context, id, role string) error {
+	return c.do(ctx, http.MethodPost, "/users/"+url.PathEscape(id)+"/role", map[string]string{"role": role}, nil)
+}
+
+// RemoveUser removes an account and ends its sign-ins. The server refuses
+// the caller's own account and the last admin.
+func (c *Client) RemoveUser(ctx context.Context, id string) error {
+	return c.do(ctx, http.MethodDelete, "/users/"+url.PathEscape(id), nil, nil)
+}
+
+// WithdrawInvite makes an invitation or a reset link useless.
+func (c *Client) WithdrawInvite(ctx context.Context, id string) error {
+	return c.do(ctx, http.MethodDelete, "/users/invites/"+url.PathEscape(id), nil, nil)
+}
+
+// LinkInfo says what the token of an invitation or reset link is for. No
+// key is needed. It fails once the link is used, withdrawn or has run out.
+func (c *Client) LinkInfo(ctx context.Context, token string) (*LinkInfo, error) {
+	var out LinkInfo
+	return &out, c.do(ctx, http.MethodGet, "/auth/invite?token="+url.QueryEscape(token), nil, &out)
+}
+
+// SignUp makes the account of an invitation and signs it in. No key is
+// needed. Email is used only when the invitation names none.
+func (c *Client) SignUp(ctx context.Context, token, email, password string) (*SignIn, error) {
+	var out SignIn
+	return &out, c.do(ctx, http.MethodPost, "/auth/signup", map[string]string{"token": token, "email": email, "password": password}, &out)
+}
+
+// ResetPassword sets a new password with the token of a reset link and
+// signs in. No key is needed. The account's earlier sign-ins end.
+func (c *Client) ResetPassword(ctx context.Context, token, password string) (*SignIn, error) {
+	var out SignIn
+	return &out, c.do(ctx, http.MethodPost, "/auth/reset", map[string]string{"token": token, "password": password}, &out)
+}
+
+// Signins lists the devices the signed-in account is signed in on. The
+// client's key must be the token of a sign-in with a password.
+func (c *Client) Signins(ctx context.Context) ([]Signin, error) {
+	var out struct {
+		Signins []Signin `json:"signins"`
+	}
+	err := c.do(ctx, http.MethodGet, "/auth/signins", nil, &out)
+	return out.Signins, err
+}
+
+// EndSignin signs one of the account's devices out.
+func (c *Client) EndSignin(ctx context.Context, id string) error {
+	return c.do(ctx, http.MethodDelete, "/auth/signins/"+url.PathEscape(id), nil, nil)
+}
+
 // Machine says where a session's commands run. Own is false on a server
 // whose sessions have no machine of their own; then only Isolation is set.
 type Machine struct {

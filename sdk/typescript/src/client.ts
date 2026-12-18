@@ -29,6 +29,11 @@ import type {
   MachineActionResponse,
   MachinesResponse,
   SignInResponse,
+  UsersResponse,
+  InviteUserRequest,
+  AccountLink,
+  LinkInfo,
+  Signin,
   ApprovalDecision,
   ApprovalRequest,
   ApprovalResponse,
@@ -510,6 +515,63 @@ export class KiteClient {
   /** `POST /auth/password/change`: a new password for the signed-in account. `apiKey` must be the token of `signIn`. The account's other sign-ins end. */
   changePassword(current: string, next: string): Promise<{ ok: boolean }> {
     return this.request("POST", "/auth/password/change", { body: { current, new: next } });
+  }
+
+  // ---------- accounts ----------
+
+  /** `GET /users`: accounts that sign in with a password, the links still open, and the tenants an invitation can name. Needs an admin of the whole installation. */
+  users(): Promise<UsersResponse> {
+    return this.request("GET", "/users");
+  }
+
+  /** `POST /users/invite`: an invitation. Nobody can register without one. The `token` is shown this once; send the server's address followed by `path`. */
+  inviteUser(req: InviteUserRequest = {}): Promise<AccountLink> {
+    return this.request("POST", "/users/invite", { body: req });
+  }
+
+  /** `POST /users/{id}/reset`: a link that sets a new password for the account, good for a day. A newer one replaces the older. */
+  resetUser(id: string): Promise<AccountLink> {
+    return this.request("POST", `/users/${seg(id)}/reset`);
+  }
+
+  /** `POST /users/{id}/role`. Throws KiteError 409 for the last admin account. */
+  setUserRole(id: string, role: "admin" | "operator" | "viewer"): Promise<{ ok: boolean }> {
+    return this.request("POST", `/users/${seg(id)}/role`, { body: { role } });
+  }
+
+  /** `DELETE /users/{id}`: removes the account and ends its sign-ins. Throws KiteError 409 for your own account and for the last admin. */
+  removeUser(id: string): Promise<{ ok: boolean }> {
+    return this.request("DELETE", `/users/${seg(id)}`);
+  }
+
+  /** `DELETE /users/invites/{id}`: makes an invitation or reset link useless. */
+  withdrawInvite(id: string): Promise<{ ok: boolean }> {
+    return this.request("DELETE", `/users/invites/${seg(id)}`);
+  }
+
+  /** `GET /auth/invite`: what the token of an invitation or reset link is for. No key is needed. Throws KiteError 404 once the link is used, withdrawn or has run out. */
+  linkInfo(token: string): Promise<LinkInfo> {
+    return this.request("GET", "/auth/invite", { query: { token } });
+  }
+
+  /** `POST /auth/signup`: makes the account of an invitation and signs it in. No key is needed. `email` is used only when the invitation names none. */
+  signUp(token: string, password: string, email?: string): Promise<SignInResponse> {
+    return this.request("POST", "/auth/signup", { body: email ? { token, email, password } : { token, password } });
+  }
+
+  /** `POST /auth/reset`: sets a new password with the token of a reset link and signs in. No key is needed. The account's earlier sign-ins end. */
+  resetPassword(token: string, password: string): Promise<SignInResponse> {
+    return this.request("POST", "/auth/reset", { body: { token, password } });
+  }
+
+  /** `GET /auth/signins`: the devices the signed-in account is signed in on. `apiKey` must be the token of `signIn`. */
+  async signins(): Promise<Signin[]> {
+    return (await this.request<{ signins: Signin[] }>("GET", "/auth/signins")).signins;
+  }
+
+  /** `DELETE /auth/signins/{id}`: signs one of the account's devices out. */
+  endSignin(id: string): Promise<{ ok: boolean }> {
+    return this.request("DELETE", `/auth/signins/${seg(id)}`);
   }
 
   // ---------- machines ----------

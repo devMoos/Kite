@@ -112,6 +112,16 @@ func (s *Slack) Me(ctx context.Context) (string, error) {
 	return me.User, nil
 }
 
+// Socket checks that the app-level token can open a Socket Mode connection.
+func (s *Slack) Socket(ctx context.Context) error {
+	err := s.call(ctx, s.app, "apps.connections.open", map[string]any{}, nil)
+	var se *slackErr
+	if errors.As(err, &se) {
+		return fmt.Errorf("slack refused the app-level token (%s): it starts with xapp- and needs the scope connections:write, with Socket Mode switched on", se.code)
+	}
+	return err
+}
+
 // Run implements Channel. Messages sent while Kite was not connected are
 // not delivered later.
 func (s *Slack) Run(ctx context.Context, handle func(context.Context, Message)) error {
@@ -131,7 +141,7 @@ func (s *Slack) Run(ctx context.Context, handle func(context.Context, Message)) 
 		}
 		var se *slackErr
 		if errors.As(err, &se) && se.method == "apps.connections.open" {
-			return fmt.Errorf("slack refused the app-level token (%s): it starts with xapp- and needs the scope connections:write, with Socket Mode switched on", se.code)
+			return s.Socket(ctx) // the same refusal, in words
 		}
 		if time.Since(start) > time.Minute {
 			failures = 0

@@ -713,6 +713,81 @@ export interface SignInResponse {
   hours: number;
 }
 
+/** An account that signs in with a password. */
+export interface User {
+  id: string;
+  email: string;
+  role: "admin" | "operator" | "viewer";
+  tenant?: string;
+  created_at: string;
+  last_used?: string;
+  /** How many devices the account is signed in on. */
+  signins: number;
+  /** The account the request was made with. */
+  you: boolean;
+}
+
+/** An invitation or reset link that was not used yet. The link itself is known only to whoever made it. */
+export interface Invite {
+  id: string;
+  kind: "invite" | "reset";
+  email?: string;
+  role?: string;
+  tenant?: string;
+  created_by?: string;
+  created_at: string;
+  expires_at: string;
+}
+
+/** `GET /users`. */
+export interface UsersResponse {
+  users: User[];
+  invites: Invite[];
+  /** The tenants an invitation can name. */
+  tenants: string[];
+}
+
+/** Body of `POST /users/invite`. Without `email` the invited person chooses their own. */
+export interface InviteUserRequest {
+  email?: string;
+  /** Default `operator`. */
+  role?: "admin" | "operator" | "viewer";
+  tenant?: string;
+  /** How long the invitation is good for; default 72. */
+  hours?: number;
+}
+
+/** A fresh invitation or reset link. `token` is shown this once. */
+export interface AccountLink {
+  id: string;
+  kind: "invite" | "reset";
+  email?: string;
+  role?: string;
+  token: string;
+  /** What follows the server's address in the link, e.g. `/#invite=kinv_…`. */
+  path: string;
+  expires_at: string;
+}
+
+/** `GET /auth/invite`: what a link is for. */
+export interface LinkInfo {
+  kind: "invite" | "reset";
+  email?: string;
+  role?: string;
+  expires_at: string;
+}
+
+/** One device an account is signed in on. */
+export interface Signin {
+  id: string;
+  device?: string;
+  ip?: string;
+  created_at: string;
+  expires_at: string;
+  /** The sign-in the request was made with. */
+  current: boolean;
+}
+
 /** `GET /sessions/{id}/machine`: where a session's commands run. */
 export interface Machine {
   /** False on a server whose sessions have no machine of their own; then only `isolation` is set. */
