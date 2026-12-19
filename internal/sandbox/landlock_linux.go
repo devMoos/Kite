@@ -260,7 +260,13 @@ func (e *Executor) landlockWrap(argv []string) ([]string, error) {
 	}
 	dirs, files := e.hidden()
 	for _, h := range append(dirs, files...) {
-		if h = real(h); !e.Workspace.Contains(h) {
+		// Inside a workspace the command may write, Landlock cannot take one
+		// file away without also stopping new files beside it (rights only
+		// add up going down a tree); there a protected file stays readable
+		// and its values are hidden from output. A workspace the command only
+		// reads (an app without "write") has nothing to create: its
+		// protected files are not readable at all.
+		if h = real(h); !e.Workspace.Contains(h) || e.WorkspaceReadOnly {
 			rules.Hidden = append(rules.Hidden, h)
 		}
 	}
@@ -277,12 +283,12 @@ func (e *Executor) landlockWorkspace() []string {
 
 // landlockDetail describes what Landlock does on this kernel.
 func landlockDetail() string {
-	net := "TCP is refused while the network is off (UDP is not restricted)"
+	net := "TCP is refused while the network is off (UDP, and so DNS, is not restricted: Landlock has no rule for it)"
 	if landlockABI() < 4 {
 		net = "the network is not restricted on this kernel (that needs Linux 6.7)"
 	}
 	return "Landlock: commands write only inside the workspace, temp and build caches; ~/.ssh, cloud credentials and Kite's own data cannot be read; " + net +
-		"; protected files inside the workspace stay readable and their values are hidden from output instead"
+		"; protected files inside a workspace the command may write stay readable and their values are hidden from output instead (an app that only reads the workspace cannot read them)"
 }
 
 // restrictsNetwork reports whether the mode can keep commands off the network here.

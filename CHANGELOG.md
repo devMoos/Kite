@@ -37,6 +37,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - An OIDC sign-in no longer puts the session token in the address: the callback hands the page a one-time code (60 s), which it trades for the token with `POST /auth/oidc/exchange`.
 - `kite update --install` checks an Ed25519 signature of `checksums.txt` (`checksums.txt.sig`) against the release key built into Kite, and refuses a release without it.
 - The network check resolves the host: an allow-listed name that resolves to a loopback, private or link-local address is refused, and `fetch` refuses to connect to one for a public name (DNS rebinding, redirects).
+- Under Landlock, an app that only reads the workspace cannot read its protected files; the UDP limit of Landlock is documented.
 
 ### Changed
 
