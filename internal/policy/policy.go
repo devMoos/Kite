@@ -4,6 +4,7 @@
 package policy
 
 import (
+	"context"
 	"fmt"
 	"net"
 	"net/url"
@@ -12,6 +13,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/devmoos/kite/internal/config"
 	"github.com/devmoos/kite/internal/sandbox"
@@ -616,6 +618,12 @@ func (e *Engine) evalNetwork(a Action) Verdict {
 		if !hostAllowed(u.Hostname(), e.cfg.NetworkAllow) {
 			return ask(u.Hostname() + " is not on the network allow list")
 		}
+		// a name on the list is allowed for what it is on the internet; one
+		// that resolves to this machine or its network (a record anybody
+		// can point at 127.0.0.1) reaches something else
+		if ip, local := resolvesLocal(u.Hostname()); local {
+			return deny(u.Hostname() + " resolves to " + ip + ", an address on this machine or its local network")
+		}
 		return allow("on the network allow list")
 	}
 	// "The network is on" means the internet. An address on this machine or
@@ -625,8 +633,52 @@ func (e *Engine) evalNetwork(a Action) Verdict {
 	if localTarget(u.Hostname()) {
 		return ask(u.Hostname() + " is on this machine or its local network")
 	}
+	if ip, local := resolvesLocal(u.Hostname()); local {
+		return ask(u.Hostname() + " resolves to " + ip + ", on this machine or its local network")
+	}
 	return allow("network enabled")
 }
+
+// LookupIP resolves a name for the network check; a test replaces it.
+var LookupIP = func(ctx context.Context, host string) ([]net.IP, error) {
+	return net.DefaultResolver.LookupIP(ctx, "ip", host)
+}
+
+// resolvesLocal reports whether a name that is not itself local resolves
+// to a local address, and which. A name that does not resolve is not local:
+// fetching it fails on its own. The check is made again when the fetch
+// connects (LocalIP), since the answer can change in between.
+func resolvesLocal(host string) (string, bool) {
+	if localTarget(host) || net.ParseIP(host) != nil {
+		return "", false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	ips, err := LookupIP(ctx, host)
+	if err != nil {
+		return "", false
+	}
+	for _, ip := range ips {
+		if LocalIP(ip) {
+			return ip.String(), true
+		}
+	}
+	return "", false
+}
+
+// LocalIP reports whether an address is on this machine, its local network
+// or a metadata service (link-local), or in the shared range carriers and
+// cloud providers use inside their networks.
+func LocalIP(ip net.IP) bool {
+	if ip4 := ip.To4(); ip4 != nil && ip4[0] == 100 && ip4[1]&0xc0 == 64 {
+		return true // 100.64.0.0/10
+	}
+	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified()
+}
+
+// LocalTarget reports whether a URL's host names this machine or its
+// network by itself, before any lookup.
+func LocalTarget(host string) bool { return localTarget(host) }
 
 // localTarget reports whether host names this machine, its local network or
 // a metadata service: a literal loopback, private, link-local or unspecified
@@ -641,7 +693,7 @@ func localTarget(host string) bool {
 	if ip == nil {
 		return false
 	}
-	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified()
+	return LocalIP(ip)
 }
 
 func (e *Engine) evalPlugin(a Action) Verdict {

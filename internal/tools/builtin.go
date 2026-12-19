@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/devmoos/kite/internal/llm"
@@ -725,6 +727,11 @@ func (fetchTool) Run(ctx context.Context, env *Env, raw json.RawMessage) (string
 	if err != nil {
 		return "", err
 	}
+	// through a proxy, the proxy connects and this machine never sees the
+	// address; without one, a public name connects only to a public address
+	if proxy, _ := http.ProxyFromEnvironment(req); proxy == nil && !policy.LocalTarget(req.URL.Hostname()) {
+		client = publicOnly(client)
+	}
 	req.Header.Set("User-Agent", "kite-agent")
 	resp, err := client.Do(req)
 	if err != nil {
@@ -955,4 +962,27 @@ func htmlText(text string) string {
 	text = strings.NewReplacer("&nbsp;", " ", "&amp;", "&", "&lt;", "<", "&gt;", ">", "&quot;", `"`, "&#39;", "'", "&#x27;", "'").Replace(text)
 	text = reSpace.ReplaceAllString(text, " ")
 	return reLines.ReplaceAllString(text, "\n\n")
+}
+
+// publicOnly is client, but it connects only to public addresses. The
+// policy approved a name that is not local; a lookup made when connecting
+// (or a redirect) that leads to this machine or its network is refused here,
+// so a name cannot change its answer between the check and the fetch.
+func publicOnly(client *http.Client) *http.Client {
+	d := &net.Dialer{Timeout: 15 * time.Second, Control: func(_, address string, _ syscall.RawConn) error {
+		host, _, err := net.SplitHostPort(address)
+		if err != nil {
+			return err
+		}
+		if ip := net.ParseIP(host); ip == nil || policy.LocalIP(ip) {
+			return fmt.Errorf("%s is on this machine or its local network; the fetch was for a public address", host)
+		}
+		return nil
+	}}
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.Proxy = nil // used only when no proxy is set
+	t.DialContext = d.DialContext
+	c := *client
+	c.Transport = t
+	return &c
 }
