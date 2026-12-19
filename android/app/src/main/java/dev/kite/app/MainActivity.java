@@ -60,6 +60,8 @@ public final class MainActivity extends Activity {
     private ProgressBar progress;
     private ValueCallback<Uri[]> filePick;
     private boolean failed;
+    /** The page in the main frame, as of its last navigation; read from the bridge's thread. */
+    private volatile String page = "";
     private String shared;
 
     // Runs in the page. It tells the app who is signed in and what colour
@@ -170,12 +172,18 @@ public final class MainActivity extends Activity {
                 // a page of the server goes to the browser.
                 boolean onServer = sameServer(Uri.parse(view.getUrl() == null ? "" : view.getUrl()));
                 if (request.isForMainFrame() && "https".equals(to.getScheme()) && (request.isRedirect() || !onServer)) return false;
-                try {
-                    startActivity(new Intent(Intent.ACTION_VIEW, to));
-                } catch (ActivityNotFoundException e) {
-                    // nothing on the phone opens that kind of link
-                }
+                openOutside(to);
                 return true;
+            }
+
+            @Override
+            public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+                page = url == null ? "" : url;
+            }
+
+            @Override
+            public void doUpdateVisitedHistory(WebView view, String url, boolean reload) {
+                page = url == null ? "" : url;
             }
 
             @Override
@@ -265,6 +273,35 @@ public final class MainActivity extends Activity {
         });
     }
 
+    /**
+     * Opens a link of another site in a Custom Tab when the phone's browser
+     * has them: the person sees the real address bar there, and the site gets
+     * nothing of the app. The extra is the Custom Tabs protocol itself, so no
+     * library is needed for it.
+     */
+    private void openOutside(Uri to) {
+        Intent i = new Intent(Intent.ACTION_VIEW, to);
+        if ("https".equals(to.getScheme()) || "http".equals(to.getScheme())) {
+            Bundle extras = new Bundle();
+            extras.putBinder("android.support.customtabs.extra.SESSION", null);
+            i.putExtras(extras);
+        }
+        try {
+            startActivity(i);
+        } catch (ActivityNotFoundException e) {
+            // nothing on the phone opens that kind of link
+        }
+    }
+
+    /**
+     * The bridge is there for the server's pages only. A page of an identity
+     * provider, or any other site the WebView ends up on, must not set the
+     * sign-in or save files through it.
+     */
+    private boolean bridgeAllowed() {
+        return sameServer(Uri.parse(page));
+    }
+
     private boolean sameServer(Uri u) {
         Uri b = Uri.parse(base);
         return u.getScheme() != null && u.getScheme().equals(b.getScheme()) && u.getHost() != null && u.getHost().equalsIgnoreCase(b.getHost())
@@ -320,6 +357,7 @@ public final class MainActivity extends Activity {
     private final class Bridge {
         @JavascriptInterface
         public void session(String token) {
+            if (!bridgeAllowed()) return;
             if (token == null || token.length() > 512) return;
             boolean changed = Prefs.setToken(MainActivity.this, token);
             if (token.isEmpty()) {
@@ -333,6 +371,7 @@ public final class MainActivity extends Activity {
 
         @JavascriptInterface
         public void surface(String css) {
+            if (!bridgeAllowed()) return;
             Matcher m = RGB.matcher(css == null ? "" : css);
             if (!m.find()) return;
             int color = Color.rgb(Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)), Integer.parseInt(m.group(3)));
@@ -341,6 +380,7 @@ public final class MainActivity extends Activity {
 
         @JavascriptInterface
         public void save(String name, String mime, String base64) {
+            if (!bridgeAllowed()) return;
             if (base64 == null || base64.length() > 64 * 1024 * 1024) {
                 toast(getString(R.string.save_failed));
                 return;
@@ -354,6 +394,7 @@ public final class MainActivity extends Activity {
 
         @JavascriptInterface
         public void saveFailed() {
+            if (!bridgeAllowed()) return;
             toast(getString(R.string.save_failed));
         }
     }

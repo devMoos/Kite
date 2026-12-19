@@ -43,6 +43,10 @@ The app uses no push service, so nothing about your tasks passes through a third
 
 So a notification can arrive up to a quarter of an hour late, and later still when the phone is in battery saver or has been lying idle for a long time. The dashboard's bell inside the app is always current. Android 13 and newer ask for permission to show notifications when you first sign in.
 
+### Links and other sites
+
+The page's bridge to the app (the sign-in it keeps for notifications, saving files, the bar colours) answers only while the WebView shows your server. A link to another site that you tap opens in a Custom Tab of your browser, with its own address bar. The pages of a single sign-on stay in the app until they lead back to your server.
+
 ## What stays on the phone
 
 The server's address, the dashboard's sign-in and the identifiers of notifications already shown. The sign-in is encrypted with a key in the Android Keystore, and the app's data is excluded from backups and device transfers. Nothing else: no task, no file, no model key.
