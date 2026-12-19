@@ -115,7 +115,7 @@ func TestBlindSecretUseLeakGuardAndAskUser(t *testing.T) {
 		}
 	}
 	host := strings.TrimPrefix(api.URL, "http://")
-	if asked["demo_token@"+host] != 1 || asked["demo_token@shell"] != 1 || asked["refused@"+host] != 1 || len(asked) != 3 {
+	if asked["demo_token@"+host] != 1 || asked["demo_token@shell:printf"] != 1 || asked["refused@"+host] != 1 || len(asked) != 3 {
 		t.Fatalf("secret approvals: %v", asked)
 	}
 
@@ -169,7 +169,7 @@ func TestBlindSecretUseLeakGuardAndAskUser(t *testing.T) {
 		}
 	}
 	usage, err := st.SecretUsageByName(ctx)
-	if err != nil || usage["demo_token"].Uses != 3 || usage["demo_token"].Last.Target != "shell" || usage["refused"].Uses != 0 {
+	if err != nil || usage["demo_token"].Uses != 3 || usage["demo_token"].Last.Target != "shell:printf" || usage["refused"].Uses != 0 {
 		t.Fatalf("usage: %+v %v", usage, err)
 	}
 }

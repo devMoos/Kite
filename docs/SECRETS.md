@@ -38,7 +38,7 @@ The model writes a placeholder, not a value:
 ```
 
 1. The call goes through the normal policy gate with the placeholder still in it. That is what the event log, the audit log and the stored conversation contain.
-2. The first time a run wants a secret for a target (a host, or `shell`), you are asked: *use secret github_token for api.github.com?* Runs with nobody to ask are refused.
+2. The first time a run wants a secret for a target, you are asked: *use secret github_token for api.github.com?* The target is the host for `http_request`, and for `run_shell` the program and its subcommand that get the placeholder (`shell:gh api`): a yes for `gh api` does not cover a later `curl`. A command line Kite cannot read is its own target, word for word. Runs with nobody to ask are refused.
 3. Only then is the value put in. `http_request` gets it in the request; `run_shell` gets it as an environment variable, so it is not in the command line.
 4. Output passes a redactor that knows the value and its JSON, URL (also with every byte as `%XX`), hex (either case) and base64 forms (standard and URL alphabet, also inside a longer base64 text, at any of the three offsets), so an API that echoes the credential does not leak it back to the model.
 5. The use is recorded by name: which run, which tool, which target.

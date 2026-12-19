@@ -53,11 +53,13 @@ func secretNames(args string) []string {
 }
 
 // secretTarget names where a tool call would send a secret: the host for
-// http_request, "shell" for run_shell.
+// http_request, the program and its subcommand for run_shell ("shell:gh
+// api"). A yes for one program is not a yes for every later command: the
+// secret given to gh is not then piped to curl.
 func secretTarget(tool string, act policy.Action) (string, error) {
 	switch tool {
 	case "run_shell":
-		return "shell", nil
+		return shellTarget(act.Command), nil
 	case "http_request":
 		u, err := url.Parse(act.URL)
 		if err != nil || u.Host == "" || strings.ContainsAny(u.Host, "{}") {
@@ -73,6 +75,41 @@ func secretTarget(tool string, act policy.Action) (string, error) {
 		return u.Host, nil
 	}
 	return "", fmt.Errorf("{{secret:…}} only works in http_request and run_shell, not in %s", tool)
+}
+
+// subcommandRE is what a subcommand looks like (api, repo, install), as
+// against an argument (a path, a format, a flag).
+var subcommandRE = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
+
+// shellTarget names the programs of a command line that are given a
+// secret: each segment that holds a placeholder, as its program and first
+// argument when that is a subcommand. A line Kite cannot read is named by
+// its whole text, so a yes covers exactly that line.
+func shellTarget(command string) string {
+	info := policy.ParseShell(command)
+	if info.Complex {
+		return "shell=" + strings.TrimSpace(command)
+	}
+	var keys []string
+	seen := map[string]bool{}
+	for _, seg := range info.Segments {
+		if len(seg.Words) == 0 || !secretRef.MatchString(seg.Raw) {
+			continue
+		}
+		key := strings.ToLower(policy.CommandName(seg.Words[0]))
+		if len(seg.Words) > 1 && subcommandRE.MatchString(seg.Words[1]) {
+			key += " " + seg.Words[1]
+		}
+		if !seen[key] {
+			seen[key] = true
+			keys = append(keys, key)
+		}
+	}
+	if len(keys) == 0 {
+		return "shell=" + strings.TrimSpace(command)
+	}
+	sort.Strings(keys)
+	return "shell:" + strings.Join(keys, ",")
 }
 
 // isLoopbackHost reports whether h is this machine. Only the literal name
