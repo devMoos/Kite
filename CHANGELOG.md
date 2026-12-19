@@ -55,6 +55,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Release: build provenance for the GHCR image (by digest), the npm tarball, the APK and the MSIX bundle.
 - CI and release: `tonistiigi/binfmt` pinned to a digest; wingetcreate to a version and SHA-256 from repository variables instead of `latest`.
 - The Dockerfiles pin their base images to digests (Dependabot updates them).
+- Kite closes the cloud metadata service to its machines' containers itself when it runs as root, and otherwise logs the `iptables` commands to run.
 
 ### Changed
 

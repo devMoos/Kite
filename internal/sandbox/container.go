@@ -227,8 +227,8 @@ func (e *Executor) boxMounts() []string {
 }
 
 // BoxNetwork is the network machines with network access are put on. On it
-// one machine cannot reach another, and a server's setup script closes the
-// cloud's metadata address to it.
+// one machine cannot reach another, and the cloud's metadata address is
+// closed (closeMetadata).
 const BoxNetwork = "kite-boxes"
 
 var (
@@ -266,6 +266,7 @@ func (e *Executor) boxNetwork() (string, error) {
 			return "", err
 		}
 		boxNetOK = true
+		closeMetadata()
 	}
 	return BoxNetwork, nil
 }

@@ -11,13 +11,14 @@ import (
 // stubBoxNetwork stands in for Docker making the machines' network.
 func stubBoxNetwork(t *testing.T, err error) {
 	t.Helper()
-	old := ensureBoxNetwork
+	old, oldRoot := ensureBoxNetwork, isRoot
 	ensureBoxNetwork = func() error { return err }
+	isRoot = func() bool { return false } // no firewall rules on the test machine
 	boxNetMu.Lock()
 	boxNetOK = false
 	boxNetMu.Unlock()
 	t.Cleanup(func() {
-		ensureBoxNetwork = old
+		ensureBoxNetwork, isRoot = old, oldRoot
 		boxNetMu.Lock()
 		boxNetOK = false
 		boxNetMu.Unlock()
