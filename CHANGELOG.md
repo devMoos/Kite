@@ -43,6 +43,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Chat bots react in channels only to commands, mentions and replies to the bot; strangers get no answer there; continuing a task or answering its question needs a direct message or a reply to the bot.
 - Slack: `&`, `<` and `>` in what the bot posts are escaped, so `<!channel>` or a disguised link from the agent arrives as plain text.
 - Android: the page bridge answers only on the server's own pages; links to other sites open in a Custom Tab.
+- Android: http only for localhost, 10/8, 172.16/12 and 192.168/16, with a warning on start; notifications are private on a locked screen.
 
 ### Changed
 

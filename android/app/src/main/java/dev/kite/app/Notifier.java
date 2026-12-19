@@ -92,6 +92,14 @@ final class Notifier {
                 .setAutoCancel(true)
                 .setCategory(kind.equals("approval") ? Notification.CATEGORY_MESSAGE : Notification.CATEGORY_STATUS);
         if (!body.isEmpty()) b.setContentText(body).setStyle(new Notification.BigTextStyle().bigText(body));
+        // a locked screen shows that something happened, not what: task titles can be private
+        Notification hidden = new Notification.Builder(c, kind.equals("approval") ? APPROVALS : TASKS)
+                .setSmallIcon(R.drawable.ic_stat_kite)
+                .setColor(c.getColor(R.color.blue))
+                .setContentTitle(c.getString(R.string.app_name))
+                .setContentText(c.getString(R.string.notify_public))
+                .build();
+        b.setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(hidden);
         c.getSystemService(NotificationManager.class).notify(id.hashCode(), b.build());
     }
 }

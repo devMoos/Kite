@@ -85,6 +85,17 @@ public final class MainActivity extends Activity {
             finish();
             return;
         }
+        Uri at = Uri.parse(base);
+        if ("http".equals(at.getScheme())) {
+            if (!Server.isPrivateHost(at.getHost() == null ? "" : at.getHost().toLowerCase(java.util.Locale.ROOT))) {
+                // saved by an older version that allowed http for more names
+                toast(getString(R.string.err_http));
+                startActivity(new Intent(this, SetupActivity.class));
+                finish();
+                return;
+            }
+            toast(getString(R.string.http_warning));
+        }
         setContentView(R.layout.main);
         root = findViewById(R.id.root);
         web = findViewById(R.id.web);

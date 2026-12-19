@@ -17,7 +17,7 @@ A release whose file is called `kite-android-debug.apk` was built without the re
 Enter the address you open the dashboard at, for example `https://kite.example.com`, and tap **Connect**. The app asks the address whether it is a Kite server and keeps it when it is.
 
 - `https://` is required for a server on the internet.
-- `http://` is accepted for an address inside your own network: `192.168.x.x`, `10.x.x.x`, `172.16-31.x.x`, a Tailscale address or name, `something.local`.
+- `http://` is accepted only for `localhost` and the private addresses `192.168.x.x`, `10.x.x.x` and `172.16-31.x.x`, and the app reminds you on each start that anyone on that network can read the traffic. Names such as `something.local` or a Tailscale name need `https://` (Tailscale gives `*.ts.net` names a certificate). A server saved with http for another address is asked for again.
 
 Then the dashboard's own sign-in appears: email and password, an API key, or the code of an invitation (see "Accounts" in [CLOUD.md](CLOUD.md)).
 
@@ -32,7 +32,7 @@ To point the app at another server, press and hold its icon on the home screen a
 | Back | the system's back goes one page back in the dashboard, and leaves the app from the first page |
 | Theme | the status and navigation bars take the colour of the dashboard, light or dark |
 | Sharing | share text from any app to **Kite**: it becomes the start of a new task |
-| Notifications | an approval that waits for you, a task that finished, failed or was put off. A tap opens the task |
+| Notifications | an approval that waits for you, a task that finished, failed or was put off. A tap opens the task. On a locked screen they say only that Kite has news, not what |
 
 ### Notifications
 

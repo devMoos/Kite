@@ -57,12 +57,13 @@ final class Server {
         return h == null ? "" : h.toLowerCase(Locale.ROOT);
     }
 
-    /** A host that only exists inside a home or office network, or on this device. */
+    /**
+     * This device, or an address of the private ranges 10/8, 172.16/12 and
+     * 192.168/16: the only places http is allowed. A name such as kite.lan
+     * is not, because whoever runs the network's DNS decides what it means.
+     */
     static boolean isPrivateHost(String host) {
-        if (host.equals("localhost") || host.endsWith(".local") || host.endsWith(".lan") || host.endsWith(".internal")
-                || host.endsWith(".ts.net") || !host.contains(".") && !host.contains(":")) {
-            return true;
-        }
+        if (host.equals("localhost")) return true;
         String[] p = host.split("\\.");
         if (p.length != 4) return false;
         int[] n = new int[4];
@@ -74,8 +75,7 @@ final class Server {
             }
             if (n[i] < 0 || n[i] > 255) return false;
         }
-        return n[0] == 10 || n[0] == 127 || (n[0] == 192 && n[1] == 168) || (n[0] == 172 && n[1] >= 16 && n[1] <= 31)
-                || (n[0] == 169 && n[1] == 254) || (n[0] == 100 && n[1] >= 64 && n[1] <= 127);
+        return n[0] == 10 || n[0] == 127 || (n[0] == 192 && n[1] == 168) || (n[0] == 172 && n[1] >= 16 && n[1] <= 31);
     }
 
     /** GET base+path, with the sign-in when there is one. Never follows a redirect to another host. */
