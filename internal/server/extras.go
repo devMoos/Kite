@@ -586,7 +586,7 @@ func (s *Server) listSecrets(w http.ResponseWriter, r *http.Request) {
 	out := map[string]any{"protected": v.Locked(), "locked": !v.Unlocked(), "local": s.localRequest(r),
 		"secrets": []secretRow{}, "wanted": []wantedSecret{}}
 	users := map[string][]string{}
-	if ms, err := mcp.LoadManifests(s.deps.KiteDir); err == nil {
+	if ms, _, err := mcp.LoadUsableManifests(s.deps.KiteDir); err == nil {
 		for _, m := range ms {
 			for _, n := range m.Secrets() {
 				users[n] = append(users[n], m.Name)
@@ -710,7 +710,7 @@ func (s *Server) pluginLocal(w http.ResponseWriter, r *http.Request) bool {
 }
 
 func (s *Server) findPlugin(name string) (*mcp.Manifest, error) {
-	ms, err := mcp.LoadManifests(s.deps.KiteDir)
+	ms, _, err := mcp.LoadUsableManifests(s.deps.KiteDir)
 	if err != nil {
 		return nil, err
 	}

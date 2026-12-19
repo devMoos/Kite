@@ -271,7 +271,7 @@ Changing apps or creating skills runs commands or writes files on the Kite machi
 
 | Endpoint | Does |
 |---|---|
-| `GET /plugins` | `installed[]` (manifests), `catalog[]` (names), `catalog_info[{name, description, setup, permissions, secrets}]`, `local` |
+| `GET /plugins` | `installed[]` (manifests), `catalog[]` (names), `catalog_info[{name, description, setup, permissions, secrets}]`, `local`, `errors[]` (manifests that could not be read or are not valid, left out of `installed`) |
 | `POST /plugins` | body `{"name": "github"}`: connects an app from the catalog. Local only |
 | `PATCH /plugins/{name}` | body `{"enabled": true \| false}`. Local only |
 | `DELETE /plugins/{name}` | removes the app; its secrets stay. Local only |

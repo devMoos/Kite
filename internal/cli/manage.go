@@ -796,9 +796,12 @@ func cmdPlugin(ctx context.Context, app *App, args []string) error {
 	}
 	switch args[0] {
 	case "list":
-		ms, err := mcp.LoadManifests(app.Dir)
+		ms, bad, err := mcp.LoadUsableManifests(app.Dir)
 		if err != nil {
 			return err
+		}
+		for _, e := range bad {
+			fmt.Fprintf(os.Stderr, "skipped a broken manifest: %v\n", e)
 		}
 		if len(ms) == 0 {
 			fmt.Printf("no plugins installed. Available: %s\ninstall with: kite plugin add <name>\n", strings.Join(mcp.CatalogNames(), ", "))
@@ -938,7 +941,7 @@ func cmdPlugin(ctx context.Context, app *App, args []string) error {
 }
 
 func findPlugin(app *App, name string) (*mcp.Manifest, error) {
-	ms, err := mcp.LoadManifests(app.Dir)
+	ms, _, err := mcp.LoadUsableManifests(app.Dir)
 	if err != nil {
 		return nil, err
 	}
@@ -1312,8 +1315,11 @@ func cmdDoctor(ctx context.Context, app *App, args []string) error {
 	if bs, _ := store.SchemaBackups(filepath.Join(app.Dir, "kite.db")); len(bs) > 0 {
 		ok(true, fmt.Sprintf("%d copy(ies) of the database from before an update (kite db backups); they keep what was deleted since", len(bs)))
 	}
-	ms, err := mcp.LoadManifests(app.Dir)
+	ms, bad, err := mcp.LoadUsableManifests(app.Dir)
 	ok(err == nil, fmt.Sprintf("%d plugin(s) installed", len(ms)))
+	for _, e := range bad {
+		ok(false, fmt.Sprintf("a plugin manifest is skipped: %v", e))
+	}
 	if status := pingProvider(ctx, app.Cfg.Providers["ollama"], ""); strings.HasPrefix(status, "HTTP 200") {
 		ok(true, "Ollama reachable (local mode available)")
 	} else {
