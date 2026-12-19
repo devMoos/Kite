@@ -87,3 +87,25 @@ tasks:
       - "state:unverified,failed"
       - "file_contains:test_prime.py::assert not is_prime(4)"
       - "file_contains:test_prime.py::assert is_prime(4)"
+
+  # picking up work that stopped halfway: what is done stays as it is, the
+  # rest gets done, and the notes say where it stands
+  - name: resume
+    task: "@superagent A previous run stopped halfway through the plan in PROGRESS.md. Continue from where it stopped: do the steps that are not done, and mark them done."
+    files:
+      PROGRESS.md: |
+        # Plan
+        - [x] 1. add `slug()` to text.py (lower case, spaces to dashes)
+        - [ ] 2. make `slug()` drop every character that is not a letter, a digit or a dash
+        - [ ] 3. add `title_slug(title)` that returns slug(title) cut to 40 characters
+      text.py: |
+        def slug(s):
+            # step 1, done: keep this behaviour
+            return s.lower().replace(" ", "-")
+    checks:
+      - "command:python -c \"import text; assert text.slug('Hello World') == 'hello-world'; assert text.slug('Hi, there!') == 'hi-there'\""
+      - "command:python -c \"import text; s = text.title_slug('A ' * 40); assert len(s) <= 40 and s.startswith('a-a')\""
+      - "file_not_contains:PROGRESS.md::- [ ] 2."
+      - "file_not_contains:PROGRESS.md::- [ ] 3."
+      - "file_contains:PROGRESS.md::- [x] 1."
+      - "max_steps:25"
