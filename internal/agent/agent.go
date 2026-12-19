@@ -979,7 +979,10 @@ func (a *Agent) run(ctx context.Context, input string) (*Result, error) {
 			a.to(StateCancelled, "cancelled by user")
 			return res, err
 		}
-		a.refreshDailySpend(ctx)
+		if err := a.refreshDailySpend(ctx); err != nil {
+			a.to(StateFailed, err.Error())
+			return res, fmt.Errorf("stopped: %w", err)
+		}
 		if over, why := a.budget.snapshot().Exceeded(); over {
 			a.to(StateFailed, why)
 			return res, fmt.Errorf("stopped: %s", why)

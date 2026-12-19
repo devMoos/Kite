@@ -172,6 +172,9 @@ func (a *Agent) auxCall(ctx context.Context, purpose string, msgs []llm.Message,
 	if err != nil {
 		return "", err
 	}
+	if err := a.refreshDailySpend(ctx); err != nil {
+		return "", err
+	}
 	if over, why := a.budget.snapshot().Exceeded(); over {
 		return "", errors.New(why)
 	}

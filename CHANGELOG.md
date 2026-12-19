@@ -14,6 +14,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A short question whose answer wrote files is verified before it ends `done`.
 - The `no_command` invariant matches whole command names (`rm` catches `rm -f` and `/bin/rm`, not `format`).
 - The `no_network` invariant also counts `run_shell` commands that reach the network (`curl`, `wget`, `nc`, `ssh`, `scp`, `git clone/fetch/push`, `pip/npm install`, ...).
+- With a daily budget set, a run stops when today's spend cannot be read, as it already did for a key's budget.
 
 ### Security
 

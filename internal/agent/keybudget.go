@@ -29,18 +29,21 @@ func (a *Agent) keyOverBudget(ctx context.Context) (bool, string) {
 
 // refreshDailySpend reads today's spend again, so a run sees what other runs
 // spent since it started. The number only goes up: this run's own calls are
-// counted before they reach the store.
-func (a *Agent) refreshDailySpend(ctx context.Context) {
+// counted before they reach the store. A spend that cannot be read stops the
+// run, as a key's budget does: with a daily limit set, spending on without
+// knowing the spend is the worse error.
+func (a *Agent) refreshDailySpend(ctx context.Context) error {
 	if a.budget.snapshot().DailyLimit <= 0 {
-		return
+		return nil
 	}
 	spent, err := a.deps.Store.SpentSince(ctx, startOfDay(time.Now()))
 	if err != nil {
-		return
+		return fmt.Errorf("today's spend could not be checked against the daily budget: %w", err)
 	}
 	a.budget.mu.Lock()
 	if spent > a.budget.b.SpentToday {
 		a.budget.b.SpentToday = spent
 	}
 	a.budget.mu.Unlock()
+	return nil
 }
