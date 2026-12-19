@@ -50,15 +50,28 @@ type Server struct {
 // New returns an MCP server over a backend and the store its sessions live in.
 func New(b Backend, st *store.Store) *Server { return &Server{backend: b, store: st} }
 
+// maxCalls is how many requests run at once. More wait for a slot: each
+// one can start a task, and a client must not start a hundred at once.
+var maxCalls = 8
+
+// unlimited are the calls that never wait for a slot: they answer at once,
+// and an approval must get through while the slots wait on it.
+var unlimited = map[string]bool{"kite_approve": true, "kite_approvals": true, "kite_cancel": true, "kite_sessions": true}
+
 // Serve reads JSON-RPC messages, one per line, from r and answers on w until
-// r ends or ctx is cancelled. Tool calls run concurrently, so a client can
-// approve an action while another call is still waiting on the same task.
+// r ends or ctx is cancelled. Tool calls run concurrently, at most maxCalls
+// at a time, so a client can approve an action while another call is still
+// waiting on the same task. notifications/cancelled stops the request it
+// names; a stopped request gets no answer, as the protocol asks.
 func (s *Server) Serve(ctx context.Context, r io.Reader, w io.Writer) error {
 	s.out = json.NewEncoder(w)
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var wg sync.WaitGroup
 	defer wg.Wait()
+	slots := make(chan struct{}, maxCalls)
+	var runningMu sync.Mutex
+	running := map[string]context.CancelFunc{}
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 64*1024), 8<<20)
 	for sc.Scan() {
@@ -71,13 +84,48 @@ func (s *Server) Serve(ctx context.Context, r io.Reader, w io.Writer) error {
 			s.send(mcp.Message{JSONRPC: "2.0", ID: rawNull(), Error: &mcp.Error{Code: -32700, Message: "parse error"}})
 			continue
 		}
+		if msg.Method == "notifications/cancelled" {
+			var p struct {
+				RequestID json.RawMessage `json:"requestId"`
+			}
+			if json.Unmarshal(msg.Params, &p) == nil {
+				runningMu.Lock()
+				if stop := running[string(p.RequestID)]; stop != nil {
+					stop()
+				}
+				runningMu.Unlock()
+			}
+			continue
+		}
 		if msg.ID == nil || msg.Method == "" {
 			continue // a notification or a stray response: nothing to answer
 		}
+		key := string(*msg.ID)
+		reqCtx, stop := context.WithCancel(ctx)
+		runningMu.Lock()
+		running[key] = stop
+		runningMu.Unlock()
 		wg.Add(1)
 		go func(msg mcp.Message) {
 			defer wg.Done()
-			result, rpcErr := s.handle(ctx, msg.Method, msg.Params)
+			defer func() {
+				runningMu.Lock()
+				delete(running, key)
+				runningMu.Unlock()
+				stop()
+			}()
+			if limited(msg) {
+				select {
+				case slots <- struct{}{}:
+					defer func() { <-slots }()
+				case <-reqCtx.Done():
+					return
+				}
+			}
+			result, rpcErr := s.handle(reqCtx, msg.Method, msg.Params)
+			if reqCtx.Err() != nil && ctx.Err() == nil {
+				return // cancelled by the client: it expects no answer
+			}
 			reply := mcp.Message{JSONRPC: "2.0", ID: msg.ID, Error: rpcErr}
 			if rpcErr == nil {
 				b, err := json.Marshal(result)
@@ -91,6 +139,18 @@ func (s *Server) Serve(ctx context.Context, r io.Reader, w io.Writer) error {
 		}(msg)
 	}
 	return sc.Err()
+}
+
+// limited reports whether a request waits for one of the slots.
+func limited(msg mcp.Message) bool {
+	if msg.Method != "tools/call" {
+		return false
+	}
+	var p struct {
+		Name string `json:"name"`
+	}
+	_ = json.Unmarshal(msg.Params, &p)
+	return !unlimited[p.Name]
 }
 
 func rawNull() *json.RawMessage {

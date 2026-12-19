@@ -21,6 +21,7 @@ Kite is also an MCP *client*: `kite plugin add` gives Kite's own agent other ser
 `kite mcp` runs tasks through the same code as the HTTP API, so the same limits apply:
 
 - **Workspace.** It must be an absolute path inside `server.workspace_roots`. When that list is empty, your home directory is used.
+- **Concurrency.** At most 8 tool calls run at once; more wait for a slot. `kite_approve`, `kite_approvals`, `kite_cancel` and `kite_sessions` never wait, so an approval gets through. A `notifications/cancelled` from the client stops the request it names, and that request gets no answer.
 - **Permission.** The default is `policy.permission`. A request above `server.max_permission` (default `workspace-write`) is refused.
 - **Approvals.** Anything the policy marks "ask" waits for `kite_approve`. If nobody answers within 15 minutes, it counts as a denial.
 - **Audit.** Every decision goes into the audit log (`kite audit`), and the sessions appear in `kite sessions` and the dashboard.
