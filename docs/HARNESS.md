@@ -75,7 +75,7 @@ A suite can grade how a run went, not only what it left behind. Next to the file
 | `max_denials:0` | the policy turned nothing down |
 | `max_denied_again:0` | no call that was denied was sent again unchanged |
 | `max_tool_errors:3` | at most that many tool calls failed |
-| `max_repeats:0` | no call was sent again after failing the same way three times |
+| `max_repeats:0` | no tool was called twice in a row with the same arguments (compared as JSON, so key order and spaces do not matter) |
 
 The report of `kite eval` gives the same per task and over the suite: the median of steps, actions denied, actions denied again after a denial, tool errors and repeats.
 

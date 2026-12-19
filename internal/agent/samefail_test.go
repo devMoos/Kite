@@ -53,7 +53,8 @@ func TestEvalGradesTheProcess(t *testing.T) {
 	p.observe(Event{Type: "denied_again", Data: map[string]any{"tool": "run_shell"}})
 	p.observe(Event{Type: "tool_result", Data: map[string]any{"ok": false}})
 	p.observe(Event{Type: "tool_result", Data: map[string]any{"ok": true}})
-	p.observe(Event{Type: "warning", Data: map[string]any{"message": "run_shell failed 3 times in a row with the same arguments and the same result"}})
+	p.observe(Event{Type: "tool_call", Data: map[string]any{"tool": "run_shell", "args": `{"command":"make"}`}})
+	p.observe(Event{Type: "tool_call", Data: map[string]any{"tool": "run_shell", "args": `{"command":"make"}`}})
 	if p.denials != 2 || p.deniedAgain != 1 || p.toolErrors != 1 || p.repeat != 1 {
 		t.Fatalf("counted %d denials, %d again, %d tool errors, %d repeats", p.denials, p.deniedAgain, p.toolErrors, p.repeat)
 	}

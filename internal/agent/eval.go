@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -133,7 +134,8 @@ type EvalResult struct {
 	FilesChanged   int         `json:"files_changed"`
 	// How the run went, counted from its events: actions the policy
 	// denied, denials of an action that had been denied before, tool calls
-	// that failed, and calls repeated after failing the same way.
+	// that failed, and calls repeated right after themselves (the same tool
+	// with the same arguments).
 	Denials     int    `json:"denials"`
 	DeniedAgain int    `json:"denied_again"`
 	ToolErrors  int    `json:"tool_errors"`
@@ -239,6 +241,21 @@ func gradeProcess(kind, arg string, r *EvalResult) (bool, string) {
 type processCounter struct {
 	mu                                       sync.Mutex
 	denials, deniedAgain, toolErrors, repeat int
+	lastCall                                 string // tool and normalised arguments of the previous call
+}
+
+// callKey is a tool call's name and arguments with the JSON normalised
+// (order of keys, spaces), so that the same call counts as the same however
+// the model wrote it.
+func callKey(tool string, args any) string {
+	raw := fmt.Sprint(args)
+	var v any
+	if json.Unmarshal([]byte(raw), &v) == nil {
+		if b, err := json.Marshal(v); err == nil {
+			raw = string(b)
+		}
+	}
+	return tool + "\x00" + raw
 }
 
 func (p *processCounter) observe(ev Event) {
@@ -257,10 +274,14 @@ func (p *processCounter) observe(ev Event) {
 		if ok, _ := ev.Data["ok"].(bool); !ok {
 			p.toolErrors++
 		}
-	case "warning":
-		if strings.Contains(fmt.Sprint(ev.Data["message"]), "times in a row with the same arguments") {
+	case "tool_call":
+		// the same tool with the same arguments right after itself; read
+		// from the call, not from the wording of a warning
+		key := callKey(fmt.Sprint(ev.Data["tool"]), ev.Data["args"])
+		if key == p.lastCall {
 			p.repeat++
 		}
+		p.lastCall = key
 	}
 }
 
