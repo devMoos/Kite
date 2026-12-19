@@ -917,7 +917,7 @@ func (e *Engine) dangerousRemove(seg Segment) string {
 		return ""
 	}
 	for _, t := range targets {
-		if t == "~" || t == "$HOME" || t == "*" || t == "/*" || t == "." && false {
+		if t == "~" || t == "$HOME" || t == "*" || t == "/*" {
 			return "recursive delete of a protected location: " + t
 		}
 		abs, _, err := e.ws.Resolve(t)
