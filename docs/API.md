@@ -10,7 +10,7 @@ Every endpoint below needs `Authorization: Bearer <key>`. The only exceptions ar
 
 **Who sees what.** A session belongs to the API key that created it. Every `/sessions/{id}…` route answers `404` to any other key, the same as for an id that does not exist. `GET /sessions`, `/notifications`, `/audit`, `/stats` and `/cost` cover the caller's own sessions plus those nobody owns (runs started with `kite run` on the same machine).
 
-**Roles.** A key has a role. `viewer` may only read (`GET`). `operator` may also work with sessions: every route under `/sessions`, and `POST /notifications/read`; putting a session's machine to sleep, resetting it and deleting a session it may do only for its own sessions, another key's needs an admin key (`403`). `admin` may do everything; a key without a role is an admin key, as every key was before roles. Anything else answers `403` and names the role. Set the role with `kite keys create <name> --role viewer`, `kite keys role <id> <role>`, or `"role"` in `POST /keys`. A role does not change which sessions a key sees: that is still decided by who created them (above). Roles are per key; there are no users or tenants yet.
+**Roles.** A key has a role. `viewer` may only read (`GET`). `operator` may also work with sessions: every route under `/sessions`, and `POST /notifications/read`; putting a session's machine to sleep, resetting it and deleting a session it may do only for its own sessions, another key's needs an admin key (`403`). `admin` may do everything; a key without a role is an admin key, as every key was before roles. Anything else answers `403` and names the role. Set the role with `kite keys create <name> --role viewer`, `kite keys role <id> <role>`, or `"role"` in `POST /keys`. A role does not change which sessions a key sees: that is still decided by who created them (above). Roles are per key; an account that signs in (below) has the role of its own key, and a key can belong to a tenant (below).
 
 **Workspaces.** A workspace passed to the API (`POST /sessions`, `/files`, `/memory`, `/guards`, `/skills`) must be inside one of `server.workspace_roots`. When that list is empty, it is the home directory of the user running the server. Anything else is `400`. Symbolic links are resolved first.
 
@@ -333,6 +333,9 @@ Changing apps or creating skills runs commands or writes files on the Kite machi
 | `POST /auth/reset` | open: body `{"token", "password"}` sets the password of a reset link's account, ends its sign-ins and signs it in (`token`, `email`, `role`, `hours`). Signing in with a password answers the same fields |
 | `GET /auth/signins` | with a sign-in's token: where the account is signed in (`id`, `device`, `ip`, `created_at`, `current`) |
 | `DELETE /auth/signins/{id}` | with a sign-in's token: sign one of the account's devices out |
+| `GET /auth/password` | open: whether accounts with a password exist, and `min_password` |
+| `POST /auth/password/login` | open, counted like wrong keys and per account: body `{"email", "password"}`, answers `token` (`kses_…`), `email`, `role`, `hours`. `401` for a wrong email or password, `429` while locked out |
+| `POST /auth/password/change` | with a sign-in's token: body `{"current", "new"}`. The account's other sign-ins end |
 | `POST /proofs/decide` | body `{"workspace", "name": "lesson:12", "decision": "approve"\|"reject"\|"retire", "note"}`: the artifact after a person's decision, `400` when its state does not allow it. Admin key |
 | `GET /files?workspace=/path&q=text` | up to 20 file paths in the project that match `q`, for `@` mentions in the dashboard. Names only, never contents; hidden files and dependency folders are skipped |
 | `GET /api/health` | `{"ok": true, "version": "…"}` (no auth) |

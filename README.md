@@ -49,7 +49,7 @@ Every step, cost and permission decision is visible in the CLI, the dashboard an
 | Container | `docker run -p 7878:7878 -v kite-data:/home/kite/.kite -v "$PWD:/home/kite/work" ghcr.io/devmoos/kite` |
 | From source (Go 1.26+) | `go install github.com/devmoos/kite/cmd/kite@latest` |
 
-Only the Store package is code-signed. The plain `.exe` (also through Scoop) is not, so SmartScreen warns the first time, and Windows 11 with **Smart App Control** on blocks it: use the Store version there.
+On Windows only the Store package is code-signed; the Android app is signed with the release key, and `checksums.txt` of every release is signed for `kite update`. The plain `.exe` (also through Scoop) is not, so SmartScreen warns the first time, and Windows 11 with **Smart App Control** on blocks it: use the Store version there.
 
 **Updates.** `kite update` says whether a newer release exists, and `kite update --install` downloads it, checks the signature of the release's `checksums.txt` and the file against it, and replaces the binary (an unsigned release is refused). Kite installed by the Store or a package manager is left to it; `kite update` prints the command.
 
@@ -160,7 +160,8 @@ kite sessions | show | diff | cost | audit
 kite check <session>      re-verify a run against its invariants, offline
 kite eval <suite.yaml>    run a task suite: pass rate, cost per solved task, time
 kite auth | models        provider keys; models, prices, tiers, availability
-kite plugin | connect     MCP apps; service APIs as tools
+kite plugin | plugins     MCP apps; the list of them
+kite connect              service APIs as tools
 kite secrets | skills     local vault; instructions loaded on demand
 kite hook | schedule      webhooks; cron schedules
 kite mcp                  Kite as an MCP server
@@ -168,6 +169,12 @@ kite receipt <session>    signed summary of a run, checkable on any machine
 kite security [path]      security review by the built-in SecurityBot
 kite serve                HTTP API and dashboard on http://127.0.0.1:7878
 kite keys create <name>   API keys for the HTTP API
+kite users                accounts that sign in to the dashboard with a password
+kite bot                  chat bots (Telegram, Discord, Slack): check and test them
+kite proof                prove a learned lesson or skill on a task suite before it is used
+kite harness              which layers of the agent harness are in place in this project
+kite feedback             teach Kite a lesson for this project
+kite config | db          show or change the configuration; database copies made before an update
 kite init | memory | doctor | update
 ```
 
@@ -209,11 +216,13 @@ Everything is per user, on your machine: `%AppData%\kite` on Windows, `~/Library
 | [MCP.md](docs/MCP.md) · [BOTS.md](docs/BOTS.md) | Kite in your editor; chat bots |
 | [SECURITYBOT.md](docs/SECURITYBOT.md) | the built-in security-review agent |
 | [STORE.md](docs/STORE.md) | the Microsoft Store package |
+| [CLOUD.md](docs/CLOUD.md) | Kite on a server: accounts, single sign-on, a machine per session |
+| [ANDROID.md](docs/ANDROID.md) | the Android app |
 | [AGENT-OS.md](docs/AGENT-OS.md) | the longer-term vision |
 
 ## Status
 
-Kite is an early release (0.x). One user per installation, on SQLite; API keys have roles (admin, operator, viewer), but there are no user accounts, single sign-on or tenants yet. Model prices in the default config must be checked against the providers.
+Kite is an early release (0.x), on SQLite. API keys and accounts have roles (admin, operator, viewer); people sign in with a password (`kite users`, invitations) or single sign-on (OIDC), and keys can belong to tenants with directories of their own (see [docs/API.md](docs/API.md) and [docs/CLOUD.md](docs/CLOUD.md)). Model prices in the default config must be checked against the providers.
 
 ## Development
 

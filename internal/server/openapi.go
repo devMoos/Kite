@@ -20,6 +20,32 @@ type routeDoc struct {
 	Result  string // name of a schema below, or "[]Name" for a list
 }
 
+// openRouteDocs describes the routes without the key check. signedIn lists
+// those that take a sign-in token (kses_) in place of a key; the rest need
+// nothing, and say themselves what they accept.
+var openRouteDocs = map[string]routeDoc{
+	"GET /api/health":            {"server", "Whether the server is up, and its version. No key needed.", "", "", ""},
+	"GET /openapi.json":          {"server", "This document. No key needed.", "", "", ""},
+	"GET /oauth/callback":        {"connections", "Where a service sends the browser back after a connection's sign-in.", "code,state", "", ""},
+	"POST /hooks/{name}":         {"automation", "Deliver a webhook. Authenticated by the hook's own signature, not by an API key.", "", "", ""},
+	"GET /auth/oidc":             {"sign-in", "Whether single sign-on is set up, and its name.", "", "", ""},
+	"GET /auth/oidc/login":       {"sign-in", "Start a single sign-on: redirects to the identity provider.", "", "", ""},
+	"GET /auth/oidc/callback":    {"sign-in", "Where the identity provider sends the browser back; ends on the dashboard with a one-time code.", "code,state", "", ""},
+	"POST /auth/oidc/exchange":   {"sign-in", "Trade the one-time code of a single sign-on for a sign-in token (good once, for a minute).", "", "", ""},
+	"POST /auth/oidc/signout":    {"sign-in", "End the sign-in whose token is sent.", "", "", ""},
+	"GET /auth/password":         {"sign-in", "Whether accounts with a password exist, and the shortest password.", "", "", ""},
+	"POST /auth/password/login":  {"sign-in", "Sign in with an email and a password: a sign-in token, the account's role and how long it lasts.", "", "", ""},
+	"POST /auth/password/change": {"sign-in", "A new password for the signed-in account; its other sign-ins end.", "", "", ""},
+	"POST /auth/invite":          {"sign-in", "What the token of an invitation or reset link is for (kind, email, role, expires_at, min_password).", "", "", ""},
+	"GET /auth/invite":           {"sign-in", "Deprecated: POST /auth/invite with the token in the body. Removed in the next version.", "token", "", ""},
+	"POST /auth/signup":          {"sign-in", "Make the account of an invitation and sign it in.", "", "", ""},
+	"POST /auth/reset":           {"sign-in", "Set the password of a reset link's account and sign it in.", "", "", ""},
+	"GET /auth/signins":          {"sign-in", "The devices the signed-in account is signed in on.", "", "", ""},
+	"DELETE /auth/signins/{id}":  {"sign-in", "Sign one of the account's devices out.", "", "", ""},
+}
+
+var signedIn = map[string]bool{"POST /auth/password/change": true, "GET /auth/signins": true, "DELETE /auth/signins/{id}": true, "POST /auth/oidc/signout": true}
+
 var routeDocs = map[string]routeDoc{
 	"POST /sessions":                           {"sessions", "Create a session and start its task, if one is given. Send Idempotency-Key to make a retry safe.", "", "CreateSession", "Session"},
 	"GET /sessions":                            {"sessions", "Sessions the key may see, newest change first. The Next-Cursor response header, when present, is the value of before for the next page.", "limit,before", "", "[]Session"},
@@ -203,28 +229,28 @@ func (s *Server) openAPI() map[string]any {
 		return map[string]any{"$ref": "#/components/schemas/" + name}
 	}
 	errAnswer := map[string]any{"description": "An error.", "content": map[string]any{"application/json": map[string]any{"schema": schemaRef("Error")}}}
-	paths := map[string]any{
-		"/api/health": map[string]any{"get": map[string]any{
-			"operationId": "health", "tags": []string{"server"}, "summary": "Whether the server is up, and its version. No key needed.",
-			"security": []any{}, "responses": map[string]any{"200": map[string]any{"description": "OK"}},
-		}},
-		"/hooks/{name}": map[string]any{"post": map[string]any{
-			"operationId": "deliverHook", "tags": []string{"automation"}, "summary": "Deliver a webhook. Authenticated by the hook's own signature, not by an API key.",
-			"security":   []any{},
-			"parameters": []any{map[string]any{"name": "name", "in": "path", "required": true, "schema": map[string]any{"type": "string"}}},
-			"responses":  map[string]any{"200": map[string]any{"description": "Accepted or ignored; the body says which."}, "default": errAnswer},
-		}},
-	}
-	routes := append([]string(nil), s.apiRoutes...)
+	paths := map[string]any{}
+	routes := append(append([]string(nil), s.apiRoutes...), s.openRoutes...)
 	sort.Strings(routes)
 	for _, route := range routes {
 		method, path, _ := strings.Cut(route, " ")
-		doc := routeDocs[route]
+		doc, open := openRouteDocs[route]
+		if !open {
+			doc = routeDocs[route]
+		}
 		op := map[string]any{
-			"operationId": strings.ToLower(method) + strings.NewReplacer("/", "_", "{", "", "}", "", "-", "_").Replace(path),
+			"operationId": strings.ToLower(method) + strings.NewReplacer("/", "_", "{", "", "}", "", "-", "_", ".", "_").Replace(path),
 			"tags":        []string{doc.Tag},
 			"summary":     doc.Summary,
-			"x-kite-role": minRole(method, path),
+		}
+		switch {
+		case !open:
+			op["x-kite-role"] = minRole(method, path)
+		case !signedIn[route]:
+			op["security"] = []any{}
+		}
+		if strings.HasPrefix(doc.Summary, "Deprecated") {
+			op["deprecated"] = true
 		}
 		var params []any
 		for _, m := range pathParam.FindAllStringSubmatch(path, -1) {

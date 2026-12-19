@@ -39,7 +39,9 @@ type Server struct {
 	mu   sync.Mutex
 	// apiRoutes are the patterns registered behind the key check, in order
 	apiRoutes []string
-	runs      map[string]*run
+	// openRoutes are the other patterns of the API (not the dashboard's files)
+	openRoutes []string
+	runs       map[string]*run
 	// machineOps counts, per session, the sleeps and resets of its machine
 	// that are under way; no turn starts while one is
 	machineOps map[string]int
@@ -141,26 +143,31 @@ func (s *Server) routes() {
 	m := http.NewServeMux()
 	sub, _ := fs.Sub(webFS, "web")
 	m.Handle("GET /", http.FileServer(http.FS(sub)))
-	m.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
+	// routes without the key check: each answers for itself who may call it
+	open := func(pattern string, h http.HandlerFunc) {
+		s.openRoutes = append(s.openRoutes, pattern)
+		m.HandleFunc(pattern, h)
+	}
+	open("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"ok": true, "version": version.Version})
 	})
-	m.HandleFunc("GET /oauth/callback", s.oauthCallback)
-	m.HandleFunc("GET /auth/oidc", s.oidcInfo)
-	m.HandleFunc("GET /auth/oidc/login", s.oidcLogin)
-	m.HandleFunc("GET /auth/oidc/callback", s.oidcCallback)
-	m.HandleFunc("POST /auth/oidc/exchange", s.oidcTrade)
-	m.HandleFunc("POST /auth/oidc/signout", s.oidcSignout)
-	m.HandleFunc("GET /auth/password", s.passwordInfo)
-	m.HandleFunc("POST /auth/password/login", s.passwordLogin)
-	m.HandleFunc("POST /auth/password/change", s.passwordChange)
-	m.HandleFunc("POST /auth/invite", s.inviteInfo)
-	m.HandleFunc("GET /auth/invite", s.inviteInfoGet)
-	m.HandleFunc("POST /auth/signup", s.signup)
-	m.HandleFunc("POST /auth/reset", s.resetPassword)
-	m.HandleFunc("GET /auth/signins", s.listSignins)
-	m.HandleFunc("DELETE /auth/signins/{id}", s.endSignin)
-	m.HandleFunc("POST /hooks/{name}", s.deliver)
-	m.HandleFunc("GET /openapi.json", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, s.openAPI()) })
+	open("GET /oauth/callback", s.oauthCallback)
+	open("GET /auth/oidc", s.oidcInfo)
+	open("GET /auth/oidc/login", s.oidcLogin)
+	open("GET /auth/oidc/callback", s.oidcCallback)
+	open("POST /auth/oidc/exchange", s.oidcTrade)
+	open("POST /auth/oidc/signout", s.oidcSignout)
+	open("GET /auth/password", s.passwordInfo)
+	open("POST /auth/password/login", s.passwordLogin)
+	open("POST /auth/password/change", s.passwordChange)
+	open("POST /auth/invite", s.inviteInfo)
+	open("GET /auth/invite", s.inviteInfoGet)
+	open("POST /auth/signup", s.signup)
+	open("POST /auth/reset", s.resetPassword)
+	open("GET /auth/signins", s.listSignins)
+	open("DELETE /auth/signins/{id}", s.endSignin)
+	open("POST /hooks/{name}", s.deliver)
+	open("GET /openapi.json", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, s.openAPI()) })
 	api := func(pattern string, h http.HandlerFunc) {
 		s.apiRoutes = append(s.apiRoutes, pattern)
 		m.Handle(pattern, s.auth(h))

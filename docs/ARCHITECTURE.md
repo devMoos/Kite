@@ -82,6 +82,20 @@ Kite is one Go binary (`cmd/kite`) with no cgo. It builds for Linux, Windows and
 | `diff` | Unified diffs (LCS) |
 | `agent` | The orchestrator described above |
 | `server` | REST + SSE API, API-key auth, rate limiter, remote approvals, embedded dashboard |
+| `agents` | The agents that ship with Kite (`@reviewer`, `@security`, ...): named roles with their own instructions |
+| `skills` | Reusable instructions the agent reads on demand, from the project and the user's directory |
+| `hooks` | Webhooks: a signed delivery from a service starts a run with the hook's project, task and permission |
+| `schedule` | Cron expressions and the times they name, for scheduled runs |
+| `logic` | A small Datalog engine (stratified negation, built-ins) that checks a run's invariants over its trajectory |
+| `proof` | Whether a learned lesson or a skill may be used: a sequential test on a task suite, canonical JSON (RFC 8785) and hashes |
+| `harness` | Which layers that make an agent reliable are in place in a project (`kite harness`) |
+| `auditexport` | The audit chain with a signed head, written to a file or sent to a directory, an https address or syslog |
+| `otlp` | Traces of runs for an OpenTelemetry collector |
+| `mcpserver` | Kite as an MCP server (`kite mcp`): MCP clients hand it tasks over stdio |
+| `bots` | Telegram, Discord and Slack bots on one core: tasks, approvals and answers from a chat |
+| `ws` | A small WebSocket client and server (RFC 6455) for the bots' event streams, through `HTTPS_PROXY` |
+| `update` | Whether a newer release exists, and `kite update --install` with a signed `checksums.txt` |
+| `version` | Build information, set with `-ldflags` |
 | `ui`, `cli` | Terminal renderer, approvals, commands, REPL |
 
 ## Cost and speed design

@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -66,8 +67,14 @@ func TestOpenAPIMatchesTheRoutes(t *testing.T) {
 		for _, item := range doc.Paths {
 			ops += len(item)
 		}
-		if doc.OpenAPI != "3.0.3" || ops != len(s.apiRoutes)+2 {
-			t.Fatalf("%s: version %q, %d operations for %d routes and 2 open ones", path, doc.OpenAPI, ops, len(s.apiRoutes))
+		if doc.OpenAPI != "3.0.3" || ops != len(s.apiRoutes)+len(s.openRoutes) {
+			t.Fatalf("%s: version %q, %d operations for %d routes and %d open ones", path, doc.OpenAPI, ops, len(s.apiRoutes), len(s.openRoutes))
+		}
+		for _, r := range append(append([]string(nil), s.apiRoutes...), s.openRoutes...) {
+			method, p, _ := strings.Cut(r, " ")
+			if doc.Paths[p][strings.ToLower(method)] == nil {
+				t.Errorf("%s is not in %s", r, path)
+			}
 		}
 		for _, ref := range strings.Split(rec.Body.String(), `"$ref":"#/components/schemas/`)[1:] {
 			name := ref[:strings.Index(ref, `"`)]
@@ -173,5 +180,45 @@ func TestCursorPages(t *testing.T) {
 	}
 	if rec, _ := get(token, "/sessions?before=nonsense"); rec.Code != 400 {
 		t.Errorf("a cursor that is not one: %d", rec.Code)
+	}
+}
+
+// The routes without the key check (sign-in, webhooks, health) are in the
+// document too, and none is registered around open(), where it would be
+// left out of it.
+func TestOpenRoutesAreDocumented(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "kite.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	s := New(agent.Deps{Config: config.Default(), Store: st, KiteDir: t.TempDir()})
+	defer s.Shutdown()
+	registered := map[string]bool{}
+	for _, r := range s.openRoutes {
+		registered[r] = true
+		if d, ok := openRouteDocs[r]; !ok || d.Summary == "" || d.Tag == "" {
+			t.Errorf("open route %s is not described in openRouteDocs", r)
+		}
+	}
+	for r := range openRouteDocs {
+		if !registered[r] {
+			t.Errorf("openRouteDocs describes %s, which is not a route", r)
+		}
+	}
+	for _, want := range []string{"GET /api/health", "POST /auth/password/login", "POST /hooks/{name}", "GET /openapi.json"} {
+		if !registered[want] {
+			t.Errorf("%s is not among the open routes", want)
+		}
+	}
+	src, err := os.ReadFile("server.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	direct := regexp.MustCompile(`\bm\.Handle(Func)?\("([^"]+)"`)
+	for _, m := range direct.FindAllStringSubmatch(string(src), -1) {
+		if m[2] != "GET /" && !strings.Contains(m[0], "pattern") {
+			t.Errorf("%s is registered on the mux directly, past the document", m[2])
+		}
 	}
 }

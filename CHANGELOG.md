@@ -21,6 +21,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Discord and Slack event streams go through `HTTPS_PROXY` with an HTTP CONNECT tunnel; a masked frame from the server is refused.
 - Release: the image's `:latest` tag moves only for the highest release, never for an older line or a pre-release.
 - `scripts/azure/setup-vm.sh` installs python3, keeps other keys of `server:` and `sandbox:` when run again, and downloads from `devMoos/kite`.
+- Docs: README, API.md, ARCHITECTURE.md, PROOF.md and `kite help keys|users` match the code again; the OpenAPI document lists the sign-in, webhook and health routes, and a test keeps every route in it. The 0.3.56 entry carries its release date.
 
 ### Security
 
@@ -73,7 +74,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Bot `channels`, `guilds` (Discord) and `dm_only` limit where a bot listens and posts; approvals in a chat name a secret only by number.
 - `plugins.isolation: container` runs each app (MCP server) in a machine of its own; `setup-vm.sh` sets it with `KITE_APPS_IN_CONTAINER=1`. docs/CLOUD.md says plainly that the docker group is root on the host.
 
-## [0.3.56] - 2026-12-17
+## [0.3.56] - 2026-12-18
 
 ### Added
 
