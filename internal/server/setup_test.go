@@ -136,7 +136,7 @@ func TestSetup(t *testing.T) {
 	}
 
 	// the key is never returned; the provider shows as ready
-	code, got = setupCall(t, s.getSetup, "GET", "/setup", "", false)
+	_, got = setupCall(t, s.getSetup, "GET", "/setup", "", false)
 	raw, _ := json.Marshal(got)
 	if strings.Contains(string(raw), "good-key") {
 		t.Fatal("setup leaks the key")

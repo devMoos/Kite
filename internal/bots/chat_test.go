@@ -44,16 +44,15 @@ func testServer(t *testing.T) (*server.Server, *store.Store) {
 // fakeChat is the part of Discord and of Slack a bot talks to: one
 // websocket the test pushes events down, and a record of every REST call.
 type fakeChat struct {
-	t       *testing.T
-	mu      sync.Mutex
-	conn    *ws.Conn
-	conns   int
-	calls   []map[string]any // each with "path" and "method"
-	got     []map[string]any // what the bot sent over the websocket
-	nextID  int
-	onOpen  func(c *ws.Conn)
-	refuse  int // websocket close code to answer the first connection with
-	wsToken string
+	t      *testing.T
+	mu     sync.Mutex
+	conn   *ws.Conn
+	conns  int
+	calls  []map[string]any // each with "path" and "method"
+	got    []map[string]any // what the bot sent over the websocket
+	nextID int
+	onOpen func(c *ws.Conn)
+	refuse int // websocket close code to answer the first connection with
 }
 
 func (f *fakeChat) record(r *http.Request) map[string]any {

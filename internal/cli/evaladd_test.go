@@ -93,11 +93,9 @@ func TestEvalAddPinsTheCommit(t *testing.T) {
 	git("commit", "-q", "-m", "fixed")
 
 	// the saved task still starts from the broken project
-	dir := t.TempDir()
-	clone := filepath.Join(dir, "at")
 	rep, err := agent.RunEval(ctx, agent.Deps{Config: config.Default(), Store: st}, suite, agent.EvalOptions{Options: agent.Options{Mode: "auto"}, Parallel: 1, Keep: true})
 	if err == nil && len(rep.Results) == 1 && rep.Results[0].Workspace != "" {
-		clone = rep.Results[0].Workspace
+		clone := rep.Results[0].Workspace
 		defer os.RemoveAll(clone)
 		if got, _ := os.ReadFile(filepath.Join(clone, "calc.txt")); strings.TrimSpace(string(got)) != "broken" {
 			t.Errorf("the task started from %q, not from the broken project", got)

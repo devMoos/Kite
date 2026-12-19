@@ -200,8 +200,10 @@ func DecideProof(ctx context.Context, st *store.Store, kiteDir, ws, kind, ref, d
 		if p.State == proof.Admitted {
 			return nil, fmt.Errorf("%s is admitted already", name)
 		}
-		js, err := verdict(proof.HumanApproved)
-		if err != nil {
+		// err is the function's: a shadowed one would drop the error of
+		// the move below and report an admission that never happened
+		var js string
+		if js, err = verdict(proof.HumanApproved); err != nil {
 			return nil, err
 		}
 		if p.State == proof.Rejected {

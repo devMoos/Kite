@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Fixed
+
+- `kite proof approve` no longer reports an admission when the store failed to record it; the error of the move was shadowed and lost.
+
 ## [0.3.56] - 2026-12-17
 
 ### Added

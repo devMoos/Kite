@@ -37,12 +37,6 @@ type callLog struct {
 	peak     int
 }
 
-func (l *callLog) add(e string) {
-	l.mu.Lock()
-	l.events = append(l.events, e)
-	l.mu.Unlock()
-}
-
 func (s timedTool) Name() string { return s.name }
 func (s timedTool) Def() llm.ToolDef {
 	return llm.ToolDef{Type: "function", Function: llm.FunctionDef{Name: s.name, Description: s.name, Parameters: json.RawMessage(`{"type":"object"}`)}}
