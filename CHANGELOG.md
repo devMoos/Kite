@@ -53,6 +53,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Release: the container image is built only after the release job's tests pass, and carries an SBOM and build provenance.
 - Release: build provenance for the GHCR image (by digest), the npm tarball, the APK and the MSIX bundle.
 - CI and release: `tonistiigi/binfmt` pinned to a digest; wingetcreate to a version and SHA-256 from repository variables instead of `latest`.
+- The Dockerfiles pin their base images to digests (Dependabot updates them).
 
 ### Changed
 
