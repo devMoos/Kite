@@ -139,6 +139,24 @@ func Body(s Skill) (string, error) {
 	return strings.TrimSpace(body), nil
 }
 
+// File returns a skill's whole SKILL.md, front matter and all. Proof hashes
+// this and not the body: the description decides when the agent reaches
+// for a skill, so a changed description is a changed skill.
+func File(s Skill) (string, error) {
+	if name, ok := strings.CutPrefix(s.Path, builtinPrefix); ok {
+		data, err := builtinFS.ReadFile(builtinFile(name))
+		return string(data), err
+	}
+	data, err := os.ReadFile(s.Path)
+	if err != nil {
+		return "", err
+	}
+	if len(data) > 64<<10 {
+		data = data[:64<<10]
+	}
+	return string(data), nil
+}
+
 // Create writes a starter skill and returns its path.
 func Create(dir, name, description string) (string, error) {
 	if !ValidName(name) {

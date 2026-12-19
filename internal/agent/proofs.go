@@ -22,7 +22,8 @@ import (
 )
 
 // ProofArtifactText returns what a proof is about: the text of a lesson or
-// the instructions of a skill. found is false when it is no longer there.
+// the whole SKILL.md of a skill (its description too: it decides when the
+// skill is used). found is false when it is no longer there.
 func ProofArtifactText(ctx context.Context, st *store.Store, kiteDir, ws, kind, ref string) (text string, found bool, err error) {
 	switch kind {
 	case store.ProofLesson:
@@ -43,8 +44,8 @@ func ProofArtifactText(ctx context.Context, st *store.Store, kiteDir, ws, kind, 
 	case store.ProofSkill:
 		for _, sk := range skills.Load(ws, kiteDir) {
 			if sk.Name == ref {
-				body, err := skills.Body(sk)
-				return body, err == nil, err
+				text, err := skills.File(sk)
+				return text, err == nil, err
 			}
 		}
 		return "", false, nil
@@ -82,6 +83,28 @@ func ProofEnv(cfg *config.Config, kiteDir, ws, alias, suiteHash string) (proof.E
 	sort.Strings(apps)
 	env.Apps = proof.Hash([]byte(strings.Join(apps, "\n")))
 	return env, nil
+}
+
+// CheckAdmitModel refuses an admission pinned to a model other than the one
+// runs use. Every run checks what was admitted against the first model of
+// the standard tier, so a verdict under another model would be set aside
+// by the very next run, after the admission was paid for.
+func CheckAdmitModel(cfg *config.Config, kiteDir, ws, alias string) error {
+	if alias == "" {
+		return nil
+	}
+	pinned, err := ProofEnv(cfg, kiteDir, ws, alias, "")
+	if err != nil {
+		return err
+	}
+	runs, err := ProofEnv(cfg, kiteDir, ws, "", "")
+	if err != nil {
+		return err
+	}
+	if !pinned.SameModel(runs) {
+		return fmt.Errorf("--model %s is %s, but runs use %s (the first of the standard tier) and check what was admitted against it, so the verdict would be set aside at the next run. Prove it without --model, or put %s first in the standard tier", alias, pinned.Model, runs.Model, alias)
+	}
+	return nil
 }
 
 // ProofChange is one artifact a check took out of use.

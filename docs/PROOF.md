@@ -30,11 +30,11 @@ You need a task suite, the same file `kite eval` runs (see [HARNESS.md](HARNESS.
 kite proof                                    # what was put forward, and its state
 kite memory list                              # lessons, with their numbers
 kite proof admit lesson:12 --suite evals/superagent.yaml
-kite proof admit skill:release --suite evals/superagent.yaml --model strong
+kite proof admit skill:release --suite evals/superagent.yaml
 kite proof show lesson:12                     # the verdict, in plain words
 ```
 
-`admit` runs every task as a pair: once as it is, once with the lesson (or the skill's instructions) in the prompt, the two at the same time. Each run is a run of `kite eval`: its own copy of the workspace, graded by the suite's checks and not by the agent. The pairs feed two gates:
+`admit` runs every task as a pair: once as it is, once with the lesson (or the skill's whole `SKILL.md`) in the prompt, the two at the same time. A skill is judged by its whole file, description included: the description decides when the agent reaches for it, so changing it sets an admitted skill aside like changing its instructions does. `--model` may only name the model runs use (the first of the `standard` tier): every run checks what was admitted against that model, so a verdict under another one would be set aside at the next run, and `admit` refuses it before it costs anything. Each run is a run of `kite eval`: its own copy of the workspace, graded by the suite's checks and not by the agent. The pairs feed two gates:
 
 1. **Nothing may get worse.** A task that passes without the artifact and fails with it is run again at once (so is one that got better: see below). If it fails again, the artifact is rejected, however much else improved (`max_regressions`, default 0). If it passes the second time, the failure was noise of the model: the task is marked unstable and left out.
 2. **The improvement has to be more than chance.** Tasks where both runs agree say nothing. Among the tasks that differ, an artifact that does nothing improves half of them; one that helps improves most. A sequential test (Wald's SPRT) between those two stops as soon as the evidence is strong enough either way, so a clear case costs a few pairs and not a fixed large number.
@@ -45,7 +45,7 @@ That has a consequence worth knowing before you spend money: with the defaults *
 
 The suite is gone round a second time only when the evidence is there and `min_pairs` is not reached yet.
 
-The result of each task without the artifact is remembered (per task, model, mode and version of Kite), and a later admission in the same project uses it for the first pair of that task instead of running it again. That is close to half the cost of proving a second lesson on the same suite. `--fresh` runs everything again.
+The result of each task without the artifact is remembered (per task, model, mode and version of Kite), and a later admission in the same project uses it for the first pair of that task instead of running it again. That is close to half the cost of proving a second lesson on the same suite. A remembered result stands in for at most three admissions and is then measured again, and a task whose pair differs is always run again in full, so a remembered result that was a fluke cannot vote. `--fresh` runs everything again.
 
 It ends with one of:
 

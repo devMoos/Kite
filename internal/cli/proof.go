@@ -166,6 +166,9 @@ func proofAdmit(ctx context.Context, app *App, ws string, args []string) error {
 	if len(pos) != 1 || *suitePath == "" {
 		return errors.New("usage: kite proof admit <lesson:id|skill:name> --suite <suite.yaml> [--model alias] [--mode m] [--only name] [--fresh]")
 	}
+	if err := agent.CheckAdmitModel(app.Cfg, app.Dir, ws, *model); err != nil {
+		return err
+	}
 	kind, ref, _ := strings.Cut(pos[0], ":")
 	text, found, err := artifactText(ctx, app, ws, kind, ref)
 	if err != nil {

@@ -187,8 +187,8 @@ func (a *Agent) provenSkills(list []skills.Skill) []skills.Skill {
 	for _, s := range list {
 		p, put := standing[s.Name]
 		if put {
-			body, err := skills.Body(s)
-			if err != nil || !proof.Served(p.State) || p.ContentHash != proof.Hash([]byte(body)) {
+			text, err := skills.File(s)
+			if err != nil || !proof.Served(p.State) || p.ContentHash != proof.Hash([]byte(text)) {
 				continue
 			}
 		}

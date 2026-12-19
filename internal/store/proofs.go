@@ -163,15 +163,28 @@ func (s *Store) ProofRunOutcome(ctx context.Context, workspace, kind, ref string
 	return p.Failures, nil
 }
 
+// BaselineUses is how many admissions may use a remembered baseline before
+// it is measured again: a baseline that was a fluke would otherwise stand
+// in for a real run in every later admission.
+const BaselineUses = 3
+
 // ProofBaseline returns the remembered result of a task run without any
 // artifact, under a key that names the task, the model and the version.
+// Each call is one use; after BaselineUses it is not ok until it is put
+// again.
 func (s *Store) ProofBaseline(ctx context.Context, key string) (passed bool, ok bool, err error) {
-	var n int
-	err = s.db.QueryRowContext(ctx, `SELECT passed FROM proof_baselines WHERE key=?`, key).Scan(&n)
-	if errors.Is(err, sql.ErrNoRows) {
+	var n, uses int
+	err = s.db.QueryRowContext(ctx, `SELECT passed, uses FROM proof_baselines WHERE key=?`, key).Scan(&n, &uses)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && uses >= BaselineUses) {
 		return false, false, nil
 	}
-	return n != 0, err == nil, err
+	if err != nil {
+		return false, false, err
+	}
+	if _, err := s.db.ExecContext(ctx, `UPDATE proof_baselines SET uses=uses+1 WHERE key=?`, key); err != nil {
+		return false, false, err
+	}
+	return n != 0, true, nil
 }
 
 // PutProofBaseline remembers the result of a task run without any artifact.
@@ -181,6 +194,6 @@ func (s *Store) PutProofBaseline(ctx context.Context, key string, passed bool, c
 		n = 1
 	}
 	_, err := s.db.ExecContext(ctx, `INSERT INTO proof_baselines(key,passed,cost_usd,created_at) VALUES(?,?,?,?)
-		ON CONFLICT(key) DO UPDATE SET passed=excluded.passed, cost_usd=excluded.cost_usd, created_at=excluded.created_at`, key, n, costUSD, time.Now().UnixMilli())
+		ON CONFLICT(key) DO UPDATE SET passed=excluded.passed, cost_usd=excluded.cost_usd, created_at=excluded.created_at, uses=0`, key, n, costUSD, time.Now().UnixMilli())
 	return err
 }

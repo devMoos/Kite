@@ -14,6 +14,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - The `remember` tool refuses `kind: lesson` and any kind it does not advertise. With proof on, a preference or skill a run remembers is put forward for proof, and a lesson, preference or skill written by a run is left out of later prompts until it has an admitted proof (also one learned before proof was turned on). What a person writes with `kite memory` is unaffected.
 - Proof fails closed: a learned lesson and its proof row are written in one transaction; when the run's proof check fails, no admitted lesson or skill is served that run (with a warning); when the proofs cannot be read, only built-in skills are offered; and the check runs before the system prompt is built, so a skill it sets aside is not listed.
 
+### Changed
+
+- Proof: a skill is hashed and tested by its whole `SKILL.md`, front matter included, so a changed description sets an admitted skill aside (skills admitted before are set aside once and need to be admitted again). A remembered baseline is used for at most three admissions before the task is measured again. `kite proof admit --model X` is refused when X is not the model runs check against (the first of the standard tier).
+
 ## [0.3.56] - 2026-12-17
 
 ### Added
