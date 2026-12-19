@@ -231,12 +231,25 @@ jobs:
           docker buildx create --use
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
           v="${TAG#v}"
+          # :latest only for the highest release: a fix published later for an
+          # older line (or a run by hand for an old tag) must not take it, and
+          # neither does a pre-release (v1.2.0-rc.1)
+          tags=(-t "$image:$v" -t "$image:${v%.*}")
+          highest="$(git tag -l 'v[0-9]*' | grep -v -- - | sort -V | tail -1)"
+          case "$TAG" in
+            *-*) echo "pre-release: no :latest" ;;
+            *) if [ "$(printf '%s\n%s\n' "$highest" "$TAG" | sort -V | tail -1)" = "$TAG" ]; then
+                 tags+=(-t "$image:latest")
+               else
+                 echo "$TAG is older than $highest: no :latest"
+               fi ;;
+          esac
           # what went into the image (SBOM) and how it was built, as attestations
           # stored next to it in the registry
           docker buildx build --platform linux/amd64,linux/arm64 \
             --build-arg VERSION="$TAG" --build-arg COMMIT="$(git rev-parse HEAD)" \
             --sbom=true --provenance=mode=max \
-            -t "$image:$v" -t "$image:${v%.*}" --push .
+            "${tags[@]}" --push .
   # TypeScript SDK on GitHub Packages: @devmoos/kite-sdk
   npm:
     if: github.event_name == 'push'
