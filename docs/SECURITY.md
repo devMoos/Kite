@@ -105,7 +105,7 @@ A shell command can also come across a protected file without naming it (`grep -
 
 ## Releases and what they are built from
 
-- **Build provenance.** Every file of a release has a signed statement that it was built by this repository's release workflow from the tagged commit. Check a download with `gh attestation verify <file> --repo devmoos/kite`. `kite update --install` and the install scripts check the SHA-256 from the release's `checksums.txt`.
+- **Build provenance.** Every file of a release has a signed statement that it was built by this repository's release workflow from the tagged commit. Check a download with `gh attestation verify <file> --repo devmoos/kite`. The install scripts check the SHA-256 from the release's `checksums.txt`. `kite update --install` first checks `checksums.txt.sig`, an Ed25519 signature of `checksums.txt` made with the release key (the secret `KITE_RELEASE_SIGNING_KEY`, see `scripts/sign-checksums.sh`), against the public key built into the binary; a release without the signature, a signature of another key, or a build without a key installs nothing. Then it checks the SHA-256.
 - **SBOM.** Each release carries `kite.cdx.json`: every Go module in the build and its version, in CycloneDX format.
 - **Go.** Releases are built with the newest patch release of the Go line in use, and CI runs `govulncheck` on every change, the standard library included.
 - **Plugins from the catalog** run an exact version of their package (`npx pkg@1.2.3`, `uvx pkg@1.2.3`, a tagged image), not whatever the registry serves that day. To move one, edit `args` in its manifest.

@@ -35,6 +35,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A project skill's `SKILL.md` is read inside the workspace; a link to a file outside the project is skipped.
 - An operator key may put to sleep, reset or delete only its own sessions; another key's session needs an admin key.
 - An OIDC sign-in no longer puts the session token in the address: the callback hands the page a one-time code (60 s), which it trades for the token with `POST /auth/oidc/exchange`.
+- `kite update --install` checks an Ed25519 signature of `checksums.txt` (`checksums.txt.sig`) against the release key built into Kite, and refuses a release without it.
 
 ### Changed
 

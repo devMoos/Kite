@@ -3,7 +3,9 @@ package update
 import (
 	"bufio"
 	"context"
+	"crypto/ed25519"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -19,6 +21,33 @@ import (
 // DefaultDownloadURL is where release files are served from; the version tag
 // and the file name follow it. KITE_DOWNLOAD_URL overrides it.
 const DefaultDownloadURL = "https://github.com/devmoos/kite/releases/download"
+
+// ReleaseKey is the Ed25519 public key (base64 of its 32 bytes) whose
+// signature on checksums.txt, in checksums.txt.sig, a release must carry.
+// The release build sets it:
+//
+//	-ldflags "-X github.com/devmoos/kite/internal/update.ReleaseKey=<base64>"
+//
+// A hash in checksums.txt only says the file arrived as it was uploaded;
+// the signature says who uploaded it. A build without a key cannot tell,
+// and installs nothing.
+var ReleaseKey = ""
+
+// verifySums checks checksums.txt against its signature.
+func verifySums(sums, sig []byte) error {
+	if ReleaseKey == "" {
+		return errors.New("this build of Kite has no release key to check the download with; install the new version by hand or with your package manager")
+	}
+	key, err := base64.StdEncoding.DecodeString(strings.TrimSpace(ReleaseKey))
+	if err != nil || len(key) != ed25519.PublicKeySize {
+		return errors.New("the release key built into Kite is not valid")
+	}
+	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(sig)))
+	if err != nil || !ed25519.Verify(ed25519.PublicKey(key), sums, raw) {
+		return errors.New("the signature of checksums.txt does not match the release key: nothing was installed")
+	}
+	return nil
+}
 
 // maxBinary bounds a download: a Kite binary is about 15 MB.
 const maxBinary = 200 << 20
@@ -77,6 +106,13 @@ func install(ctx context.Context, version, exe, goos, goarch string) (string, er
 	sums, err := get(ctx, base+"checksums.txt", 1<<20)
 	if err != nil {
 		return "", fmt.Errorf("checksums: %w", err)
+	}
+	sig, err := get(ctx, base+"checksums.txt.sig", 4<<10)
+	if err != nil {
+		return "", fmt.Errorf("the release's checksums are not signed (%v): nothing was installed", err)
+	}
+	if err := verifySums(sums, sig); err != nil {
+		return "", err
 	}
 	want := checksumFor(string(sums), asset)
 	if want == "" {

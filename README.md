@@ -51,7 +51,7 @@ Every step, cost and permission decision is visible in the CLI, the dashboard an
 
 Only the Store package is code-signed. The plain `.exe` (also through Scoop) is not, so SmartScreen warns the first time, and Windows 11 with **Smart App Control** on blocks it: use the Store version there.
 
-**Updates.** `kite update` says whether a newer release exists, and `kite update --install` downloads it, checks it against the release's `checksums.txt` and replaces the binary. Kite installed by the Store or a package manager is left to it; `kite update` prints the command.
+**Updates.** `kite update` says whether a newer release exists, and `kite update --install` downloads it, checks the signature of the release's `checksums.txt` and the file against it, and replaces the binary (an unsigned release is refused). Kite installed by the Store or a package manager is left to it; `kite update` prints the command.
 
 ## Quick start
 

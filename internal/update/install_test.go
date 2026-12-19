@@ -2,7 +2,9 @@ package update
 
 import (
 	"context"
+	"crypto/ed25519"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"fmt"
 	"net/http"
@@ -13,12 +15,29 @@ import (
 	"testing"
 )
 
+// releaseKey signs the test releases; testKey sets it as the key Kite trusts.
+var releaseKey = func() ed25519.PrivateKey {
+	_, k, _ := ed25519.GenerateKey(nil)
+	return k
+}()
+
+func trustTestKey(t *testing.T) {
+	t.Helper()
+	old := ReleaseKey
+	ReleaseKey = base64.StdEncoding.EncodeToString(releaseKey.Public().(ed25519.PublicKey))
+	t.Cleanup(func() { ReleaseKey = old })
+}
+
 func releaseServer(t *testing.T, asset string, body []byte, sum string) *httptest.Server {
 	t.Helper()
+	trustTestKey(t)
+	sums := fmt.Sprintf("%s  %s\n%s  other_file\n", sum, asset, strings.Repeat("0", 64))
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/v1.2.3/checksums.txt":
-			fmt.Fprintf(w, "%s  %s\n%s  other_file\n", sum, asset, strings.Repeat("0", 64))
+			fmt.Fprint(w, sums)
+		case "/v1.2.3/checksums.txt.sig":
+			fmt.Fprint(w, base64.StdEncoding.EncodeToString(ed25519.Sign(releaseKey, []byte(sums))))
 		case "/v1.2.3/" + asset:
 			_, _ = w.Write(body)
 		default:

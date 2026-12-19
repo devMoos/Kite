@@ -3,7 +3,8 @@
 set -euo pipefail
 VERSION="${1:-dev}"
 COMMIT="${2:-unknown}"
-LDFLAGS="-s -w -X github.com/devmoos/kite/internal/version.Version=${VERSION} -X github.com/devmoos/kite/internal/version.Commit=${COMMIT}"
+# KITE_RELEASE_KEY: the public key `kite update --install` checks checksums.txt.sig with
+LDFLAGS="-s -w -X github.com/devmoos/kite/internal/version.Version=${VERSION} -X github.com/devmoos/kite/internal/version.Commit=${COMMIT} -X github.com/devmoos/kite/internal/update.ReleaseKey=${KITE_RELEASE_KEY:-}"
 mkdir -p dist
 for target in linux/amd64 linux/arm64 windows/amd64 windows/arm64 darwin/amd64 darwin/arm64; do
   os="${target%/*}"; arch="${target#*/}"
