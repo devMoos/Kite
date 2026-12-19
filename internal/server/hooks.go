@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -311,14 +312,13 @@ func (s *Server) deliver(w http.ResponseWriter, r *http.Request) {
 	// A delivery starts one run. Its id alone does not say that: some
 	// services put the id in a header their signature does not cover, so the
 	// same signed delivery sent again under a new id would pass. What was
-	// signed is remembered as well: the body with every signature header.
-	sum := sha256.New()
-	for _, hn := range []string{"X-Hub-Signature-256", "X-Slack-Signature", "X-Slack-Request-Timestamp", "Stripe-Signature", "X-Kite-Signature", "X-Kite-Timestamp"} {
-		sum.Write([]byte(r.Header.Get(hn) + "\n"))
-	}
-	sum.Write(body)
-	signed := name + "/signed/" + hex.EncodeToString(sum.Sum(nil))
-	if (d.ID != "" && !s.hooks.seen.First(name+"/"+d.ID, now)) || !s.hooks.seen.First(signed, now) {
+	// signed is remembered as well: the body and the MAC Kite verified, not
+	// the headers as sent, which a replay can respell (hex in capitals).
+	// GitHub signs no timestamp, so this is kept in the database for a week
+	// and survives a restart.
+	sum := sha256.Sum256(body)
+	signed := name + "/signed/" + hex.EncodeToString(sum[:]) + "/" + d.MAC
+	if (d.ID != "" && !s.firstDelivery(r.Context(), name+"/"+d.ID, now)) || !s.firstDelivery(r.Context(), signed, now) {
 		logIt(hookLog{Result: "duplicate"})
 		writeJSON(w, 200, map[string]any{"ok": true, "duplicate": true})
 		return
@@ -343,4 +343,19 @@ func (s *Server) deliver(w http.ResponseWriter, r *http.Request) {
 	s.start(rn, h.TaskFor(d, body))
 	logIt(hookLog{Result: "started", Session: sess.ID})
 	writeJSON(w, 202, map[string]any{"session_id": sess.ID})
+}
+
+// deliveryTTL is how long a delivery is remembered.
+const deliveryTTL = 7 * 24 * time.Hour
+
+// firstDelivery reports whether key was not seen within deliveryTTL and
+// records it, in the database when there is one. A database that fails
+// falls back to memory, which still stops a replay until a restart.
+func (s *Server) firstDelivery(ctx context.Context, key string, now time.Time) bool {
+	if s.deps.Store != nil {
+		if first, err := s.deps.Store.FirstDelivery(ctx, key, now, deliveryTTL); err == nil {
+			return first && s.hooks.seen.First(key, now)
+		}
+	}
+	return s.hooks.seen.First(key, now)
 }

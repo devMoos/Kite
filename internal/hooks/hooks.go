@@ -183,6 +183,9 @@ type Delivery struct {
 	Challenge string
 	// Ping is set for GitHub's test delivery: answer it, start nothing.
 	Ping bool
+	// MAC is the signature that was verified, as Kite computed it (lower
+	// case hex). It names what was signed, however the sender spelled it.
+	MAC string
 }
 
 // ErrSignature is returned for a missing or wrong signature.
@@ -196,10 +199,11 @@ func Verify(h *Hook, hdr http.Header, body []byte, now time.Time) (*Delivery, er
 	switch h.Kind {
 	case GitHub:
 		sig := strings.TrimPrefix(hdr.Get("X-Hub-Signature-256"), "sha256=")
-		if !equalHex(sig, mac(h.Secret, body)) {
+		want := mac(h.Secret, body)
+		if !equalHex(sig, want) {
 			return nil, ErrSignature
 		}
-		d := &Delivery{ID: hdr.Get("X-GitHub-Delivery"), Event: hdr.Get("X-GitHub-Event")}
+		d := &Delivery{ID: hdr.Get("X-GitHub-Delivery"), Event: hdr.Get("X-GitHub-Event"), MAC: want}
 		if d.Event == "ping" {
 			d.Ping = true
 			return d, nil
@@ -217,7 +221,8 @@ func Verify(h *Hook, hdr http.Header, body []byte, now time.Time) (*Delivery, er
 			return nil, err
 		}
 		sig := strings.TrimPrefix(hdr.Get("X-Slack-Signature"), "v0=")
-		if !equalHex(sig, mac(h.Secret, []byte("v0:"+ts+":"+string(body)))) {
+		want := mac(h.Secret, []byte("v0:"+ts+":"+string(body)))
+		if !equalHex(sig, want) {
 			return nil, ErrSignature
 		}
 		var p struct {
@@ -230,13 +235,13 @@ func Verify(h *Hook, hdr http.Header, body []byte, now time.Time) (*Delivery, er
 		}
 		_ = json.Unmarshal(body, &p)
 		if p.Type == "url_verification" {
-			return &Delivery{Challenge: p.Challenge}, nil
+			return &Delivery{Challenge: p.Challenge, MAC: want}, nil
 		}
 		ev := p.Event.Type
 		if ev == "" {
 			ev = p.Type
 		}
-		return &Delivery{ID: p.EventID, Event: ev}, nil
+		return &Delivery{ID: p.EventID, Event: ev, MAC: want}, nil
 	case Stripe:
 		var ts string
 		var sigs []string
@@ -265,17 +270,18 @@ func Verify(h *Hook, hdr http.Header, body []byte, now time.Time) (*Delivery, er
 			Type string `json:"type"`
 		}
 		_ = json.Unmarshal(body, &p)
-		return &Delivery{ID: p.ID, Event: p.Type}, nil
+		return &Delivery{ID: p.ID, Event: p.Type, MAC: want}, nil
 	default: // generic: X-Kite-Timestamp and X-Kite-Signature: sha256=HMAC(ts + "." + body)
 		ts := hdr.Get("X-Kite-Timestamp")
 		if err := fresh(ts, now); err != nil {
 			return nil, err
 		}
 		sig := strings.TrimPrefix(hdr.Get("X-Kite-Signature"), "sha256=")
-		if !equalHex(sig, mac(h.Secret, []byte(ts+"."+string(body)))) {
+		want := mac(h.Secret, []byte(ts+"."+string(body)))
+		if !equalHex(sig, want) {
 			return nil, ErrSignature
 		}
-		return &Delivery{ID: hdr.Get("X-Kite-Delivery"), Event: hdr.Get("X-Kite-Event")}, nil
+		return &Delivery{ID: hdr.Get("X-Kite-Delivery"), Event: hdr.Get("X-Kite-Event"), MAC: want}, nil
 	}
 }
 
