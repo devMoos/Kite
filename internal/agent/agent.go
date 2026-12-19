@@ -490,7 +490,9 @@ func build(ctx context.Context, deps Deps, sess *store.Session, ws *sandbox.Work
 				return v, ok && err == nil
 			}, timeout, func(st mcp.Status, ts []tools.Tool) {
 				for _, t := range ts {
-					a.reg.Add(t)
+					if err := a.reg.Add(t); err != nil {
+						a.emit("warning", map[string]any{"message": "app " + st.Name + ": " + err.Error()})
+					}
 				}
 				a.emit("plugin", map[string]any{"name": st.Name, "status": st.State, "tools": st.Tools, "error": st.Error, "ms": st.Ms})
 			})
@@ -537,7 +539,10 @@ func (a *Agent) connectServices(kiteDir string, v *vault.Vault) {
 					continue
 				}
 			}
-			a.reg.Add(t)
+			if err := a.reg.Add(t); err != nil {
+				a.emit("warning", map[string]any{"message": "connection " + p.Name + ": " + err.Error()})
+				continue
+			}
 			n++
 		}
 		title := p.Title

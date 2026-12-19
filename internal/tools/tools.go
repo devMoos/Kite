@@ -120,16 +120,24 @@ type Registry struct {
 func NewRegistry(ts ...Tool) *Registry {
 	r := &Registry{tools: map[string]Tool{}}
 	for _, t := range ts {
-		r.Add(t)
+		if err := r.Add(t); err != nil {
+			panic(err) // two built-in tools with one name is a bug
+		}
 	}
 	return r
 }
 
-// Add registers a tool, replacing one with the same name.
-func (r *Registry) Add(t Tool) {
+// Add registers a tool. A name that is taken is an error, not a silent
+// swap: an app's tool must not replace a built-in one, or another app's,
+// that the policy and the model already know by that name.
+func (r *Registry) Add(t Tool) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if _, taken := r.tools[t.Name()]; taken {
+		return fmt.Errorf("a tool named %s is already there; %T was not added", t.Name(), t)
+	}
 	r.tools[t.Name()] = t
+	return nil
 }
 
 // Get finds a tool.
