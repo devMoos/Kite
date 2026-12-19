@@ -62,8 +62,29 @@ func hashFile(p string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
+// writerTmp is where writers' copies go when commands run in a machine:
+// inside the workspace, the only part of the host a machine sees. Copies,
+// snapshots and diffs skip it, and git ignores it.
+const writerTmp = ".kite/tmp"
+
+// writerDir makes the directory a writer works in. In a machine (container
+// isolation) a copy in the system's temp directory would not be there, and
+// the writer's commands would run against the lead's workspace instead.
+func writerDir(root string, inBox bool) (string, error) {
+	if !inBox {
+		return os.MkdirTemp("", "kite-writer-")
+	}
+	tmp := filepath.Join(root, filepath.FromSlash(writerTmp))
+	if err := os.MkdirAll(tmp, 0o700); err != nil {
+		return "", err
+	}
+	_ = os.WriteFile(filepath.Join(tmp, ".gitignore"), []byte("*\n"), 0o600)
+	return os.MkdirTemp(tmp, "writer-")
+}
+
 // walkTree visits the regular files of a workspace, skipping the directories
-// above. onDir is called for each directory kept (and may link it instead).
+// above and writers' copies. onDir is called for each directory kept (and
+// may link it instead).
 func walkTree(root string, onDir func(rel, abs string, d fs.DirEntry) (skip bool, err error), onFile func(rel, abs string, info fs.FileInfo) error) error {
 	return filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -74,7 +95,7 @@ func walkTree(root string, onDir func(rel, abs string, d fs.DirEntry) (skip bool
 			return nil
 		}
 		if d.IsDir() {
-			if skipCopyDirs[d.Name()] {
+			if skipCopyDirs[d.Name()] || filepath.ToSlash(rel) == writerTmp {
 				return filepath.SkipDir
 			}
 			skip, err := onDir(rel, p, d)
@@ -334,7 +355,7 @@ func (a *Agent) runWriter(ctx context.Context, i int, e EditTask, input string, 
 		a.emit("subagent", map[string]any{"subagent": r.ID, "task": e.Task, "role": "writer", "event": "result", "ok": false, "result": r.Report})
 		return r
 	}
-	dir, err := os.MkdirTemp("", "kite-writer-")
+	dir, err := writerDir(a.ws.Root, a.env.Exec != nil && a.env.Exec.Isolation == sandbox.IsolationContainer)
 	if err != nil {
 		return fail(err)
 	}
