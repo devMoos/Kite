@@ -19,6 +19,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Container isolation: machines start with `--cap-drop ALL` and get back only what sudo apt-get needs (CHOWN, DAC_OVERRIDE, FOWNER, FSETID, SETUID, SETGID, KILL, AUDIT_WRITE). New settings `sandbox.container.userns` (passed to `--userns`) and `sandbox.container.no_sudo` (adds `no-new-privileges`, which takes sudo away). When the `kite-boxes` network cannot be made, a machine with network access is refused instead of being put on the default bridge, and the failure is tried again next time.
 - Container isolation honours protected paths: the paths of `no_write` invariants, `.kite/project.yaml`, `.git/hooks` and `.git/config` are mounted read-only over the workspace, and hidden files (`.env` and the like) are replaced by empty mounts.
 - Policy: "always" for a file in `.kite/` covers that exact file, not the directory, and the files that steer later runs (`.kite/project.yaml`, `.kite/skills/**`, `.kite/hooks.yaml`, `.kite/mcp.json`, `.kite/memory.md`, `KITE.md`) always ask, compared without regard to case (`.kite/Project.yaml` is the project file).
+- Agents that work read-only (`@reviewer`, `@verifier`, `@researcher`, `@security`, app agents) run only an allow-list of reading commands instead of everything not on a list of writers; `sh -c`, interpreters, `xargs`, `busybox`, `make`, package managers, `find -delete`, `sed --in-place`, `sort -o`, `git -C . commit` and the like are refused. `go test` needs `-run` (use `-run .` for all).
 
 ### Changed
 

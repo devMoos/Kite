@@ -36,7 +36,7 @@ func TestReadOnlyAgentDoesNotWriteThroughTheShell(t *testing.T) {
 				t.Errorf("%s: %q was not refused: %v", mode, cmd, v)
 			}
 		}
-		for _, cmd := range []string{"go test ./...", "git status", "ls", "go vet ./... 2>/dev/null"} {
+		for _, cmd := range []string{"go test -run . ./...", "git status", "ls", "go vet ./... 2>/dev/null"} {
 			if v := e.Evaluate(Action{Kind: KindExec, Command: cmd}); v.Decision == Deny {
 				t.Errorf("%s: %q was refused: %v", mode, cmd, v)
 			}
