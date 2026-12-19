@@ -111,6 +111,7 @@ A shell command can also come across a protected file without naming it (`grep -
 ## Untrusted inputs
 
 - `.kite/project.yaml` (verify commands, instructions) and `KITE.md` / `AGENTS.md` come from the repository, so they are untrusted. They cannot change permissions. Their verify commands still pass the policy gate.
+- Files that steer every later run (`.kite/project.yaml`, `.kite/skills/**`, `.kite/hooks.yaml`, `.kite/mcp.json`, `.kite/memory.md`, `KITE.md`) are changed by the agent only after a person agrees, through a tool or a shell command, whatever the mode; the names are compared without regard to case. "Always" for a file in `.kite` covers that one file only, never its neighbours.
 - Plugin manifests are installed only by you, through the CLI.
 - Model output is untrusted everywhere. The dashboard inserts all text with `textContent`.
 

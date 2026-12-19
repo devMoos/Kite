@@ -100,6 +100,44 @@ type Engine struct {
 // never made without a person.
 const ProjectFile = ".kite/project.yaml"
 
+// steeringFiles steer every later run as the project file does: skills,
+// hooks, apps and the notes that go into the prompt. A change to one is
+// asked about like a change to the project file. A name ending in / covers
+// everything below it.
+var steeringFiles = []string{ProjectFile, ".kite/skills/", ".kite/hooks.yaml", ".kite/mcp.json", ".kite/memory.md", "KITE.md"}
+
+// steering reports whether rel (relative to the workspace) is one of
+// steeringFiles. The comparison ignores case and is made on the cleaned
+// path: on a file system that ignores case .kite/Project.yaml is the
+// project file.
+func steering(rel string) bool {
+	rel = filepath.ToSlash(filepath.Clean(rel))
+	for _, f := range steeringFiles {
+		if dir, ok := strings.CutSuffix(f, "/"); ok {
+			if strings.EqualFold(rel, dir) || (len(rel) > len(f) && strings.EqualFold(rel[:len(f)], f)) {
+				return true
+			}
+		} else if strings.EqualFold(rel, f) {
+			return true
+		}
+	}
+	return false
+}
+
+// inKite reports whether rel lies in the workspace's .kite directory.
+func inKite(rel string) bool {
+	rel = filepath.ToSlash(filepath.Clean(rel))
+	return strings.EqualFold(rel, ".kite") || (len(rel) > 6 && strings.EqualFold(rel[:6], ".kite/"))
+}
+
+// steeringWhy is the question asked before a steering file changes.
+func steeringWhy(rel string) string {
+	if strings.EqualFold(filepath.ToSlash(filepath.Clean(rel)), ProjectFile) {
+		return "this changes how the project's work is checked (" + ProjectFile + ")"
+	}
+	return "this changes what steers every later run (" + filepath.ToSlash(rel) + ")"
+}
+
 // NoWrites narrows the engine for an agent that works read-only: no file
 // is changed through a tool while it is set. who names the agent in the
 // refusal; an empty who lifts the limit. It never widens anything.
@@ -219,7 +257,7 @@ func (e *Engine) grantKeys(a Action) []string {
 			if len(seg.Words) == 0 {
 				continue
 			}
-			if (!noShell && variableWord(seg) != "") || e.outsidePath(seg) != "" || e.protectedArg(seg) != "" || e.changesProjectFile(seg) || findRuns(seg) != "" || flagRuns(seg) != "" {
+			if (!noShell && variableWord(seg) != "") || e.outsidePath(seg) != "" || e.protectedArg(seg) != "" || e.changesSteering(seg) != "" || findRuns(seg) != "" || flagRuns(seg) != "" {
 				return exact
 			}
 			for _, rule := range e.cfg.NetworkCommands {
@@ -245,10 +283,10 @@ func (e *Engine) grantKeys(a Action) []string {
 	case KindWrite:
 		var keys []string
 		for _, p := range a.Paths {
-			// a protected file and the file that says how work is checked
-			// are approved one at a time: "always" for a neighbour in the
-			// same directory does not reach them
-			if _, inside, err := e.ws.Resolve(p); err != nil || !inside || e.protected(p) || filepath.ToSlash(e.ws.Rel(p)) == ProjectFile {
+			// a protected file, a file that steers later runs and anything in
+			// .kite are approved one at a time: "always" for a neighbour in
+			// the same directory does not reach them
+			if _, inside, err := e.ws.Resolve(p); err != nil || !inside || e.protected(p) || steering(e.ws.Rel(p)) || inKite(e.ws.Rel(p)) {
 				keys = append(keys, "write="+p)
 				continue
 			}
@@ -415,7 +453,7 @@ func (e *Engine) evalWrite(a Action) Verdict {
 			return deny("writes outside the workspace are not allowed in " + e.mode + " mode: " + p)
 		}
 		rel := e.ws.Rel(p)
-		if rel == ".git" || strings.HasPrefix(rel, ".git/") {
+		if slash := filepath.ToSlash(filepath.Clean(rel)); strings.EqualFold(slash, ".git") || (len(slash) > 5 && strings.EqualFold(slash[:5], ".git/")) {
 			if e.mode != Full {
 				return deny("direct writes into .git are not allowed; use git commands")
 			}
@@ -423,8 +461,8 @@ func (e *Engine) evalWrite(a Action) Verdict {
 		if e.protected(p) && e.mode != Full {
 			return ask("protected file (may contain secrets): " + rel)
 		}
-		if filepath.ToSlash(rel) == ProjectFile {
-			return ask("this changes how the project's work is checked (" + ProjectFile + ")")
+		if steering(rel) {
+			return ask(steeringWhy(rel))
 		}
 	}
 	if e.mode == AskMode {
@@ -519,8 +557,8 @@ func (e *Engine) evalParsed(command string, info ShellInfo, noShell bool) Verdic
 		if p := e.protectedArg(seg); p != "" {
 			return ask("command touches a protected path: " + p)
 		}
-		if e.changesProjectFile(seg) {
-			return ask("command may change how the project's work is checked (" + ProjectFile + ")")
+		if rel := e.changesSteering(seg); rel != "" {
+			return ask("command may change a file that steers later runs: " + steeringWhy(rel))
 		}
 		allowed := false
 		for _, rule := range e.cfg.AllowCommands {
@@ -628,34 +666,37 @@ var projectFileReaders = map[string]bool{
 	"type": true, "get-content": true, "gc": true, "ls": true, "dir": true, "stat": true, "diff": true, "file": true,
 }
 
-// changesProjectFile reports whether a command names the project file in a
-// way that may change it: as the target of a redirect, or as an argument of
-// anything but a plain reader.
-func (e *Engine) changesProjectFile(seg Segment) bool {
-	is := func(w string) bool {
+// changesSteering returns the steering file (relative) a command names in a
+// way that may change it, or "": as the target of a redirect, or as an
+// argument of anything but a plain reader.
+func (e *Engine) changesSteering(seg Segment) string {
+	rel := func(w string) string {
 		if w == "" || strings.HasPrefix(w, "-") {
-			return false
+			return ""
 		}
 		abs := w
 		if !filepath.IsAbs(abs) {
 			abs = filepath.Join(e.ws.Root, w)
 		}
-		return filepath.ToSlash(e.ws.Rel(filepath.Clean(abs))) == ProjectFile
+		if r := e.ws.Rel(filepath.Clean(abs)); steering(r) {
+			return r
+		}
+		return ""
 	}
 	for _, r := range seg.Redirects {
-		if is(r) {
-			return true
+		if p := rel(r); p != "" {
+			return p
 		}
 	}
 	if len(seg.Words) < 2 || projectFileReaders[strings.ToLower(filepath.Base(seg.Words[0]))] {
-		return false
+		return ""
 	}
 	for _, w := range seg.Words[1:] {
-		if is(w) {
-			return true
+		if p := rel(w); p != "" {
+			return p
 		}
 	}
-	return false
+	return ""
 }
 
 // IsProtected reports whether abs matches a protected path (secrets, keys).
