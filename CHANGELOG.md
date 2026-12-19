@@ -46,6 +46,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Android: http only for localhost, 10/8, 172.16/12 and 192.168/16, with a warning on start; notifications are private on a locked screen.
 - `POST /auth/invite` with `{"token"}` replaces `GET /auth/invite?token=`, so a link's token stays out of logs and history; GET answers with `Deprecation: true` for one more version, then `405`. The dashboard and both clients use POST.
 - HSTS is sent behind a trusted proxy that reports `X-Forwarded-Proto: https`.
+- Account changes (invitation, reset link, password reset, role, removal, withdrawn link) are refused with `500` when the audit record cannot be written; a withdrawn link's record names its id, kind and email.
 
 ### Changed
 

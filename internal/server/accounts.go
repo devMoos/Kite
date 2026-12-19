@@ -4,6 +4,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"log"
 	"net/http"
 	"sort"
 	"strings"
@@ -276,13 +278,19 @@ func (s *Server) resetPassword(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 404, gone)
 		return
 	}
+	// recorded first, like signup: the old password cannot be put back
+	if !s.signinAudit(r, in.Email, "allow", "password set with a reset link from "+orUnknown(in.CreatedBy), store.PasswordOwner) {
+		_ = s.deps.Store.ReleaseInvite(ctx, req.Token)
+		log.Printf("audit: the password reset of %s was not recorded, so it is refused", in.Email)
+		writeErr(w, 500, notRecorded)
+		return
+	}
 	if err := s.deps.Store.SetPassword(ctx, in.KeyID, in.Email, req.Password); err != nil {
 		_ = s.deps.Store.ReleaseInvite(ctx, req.Token)
 		writeErr(w, 400, err.Error())
 		return
 	}
 	_ = s.deps.Store.DeleteSignins(ctx, in.KeyID, "")
-	s.signinAudit(r, in.Email, "allow", "password set with a reset link from "+orUnknown(in.CreatedBy), store.PasswordOwner)
 	tok, err := s.startSignin(r, in.KeyID)
 	if err != nil {
 		writeErr(w, 500, "the password is changed, but the sign-in could not be saved; sign in with your new password")
@@ -501,14 +509,27 @@ func (s *Server) inviteUser(w http.ResponseWriter, r *http.Request) {
 	if who == "" {
 		who = "anyone with the link"
 	}
-	s.accountAudit(r, me, "invited "+who+" as "+req.Role)
+	if !s.accountAudit(r, me, "invited "+who+" as "+req.Role) {
+		_, _ = s.deps.Store.DeleteInvite(r.Context(), in.ID)
+		writeErr(w, 500, notRecorded)
+		return
+	}
 	writeJSON(w, 200, linkAnswer(in, token))
 }
 
-func (s *Server) accountAudit(r *http.Request, by *store.APIKey, what string) {
-	_, _ = s.deps.Store.Audit(r.Context(), store.AuditRecord{Tool: "accounts", Kind: "account", Summary: what, Decision: "allow",
+// accountAudit records a change to the accounts. It reports whether that
+// worked: like signup, a change nobody could find in the audit log is not
+// made, so the caller undoes it or never does it, and answers 500.
+func (s *Server) accountAudit(r *http.Request, by *store.APIKey, what string) bool {
+	_, err := s.deps.Store.Audit(r.Context(), store.AuditRecord{Tool: "accounts", Kind: "account", Summary: what, Decision: "allow",
 		Reason: "by " + callerName(by) + " from " + s.clientIP(r), DecidedBy: "api"})
+	if err != nil {
+		log.Printf("audit: %q by %s was not recorded, so it is refused: %v", what, callerName(by), err)
+	}
+	return err == nil
 }
+
+const notRecorded = "the change could not be recorded in the audit log, so it was not made"
 
 // account finds the password account with this ID.
 func (s *Server) account(w http.ResponseWriter, r *http.Request) *store.APIKey {
@@ -543,7 +564,11 @@ func (s *Server) resetUser(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	s.accountAudit(r, me, "made a password reset link for "+email)
+	if !s.accountAudit(r, me, "made a password reset link for "+email) {
+		_, _ = s.deps.Store.DeleteInvite(r.Context(), in.ID)
+		writeErr(w, 500, notRecorded)
+		return
+	}
 	writeJSON(w, 200, linkAnswer(in, token))
 }
 
@@ -589,7 +614,11 @@ func (s *Server) setUserRole(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	s.accountAudit(r, me, "made "+strings.TrimPrefix(k.Name, "user:")+" "+req.Role)
+	if !s.accountAudit(r, me, "made "+strings.TrimPrefix(k.Name, "user:")+" "+req.Role) {
+		_, _ = s.deps.Store.SetAPIKeyRole(r.Context(), k.ID, k.Role)
+		writeErr(w, 500, notRecorded)
+		return
+	}
 	writeJSON(w, 200, map[string]any{"ok": true})
 }
 
@@ -613,6 +642,11 @@ func (s *Server) removeUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
+	// recorded first: a removed account cannot be put back as it was
+	if !s.accountAudit(r, me, "removed the account "+strings.TrimPrefix(k.Name, "user:")) {
+		writeErr(w, 500, notRecorded)
+		return
+	}
 	if _, err := s.deps.Store.RevokeAPIKey(ctx, k.ID); err != nil {
 		writeErr(w, 500, err.Error())
 		return
@@ -620,7 +654,6 @@ func (s *Server) removeUser(w http.ResponseWriter, r *http.Request) {
 	_ = s.deps.Store.DeletePassword(ctx, k.ID)
 	_ = s.deps.Store.DeleteSignins(ctx, k.ID, "")
 	_ = s.deps.Store.DeleteInvitesOf(ctx, k.ID)
-	s.accountAudit(r, me, "removed the account "+strings.TrimPrefix(k.Name, "user:"))
 	writeJSON(w, 200, map[string]any{"ok": true})
 }
 
@@ -630,7 +663,32 @@ func (s *Server) withdrawInvite(w http.ResponseWriter, r *http.Request) {
 	if me == nil {
 		return
 	}
-	found, err := s.deps.Store.DeleteInvite(r.Context(), r.PathValue("id"))
+	id := r.PathValue("id")
+	list, err := s.deps.Store.ListInvites(r.Context())
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	var in *store.Invite
+	for i := range list {
+		if list[i].ID == id {
+			in = &list[i]
+		}
+	}
+	if in == nil {
+		writeErr(w, 404, "no such link")
+		return
+	}
+	who := in.Email
+	if who == "" {
+		who = "anyone with the link"
+	}
+	// recorded first, with what the link was: a withdrawn token is gone for good
+	if !s.accountAudit(r, me, fmt.Sprintf("withdrew the %s link %s for %s", in.Kind, in.ID, who)) {
+		writeErr(w, 500, notRecorded)
+		return
+	}
+	found, err := s.deps.Store.DeleteInvite(r.Context(), id)
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
@@ -639,6 +697,5 @@ func (s *Server) withdrawInvite(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 404, "no such link")
 		return
 	}
-	s.accountAudit(r, me, "withdrew a link")
 	writeJSON(w, 200, map[string]any{"ok": true})
 }

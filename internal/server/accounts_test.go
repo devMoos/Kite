@@ -17,6 +17,7 @@ import (
 type accountsFixture struct {
 	t    *testing.T
 	st   *store.Store
+	db   string // the store's file
 	call func(method, path, bearer, body string) *httptest.ResponseRecorder
 }
 
@@ -24,7 +25,8 @@ func newAccounts(t *testing.T) *accountsFixture {
 	t.Helper()
 	cfg := config.Default()
 	cfg.Server.RatePerMinute = 100000
-	st, err := store.Open(filepath.Join(t.TempDir(), "kite.db"))
+	db := filepath.Join(t.TempDir(), "kite.db")
+	st, err := store.Open(db)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,7 +34,7 @@ func newAccounts(t *testing.T) *accountsFixture {
 	s := New(agent.Deps{Config: cfg, Store: st, KiteDir: t.TempDir()})
 	t.Cleanup(s.Shutdown)
 	h := s.Handler()
-	return &accountsFixture{t: t, st: st, call: func(method, path, bearer, body string) *httptest.ResponseRecorder {
+	return &accountsFixture{t: t, st: st, db: db, call: func(method, path, bearer, body string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, path, strings.NewReader(body))
 		req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/140.0 Safari/537.36")
 		if bearer != "" {
