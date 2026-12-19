@@ -9,6 +9,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `kite proof approve` no longer reports an admission when the store failed to record it; the error of the move was shadowed and lost.
 - Proof admission: every task whose pair differs, better or worse, is run again and votes only when both pairs agree. Rerunning only the tasks that got worse admitted an artifact that does nothing in 16–30% of tests instead of at most 5%. Admissions now cost a little more (one more pair per improved task); verdicts gain a `better` list of tasks awaiting their second run.
 
+### Security
+
+- The `remember` tool refuses `kind: lesson` and any kind it does not advertise. With proof on, a preference or skill a run remembers is put forward for proof, and a lesson, preference or skill written by a run is left out of later prompts until it has an admitted proof (also one learned before proof was turned on). What a person writes with `kite memory` is unaffected.
+
 ## [0.3.56] - 2026-12-17
 
 ### Added

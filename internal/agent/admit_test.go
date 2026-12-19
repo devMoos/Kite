@@ -196,7 +196,8 @@ func TestBriefUsesOnlyProvenLessons(t *testing.T) {
 	ctx := context.Background()
 	ws := t.TempDir()
 	m := memory.New(st, ws, "s1")
-	if _, err := m.Remember(ctx, memory.Lesson, "Written by a person", nil); err != nil {
+	// a person writes outside a run, with no session (kite memory add)
+	if _, err := memory.New(st, ws, "").Remember(ctx, memory.Lesson, "Written by a person", nil); err != nil {
 		t.Fatal(err)
 	}
 	m.ProofOnly = true

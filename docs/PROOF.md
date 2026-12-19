@@ -18,7 +18,8 @@ From then on:
 
 - a lesson a run teaches itself is recorded as a candidate and is **not** put into later prompts;
 - a lesson you wrote yourself (`kite feedback`, `kite memory add lesson ...`) is used as before: proof is asked of what the agent concluded on its own, not of what a person told it;
-- lessons learned before you turned proof on are used as before, until you put one forward;
+- a preference or skill the agent saves with the `remember` tool is a candidate too, and the tool does not take `kind: lesson` at all;
+- lessons a run learned before you turned proof on are **not** used until one is admitted (`kite proof admit lesson:<id>` or `kite proof approve`): they are the agent's own conclusions as much as the new ones;
 - a skill is used as before until it is put forward with `kite proof admit skill:<name>`; from then on it is offered to the agent only while it is admitted as it reads now.
 
 ## Prove something

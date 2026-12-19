@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/devmoos/kite/internal/llm"
+	"github.com/devmoos/kite/internal/memory"
 	"github.com/devmoos/kite/internal/policy"
 )
 
@@ -822,6 +823,10 @@ func (remember) Run(ctx context.Context, env *Env, raw json.RawMessage) (string,
 	}
 	if strings.TrimSpace(a.Content) == "" {
 		return "", errors.New("content is empty")
+	}
+	// only the kinds the tool offers: a lesson written here would skip proof
+	if !memory.ModelMay(a.Kind) {
+		return "", fmt.Errorf("kind must be one of %s", strings.Join(memory.ModelKinds, ", "))
 	}
 	id, err := env.Memory.Remember(ctx, a.Kind, a.Content, a.Tags)
 	if err != nil {

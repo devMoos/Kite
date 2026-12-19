@@ -41,7 +41,7 @@ const (
 	Lesson     = "lesson"
 )
 
-// Valid reports whether kind is a memory kind a model may write.
+// Valid reports whether kind is a memory kind that can be stored by hand.
 func Valid(kind string) bool {
 	switch kind {
 	case Fact, Decision, Bug, Preference, Skill, Lesson:
@@ -49,6 +49,27 @@ func Valid(kind string) bool {
 	}
 	return false
 }
+
+// ModelKinds are the kinds a model may write with the remember tool. A
+// lesson is not one of them: lessons come from a run's outcome, where proof
+// can test them, and one written directly would go into every later prompt
+// without that test.
+var ModelKinds = []string{Fact, Decision, Bug, Preference, Skill}
+
+// ModelMay reports whether a model may write a memory of kind.
+func ModelMay(kind string) bool {
+	for _, k := range ModelKinds {
+		if k == kind {
+			return true
+		}
+	}
+	return false
+}
+
+// steering are the kinds that change how later runs behave (a lesson or a
+// preference goes into every prompt, a skill into the prompts it matches);
+// under ProofOnly, the ones a run wrote need an admitted proof.
+func steering(kind string) bool { return kind == Lesson || kind == Preference || kind == Skill }
 
 // Memory is the memory system for one workspace.
 type Memory struct {
@@ -65,10 +86,15 @@ func New(st *store.Store, workspace, sessionID string) *Memory {
 	return &Memory{st: st, workspace: workspace, sessionID: sessionID}
 }
 
-// Remember stores a semantic or procedural memory.
+// Remember stores a semantic or procedural memory. One written during a
+// run (with a session) is a model's: it may not be a lesson, and with
+// ProofOnly a preference or skill is put forward for proof like a lesson.
 func (m *Memory) Remember(ctx context.Context, kind, content string, tags []string) (int64, error) {
 	if !Valid(kind) {
 		return 0, fmt.Errorf("unknown memory kind %q", kind)
+	}
+	if m.sessionID != "" && !ModelMay(kind) {
+		return 0, fmt.Errorf("a run cannot remember a %s (kinds: %s)", kind, strings.Join(ModelKinds, ", "))
 	}
 	content = strings.TrimSpace(content)
 	if len(content) > 1000 {
@@ -78,7 +104,17 @@ func (m *Memory) Remember(ctx context.Context, kind, content string, tags []stri
 			content = content[:len(content)-1]
 		}
 	}
-	return m.st.AddMemory(ctx, &store.Memory{Workspace: m.workspace, Kind: kind, Content: content, Tags: tags, SessionID: m.sessionID})
+	mem := &store.Memory{Workspace: m.workspace, Kind: kind, Content: content, Tags: tags, SessionID: m.sessionID}
+	id, err := m.st.AddMemory(ctx, mem)
+	if err != nil {
+		return 0, err
+	}
+	if m.ProofOnly && m.sessionID != "" && steering(kind) {
+		if _, err := m.st.ProposeProof(ctx, m.workspace, store.ProofLesson, strconv.FormatInt(id, 10), proof.Hash([]byte(content))); err != nil {
+			return 0, err
+		}
+	}
+	return id, nil
 }
 
 // Recall searches memories and returns formatted lines.
@@ -186,6 +222,11 @@ func (m *Memory) Brief(ctx context.Context, task string) (string, []int64, error
 	if err != nil {
 		return "", nil, err
 	}
+	if m.ProofOnly {
+		if rel, err = m.proven(ctx, rel); err != nil {
+			return "", nil, err
+		}
+	}
 	if len(rel) > 0 {
 		sb.WriteString("\nRelevant project memory:\n")
 		for _, r := range rel {
@@ -208,9 +249,11 @@ func (m *Memory) Brief(ctx context.Context, task string) (string, []int64, error
 	return sb.String(), used, nil
 }
 
-// proven leaves out the lessons that were put forward for proof and are not
-// admitted as they stand. A lesson that was never put forward (one a person
-// wrote, or one from before proof was turned on) stays.
+// proven leaves out the lessons, preferences and skills that are not
+// admitted as they stand. One a run wrote (it has a session) counts as
+// unproven until it has an admitted proof, put forward or not: a model
+// could otherwise write past proof. One a person wrote, with no session,
+// stays unless it was put forward and not admitted. Other kinds pass.
 func (m *Memory) proven(ctx context.Context, lessons []store.Memory) ([]store.Memory, error) {
 	all, err := m.st.ListProofs(ctx, m.workspace)
 	if err != nil {
@@ -225,7 +268,12 @@ func (m *Memory) proven(ctx context.Context, lessons []store.Memory) ([]store.Me
 	out := lessons[:0:0]
 	for _, l := range lessons {
 		p, put := standing[strconv.FormatInt(l.ID, 10)]
-		if !put || (proof.Served(p.State) && p.ContentHash == proof.Hash([]byte(l.Content))) {
+		switch {
+		case !steering(l.Kind):
+			out = append(out, l)
+		case put && proof.Served(p.State) && p.ContentHash == proof.Hash([]byte(l.Content)):
+			out = append(out, l)
+		case !put && l.SessionID == "":
 			out = append(out, l)
 		}
 	}
