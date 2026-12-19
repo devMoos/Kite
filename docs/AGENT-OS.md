@@ -52,7 +52,7 @@ This is *structural* verification of the controller. It does not prove the model
 - Project notes (`KITE.md`, `AGENTS.md`, `.kite/memory.md`) are read into the prompt.
 
 **5. Scheduler.** Picks one of four workflows:
-- `direct` for questions (no verification);
+- `direct` for questions (no verification, unless the answer changed files: then they are verified);
 - `single`: one agent with verification;
 - `parallel`: the spec has two or more independent investigations, so read-only subagents research first and one agent implements;
 - `parallel_edit`: the spec has two or more independent edits with separate file sets, so writer subagents implement them at once (item 9).

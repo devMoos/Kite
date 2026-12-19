@@ -169,6 +169,8 @@ type Agent struct {
 	systemPersona string
 	// promptStarted is set once the session has a system prompt
 	promptStarted bool
+	// runVersion is the version of the changes when the task started
+	runVersion int
 	// the last failing tool call and how often it came back unchanged
 	failMu sync.Mutex
 	// deniedCalls are the calls (tool and arguments) turned down in the
@@ -808,6 +810,7 @@ func (a *Agent) resetRunState(ctx context.Context) {
 	a.failures, a.denials = 0, 0
 	a.toolErrors = nil
 	a.verifiedVersion = -1
+	a.runVersion = a.env.Changes.Version
 	a.verifyFailed = false
 	a.verifiedReal = false
 	a.lastVerify = ""
@@ -1026,6 +1029,12 @@ func (a *Agent) run(ctx context.Context, input string) (*Result, error) {
 				a.to(StateExecute, "model answered without tools")
 			}
 			res.Final = msg.Content
+			if !plan.Verify && plan.Workflow == WorkflowDirect && a.cfg.Agent.AutoVerify && a.env.Changes.Version != a.runVersion {
+				// a short question that ended up writing files is no longer
+				// one: what it changed is verified like any other change
+				plan.Verify = true
+				a.emit("schedule", map[string]any{"workflow": plan.Workflow, "reason": "the answer changed files: verifying them", "verify": true, "foresight": plan.Foresight})
+			}
 			if plan.Verify && !a.opts.NoVerify && a.needsVerify() {
 				a.to(StateVerify, "model reports completion")
 				rep := a.verify(ctx)

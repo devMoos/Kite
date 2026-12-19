@@ -38,7 +38,7 @@ Kite is one Go binary (`cmd/kite`) with no cgo. It builds for Linux, Windows and
 
    Postconditions are written in a small check language: `command:`, `file_exists:`, `file_absent:`, `file_contains:path::text`, `file_not_contains:` and `manual:`. `sanitizeConditions` drops anything malformed. If the model fails, `heuristicSpec` produces a spec from the task and the project's verify commands. The spec is stored on the session and rendered as Prolog-style clauses (`Spec.Formal`).
 4. **Schedule.** `SchedulePlan` picks a workflow:
-   - **direct**: a question; no verification.
+   - **direct**: a question; no verification, unless the answer changed files, which are then verified.
    - **single**: one agent; verification on.
    - **parallel**: two or more independent subtasks. Read-only subagents run first, each with its own context and child session, at most four at once. Their findings seed the main agent.
 5. **State machine.** The run is a finite-state machine: `compile → plan → execute ⇄ verify → repair → done | unverified | failed | cancelled`. The only edge into `done` leaves `verify`, and it is taken only when at least one check ran and none failed. A run that ends with nothing checked (a question, a project with no tests and no postconditions, verification switched off) ends `unverified`. `ValidateGraph` refuses a transition table with any other edge into `done`. The trajectory check at the end of the run decides the stored outcome: a `done` that broke an invariant is stored and reported as `failed`.
