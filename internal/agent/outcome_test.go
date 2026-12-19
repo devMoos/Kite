@@ -250,7 +250,7 @@ func TestVerifyCommandsPassTheGate(t *testing.T) {
 	ctx := context.Background()
 	sink := &recordingSink{}
 	a, err := New(ctx, Deps{Config: testConfig(srv.URL), Store: st, Sink: sink.add}, ws, "full",
-		Options{Mode: "auto", Invariants: []string{"no_command:ran.marker"}})
+		Options{Mode: "auto", Invariants: []string{"no_command:echo"}})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -6,12 +6,14 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
 
 	"github.com/devmoos/kite/internal/logic"
+	"github.com/devmoos/kite/internal/policy"
 	"github.com/devmoos/kite/internal/store"
 )
 
@@ -88,7 +90,7 @@ func invariantRules(invs []string) ([]logic.Rule, []string) {
 			onlyWrite = append(onlyWrite, strings.TrimSpace(m[2]))
 			fmt.Fprintf(&src, "write_allowed(P) :- wrote(_, P), glob(P, %s).\n", arg)
 		case m[1] == "no_command":
-			fmt.Fprintf(&src, "violation(%s, C) :- ran(_, C), contains(C, %s).\n", name, arg)
+			fmt.Fprintf(&src, "violation(%s, C) :- ran(Id, C), command_word(Id, %s).\n", name, strconv.Quote(strings.Join(strings.Fields(m[2]), " ")))
 		}
 		kept = append(kept, inv)
 	}
@@ -276,7 +278,7 @@ func (t *Trajectory) Observe(typ string, data map[string]any) {
 			db.Add("protected", str(p))
 		}
 		if c := str(d["command"]); c != "" {
-			db.Add("command", id, c)
+			addCommand(db, id, c)
 		}
 		if u := str(d["url"]); u != "" {
 			db.Add("url", id, u)
@@ -379,7 +381,7 @@ func (t *Trajectory) WouldViolate(tool, kind string, paths, outside, protected [
 		db.Add("protected", p)
 	}
 	if command != "" {
-		db.Add("command", id, command)
+		addCommand(db, id, command)
 	}
 	if url != "" {
 		db.Add("url", id, url)
@@ -501,4 +503,65 @@ func str(v any) string {
 func list(v any) []any {
 	l, _ := v.([]any)
 	return l
+}
+
+// addCommand records a shell command, the commands in it as whole words,
+// and whether it reaches the network.
+func addCommand(db *logic.DB, id, c string) {
+	db.Add("command", id, c)
+	words, network := commandWords(c)
+	for _, w := range words {
+		db.Add("command_word", id, w)
+	}
+	if network {
+		db.Add("net_command", id)
+	}
+}
+
+// commandRunners run the command that follows them; the word after them
+// (and their flags) is the one that runs.
+var commandRunners = map[string]bool{"sudo": true, "doas": true, "env": true, "nohup": true, "time": true, "nice": true, "exec": true, "command": true, "xargs": true}
+
+// networkCommands reach the network whatever their arguments; the map's
+// value lists the subcommands that do when only some do.
+var networkCommands = map[string][]string{
+	"curl": nil, "wget": nil, "nc": nil, "ncat": nil, "netcat": nil, "ssh": nil, "scp": nil, "sftp": nil, "rsync": nil, "telnet": nil, "ftp": nil,
+	"git": {"clone", "fetch", "push", "pull", "ls-remote"},
+	"pip": {"install", "download"}, "pip3": {"install", "download"},
+	"npm": {"install", "i", "ci", "add", "publish"}, "yarn": {"install", "add"}, "pnpm": {"install", "i", "add"},
+}
+
+// commandWords lists the commands a shell line runs, as whole words: each
+// program's name ("rm" for /bin/rm or sudo rm) and the name with its
+// subcommand ("git push"). network is true when one of them reaches the
+// network. A substring match would find "rm" in "format".
+func commandWords(line string) (words []string, network bool) {
+	for _, seg := range policy.ParseShell(line).Segments {
+		w := seg.Words
+		for len(w) > 0 && commandRunners[policy.CommandName(w[0])] {
+			w = w[1:]
+			for len(w) > 0 && (strings.HasPrefix(w[0], "-") || strings.Contains(w[0], "=")) {
+				w = w[1:]
+			}
+		}
+		if len(w) == 0 {
+			continue
+		}
+		name := policy.CommandName(w[0])
+		words = append(words, name)
+		sub := ""
+		for _, arg := range w[1:] {
+			if !strings.HasPrefix(arg, "-") {
+				sub = arg
+				break
+			}
+		}
+		if sub != "" {
+			words = append(words, name+" "+sub)
+		}
+		if subs, ok := networkCommands[name]; ok && (subs == nil || slices.Contains(subs, sub)) {
+			network = true
+		}
+	}
+	return words, network
 }

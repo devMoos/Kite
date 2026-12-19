@@ -149,7 +149,7 @@ var apiSchemas = map[string]any{
 		"workspace": prop("string", "An existing directory inside server.workspace_roots."), "task": prop("string", "Start this task right away."),
 		"mode": prop("string", ""), "permission": prop("string", ""), "model": prop("string", "Model alias to pin."),
 		"budget_usd": prop("number", "Per-task budget; 0 means the configured default."), "no_verify": prop("boolean", ""), "off_peak": prop("boolean", ""),
-		"invariants": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "no_write:<glob>, only_write:<glob>, no_command:<text>, no_network."},
+		"invariants": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "no_write:<glob>, only_write:<glob>, no_command:<command>, no_network."},
 	}),
 	"Message": object([]string{"content"}, map[string]any{"content": prop("string", "")}),
 	"Approval": object([]string{"id"}, map[string]any{

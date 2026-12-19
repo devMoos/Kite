@@ -35,7 +35,7 @@ var tools = []map[string]any{
 			"permission":   map[string]any{"type": "string", "enum": []string{"read-only", "workspace-write", "full"}, "description": "what the agent may do (default: Kite's policy; capped by server.max_permission)"},
 			"mode":         str("optional mode, e.g. plan or code"),
 			"budget_usd":   num("number", "spending limit for this task in US dollars (default: Kite's budget)"),
-			"invariants":   map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "guardrails: no_write:<glob>, only_write:<glob>, no_command:<text>, no_network"},
+			"invariants":   map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "guardrails: no_write:<glob>, only_write:<glob>, no_command:<command>, no_network"},
 			"wait_seconds": wait("60"),
 		}, "workspace", "task"),
 		"annotations": annotations("Run a Kite task", false, true, false),

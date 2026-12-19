@@ -26,7 +26,7 @@ The upgrade document describes Kite as an *Agent OS*: a compiler, runtime and ve
 
 If the model's answer is not a usable spec, it is asked once more with the mistake named; after a second failure a heuristic spec is built from the task and the project's verify commands, and a `warning` says so.
 
-Preconditions are checked before any edit (`precheck` event). A failing one stops the run before the first edit: with a person present Kite asks "Stop" or "Continue anyway"; without one, a critical task stops and an ordinary task goes on with the agent told that the premise may be wrong. Invariants (`no_write:<glob>`, `only_write:<glob>`, `no_command:<text>`, `no_network`) come from the compiler and from plain phrases in the task ("do not touch the tests"); they are enforced at run time, see item 6.
+Preconditions are checked before any edit (`precheck` event). A failing one stops the run before the first edit: with a person present Kite asks "Stop" or "Continue anyway"; without one, a critical task stops and an ordinary task goes on with the agent told that the premise may be wrong. Invariants (`no_write:<glob>`, `only_write:<glob>`, `no_command:<command>`, a command name such as `rm` or `git push` matched as whole words, `no_network`, which also counts shell commands such as `curl` or `git push`) come from the compiler and from plain phrases in the task ("do not touch the tests"); they are enforced at run time, see item 6.
 
 Postconditions use a small, machine-checkable language: `command:`, `file_exists:`, `file_absent:`, `file_contains:`, `file_not_contains:` and `manual:`. The verifier executes them. Malformed conditions are dropped. `Spec.Formal()` renders the spec as Prolog-style clauses so a person can read it.
 

@@ -294,7 +294,7 @@ type createReq struct {
 	NoVerify   bool    `json:"no_verify"`
 	OffPeak    bool    `json:"off_peak"`
 	// Invariants are guardrails for the whole run: no_write:<glob>,
-	// only_write:<glob>, no_command:<text>, no_network.
+	// only_write:<glob>, no_command:<command>, no_network.
 	Invariants []string `json:"invariants"`
 }
 
@@ -354,7 +354,7 @@ func (s *Server) launch(ctx context.Context, req createReq, keyID string) (*run,
 	}
 	for _, inv := range req.Invariants {
 		if !agent.ValidInvariant(inv) {
-			return fail(400, "invalid invariant %q: use no_write:<glob>, only_write:<glob>, no_command:<text> or no_network", inv)
+			return fail(400, "invalid invariant %q: use no_write:<glob>, only_write:<glob>, no_command:<command> or no_network", inv)
 		}
 	}
 	rn := &run{approvals: map[string]chan agent.Approval{}, pending: map[string]agent.ApprovalRequest{}}

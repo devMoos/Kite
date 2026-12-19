@@ -152,7 +152,7 @@ Only use commands that obviously exist in this project. Paths are relative to th
 "parallel_edits": only when the change splits into 2-4 independent edits whose file sets do not overlap; "files" are globs
 (e.g. "src/api/**"), "after" lists the 0-based indexes of edits that must finish first. Empty for small or tightly coupled changes.
 "invariants": rules that must hold for the whole run, only when the user states or clearly implies them. Forms:
-"no_write:<glob>", "only_write:<glob>", "no_command:<text>", "no_network". Example: "do not touch the tests" → "no_write:tests/**".
+"no_write:<glob>", "only_write:<glob>", "no_command:<command>", "no_network". Example: "do not touch the tests" → "no_write:tests/**".
 "risky_actions": actions in this task that could destroy data, touch secrets, use the network or affect production.
 Keep every list short (max 6 items).`
 

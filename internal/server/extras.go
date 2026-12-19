@@ -373,7 +373,7 @@ func (s *Server) addGuard(w http.ResponseWriter, r *http.Request) {
 	}
 	req.Invariant = strings.TrimSpace(req.Invariant)
 	if req.Workspace == "" || !agent.ValidInvariant(req.Invariant) {
-		writeErr(w, 400, "workspace and a valid invariant are required: no_write:<glob>, only_write:<glob>, no_command:<text> or no_network")
+		writeErr(w, 400, "workspace and a valid invariant are required: no_write:<glob>, only_write:<glob>, no_command:<command> or no_network")
 		return
 	}
 	if err := s.checkWorkspace(req.Workspace); err != nil {
@@ -457,7 +457,7 @@ func (s *Server) whatIf(w http.ResponseWriter, r *http.Request) {
 	for i, inv := range req.Invariants {
 		req.Invariants[i] = strings.TrimSpace(inv)
 		if !agent.ValidInvariant(req.Invariants[i]) {
-			writeErr(w, 400, fmt.Sprintf("invalid invariant %q: use no_write:<glob>, only_write:<glob>, no_command:<text> or no_network", inv))
+			writeErr(w, 400, fmt.Sprintf("invalid invariant %q: use no_write:<glob>, only_write:<glob>, no_command:<command> or no_network", inv))
 			return
 		}
 	}
