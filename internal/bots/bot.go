@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"log"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -55,6 +56,8 @@ type Message struct {
 	Mentioned bool
 	// ReplyToBot is a reply to one of the bot's own messages.
 	ReplyToBot bool
+	// GuildID is the Discord server a channel message came from.
+	GuildID string
 }
 
 // Button is an inline button; Data comes back in a Message when pressed.
@@ -91,12 +94,14 @@ type Bot struct {
 	pre   string // what a command starts with in this chat
 	allow map[string]bool
 
-	mu      sync.Mutex
-	owner   map[string]string    // session -> chat that started it
-	last    map[string]string    // chat -> its latest session
-	shown   map[string]bool      // approval ids already posted
-	buttons map[string]buttonRef // token -> what a button answers
-	waiting map[string]buttonRef // chat -> the question its next text answers
+	mu    sync.Mutex
+	owner map[string]string // session -> chat that started it
+	last  map[string]string // chat -> its latest session
+	// secretNos number the secrets named in approvals
+	secretNos map[string]int
+	shown     map[string]bool      // approval ids already posted
+	buttons   map[string]buttonRef // token -> what a button answers
+	waiting   map[string]buttonRef // chat -> the question its next text answers
 }
 
 type buttonRef struct {
@@ -161,7 +166,26 @@ const help = `Kite runs tasks in your projects.
 
 When a task needs your approval, it asks here with buttons. When it asks a question, reply with your answer. A plain message after a task has finished continues it.`
 
+// placeAllowed reports whether the bot listens where a message came from:
+// direct messages always; a channel unless dm_only is set, and only one on
+// the channels and guilds lists when they are set.
+func (b *Bot) placeAllowed(m Message) bool {
+	if m.Direct {
+		return true
+	}
+	if b.cfg.DMOnly {
+		return false
+	}
+	if len(b.cfg.Channels) > 0 && !slices.Contains(b.cfg.Channels, m.ChatID) {
+		return false
+	}
+	return len(b.cfg.Guilds) == 0 || m.GuildID == "" || slices.Contains(b.cfg.Guilds, m.GuildID)
+}
+
 func (b *Bot) handle(ctx context.Context, m Message) {
+	if !b.placeAllowed(m) {
+		return
+	}
 	text := strings.TrimSpace(m.Text)
 	command := strings.HasPrefix(text, "/") || b.pre != "/" && strings.HasPrefix(text, b.pre)
 	// In a channel, the bot answers only what is meant for it: a command, a
@@ -336,6 +360,22 @@ func (b *Bot) say(ctx context.Context, chat, text string) {
 	}
 }
 
+// secretNumber stands for a secret's name in a chat: "secret #n", the same
+// number for the same name while the bot runs.
+func (b *Bot) secretNumber(name string) string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.secretNos == nil {
+		b.secretNos = map[string]int{}
+	}
+	n, ok := b.secretNos[name]
+	if !ok {
+		n = len(b.secretNos) + 1
+		b.secretNos[name] = n
+	}
+	return "#" + strconv.Itoa(n)
+}
+
 // notify turns a server notification into a chat message for the chat that
 // started the run, or for notify_chat.
 func (b *Bot) notify(ctx context.Context, ev agent.Event) {
@@ -347,6 +387,9 @@ func (b *Bot) notify(ctx context.Context, ev agent.Event) {
 	chat := b.cfg.NotifyChat
 	if mine || chat == "" || ev.Type != "notification" {
 		return // the bot's own runs are followed by watch
+	}
+	if len(b.cfg.Channels) > 0 && !slices.Contains(b.cfg.Channels, chat) {
+		return // notify_chat is outside the channels the bot may post in
 	}
 	switch kind {
 	case "approval":
@@ -434,7 +477,9 @@ func (b *Bot) showPending(ctx context.Context, chat, session, title string) {
 		} else {
 			what := p.Action.Summary
 			if p.Secret != "" {
-				what = "use secret " + p.Secret + " for " + p.Target
+				// a chat is read by more than the person who answers: the
+				// secret's name stays out of it (and out of its history)
+				what = "use secret " + b.secretNumber(p.Secret) + " for " + p.Target
 			}
 			text = head + "Approval needed: " + what
 			if p.Reason != "" {

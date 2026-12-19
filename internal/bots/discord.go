@@ -338,7 +338,7 @@ func (d *Discord) event(kind string, raw json.RawMessage) (Message, bool) {
 			return Message{}, false
 		}
 		return Message{ChatID: m.ChannelID, UserID: m.Author.ID, UserName: m.Author.Username, Text: text,
-			Direct: m.GuildID == "", Mentioned: mentioned, ReplyToBot: self != "" && m.Replied != nil && m.Replied.Author.ID == self}, true
+			Direct: m.GuildID == "", GuildID: m.GuildID, Mentioned: mentioned, ReplyToBot: self != "" && m.Replied != nil && m.Replied.Author.ID == self}, true
 	case "INTERACTION_CREATE":
 		var in struct {
 			ID        string `json:"id"`

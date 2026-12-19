@@ -455,6 +455,13 @@ type Bot struct {
 	// did not start (scheduled, webhook, dashboard): approvals, finished and
 	// failed runs.
 	NotifyChat string `yaml:"notify_chat,omitempty"`
+	// Channels, when set, are the only channels or groups (by ID) the bot
+	// listens and posts in; direct messages are not affected.
+	Channels []string `yaml:"channels,omitempty"`
+	// Guilds, for Discord, are the only servers (by ID) the bot listens in.
+	Guilds []string `yaml:"guilds,omitempty"`
+	// DMOnly keeps the bot to direct messages: it ignores every channel.
+	DMOnly bool `yaml:"dm_only,omitempty"`
 }
 
 // Updates controls the check for a newer Kite release.

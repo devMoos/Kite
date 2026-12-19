@@ -47,6 +47,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A valid API key or sign-in token is served from an address that is locked out for bad keys; only invalid attempts get `429`.
 - Eval `max_repeats` counts a tool called again right after itself with the same (normalised) arguments, instead of matching the text of a warning.
 
+### Added
+
+- Bot `channels`, `guilds` (Discord) and `dm_only` limit where a bot listens and posts; approvals in a chat name a secret only by number.
+
 ## [0.3.56] - 2026-12-17
 
 ### Added

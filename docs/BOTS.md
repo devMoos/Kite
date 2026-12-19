@@ -23,7 +23,11 @@ A bot lets you start Kite tasks from a chat, answer their approvals with a butto
        permission: workspace-write   # read-only (default) or workspace-write
        budget_usd: 1                 # per run (default 1)
        notify_chat: "123456789"      # optional: also report runs started elsewhere
+       channels: ["-1001234567890"]  # optional: the only groups/channels it listens and posts in
+       dm_only: false                # optional: true ignores every group and channel
    ```
+
+   On Discord, `guilds: ["<server id>"]` also limits the servers it listens in. Direct messages are not limited by `channels` or `guilds`. `notify_chat` gets nothing when it is not on `channels`.
 
    You don't know your user ID yet? Leave `allowed` with any value, start `kite serve`, and write to the bot in a direct message. It answers with your ID (in a channel it does not answer strangers at all).
 
@@ -31,7 +35,7 @@ A bot lets you start Kite tasks from a chat, answer their approvals with a butto
 
 ## Channels and direct messages
 
-In a channel or group, the bot reacts only to what is meant for it: a command (`/run`, or `!run` on Discord and Slack), a message that mentions it, or a reply to one of its own messages. Everything else said there is ignored. Someone who is not in `allowed` gets no answer in a channel, so nobody else there learns who may use the bot or anyone's user ID. A plain message that continues a finished task or answers the task's question is taken only in a direct message or as a reply to the bot's message; a mention with plain text gets the help.
+In a channel or group, the bot reacts only to what is meant for it: a command (`/run`, or `!run` on Discord and Slack), a message that mentions it, or a reply to one of its own messages. Everything else said there is ignored. Someone who is not in `allowed` gets no answer in a channel, so nobody else there learns who may use the bot or anyone's user ID. A plain message that continues a finished task or answers the task's question is taken only in a direct message or as a reply to the bot's message; a mention with plain text gets the help. An approval that uses a secret names it only by number (`use secret #1 for shell:curl`): everyone in the chat, and its history, would otherwise see the secret's name.
 
 ## Checking a bot
 
