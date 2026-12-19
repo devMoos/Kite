@@ -20,14 +20,20 @@ func TestMachineArguments(t *testing.T) {
 		t.Fatalf("a workspace without a session: %s", other)
 	}
 
-	create := strings.Join(e.boxCreateArgs(name), " ")
-	for _, want := range []string{"run -d --name " + name, "-v " + ws.Root + ":" + ws.Root, "--network none", "--cap-drop NET_RAW", "--cap-drop MKNOD", "--memory 2g", "--cpus 1.5", "--label " + boxLabel, " img sleep infinity"} {
+	stubBoxNetwork(t, nil)
+	created, err := e.boxCreateArgs(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	create := strings.Join(created, " ")
+	for _, want := range []string{"run -d --name " + name, "-v " + ws.Root + ":" + ws.Root, "--network none", "--cap-drop ALL", "--memory 2g", "--cpus 1.5", "--label " + boxLabel, " img sleep infinity"} {
 		if !strings.Contains(create, want) {
 			t.Fatalf("%q is not in: %s", want, create)
 		}
 	}
 	e.AllowNetwork = true
-	if with := strings.Join(e.boxCreateArgs(name), " "); strings.Contains(with, "--network none") || !strings.Contains(with, "--network ") {
+	withArgs, _ := e.boxCreateArgs(name)
+	if with := strings.Join(withArgs, " "); strings.Contains(with, "--network none") || !strings.Contains(with, "--network ") {
 		t.Fatalf("a session with a network is not on one: %s", with)
 	}
 

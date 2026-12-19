@@ -52,6 +52,11 @@ type Executor struct {
 	// BoxImage, BoxMemory and BoxCPUs are the image the machine is made
 	// from and its limits (as docker run takes them; empty: no limit).
 	BoxImage, BoxMemory, BoxCPUs string
+	// BoxUserNS is passed to docker run --userns (sandbox.container.userns).
+	BoxUserNS string
+	// BoxNoSudo makes the machine with no-new-privileges, which takes sudo
+	// away from the agent (sandbox.container.no_sudo).
+	BoxNoSudo bool
 
 	planOnce sync.Once
 	planned  IsolationPlan

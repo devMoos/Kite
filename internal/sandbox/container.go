@@ -142,27 +142,47 @@ func boxDo(timeout time.Duration, args ...string) (string, error) {
 	return strings.TrimSpace(string(out)), err
 }
 
+// boxCaps are the only capabilities root keeps in a machine: what sudo
+// apt-get (and the setup that makes the agent's account) needs, and no
+// more. CHOWN, DAC_OVERRIDE and FOWNER let dpkg put files in place and
+// own them; FSETID keeps the set-id bits of what it installs; SETUID and
+// SETGID let sudo become root and apt drop to its _apt user; KILL lets
+// Kite stop a command the agent's user started; AUDIT_WRITE lets sudo log
+// through PAM. Everything else, raw packets and device nodes among it, is
+// gone.
+var boxCaps = []string{"CHOWN", "DAC_OVERRIDE", "FOWNER", "FSETID", "SETUID", "SETGID", "KILL", "AUDIT_WRITE"}
+
 // boxCreateArgs are the arguments that make the machine of e.
-func (e *Executor) boxCreateArgs(name string) []string {
+func (e *Executor) boxCreateArgs(name string) ([]string, error) {
 	root := e.Workspace.Root
 	image := e.BoxImage
 	if image == "" {
 		image = DefaultBoxImage
 	}
 	args := []string{"run", "-d", "--name", name, "--hostname", name, "--label", boxLabel, "--label", "kite.workspace=" + root,
-		"--init", "-v", root + ":" + root, "-w", root, "--pids-limit", "2048",
-		// root in the machine is the agent's to use (sudo), but not with
-		// what reaches past it: no raw packets (spoofing on the bridge the
-		// machines share) and no device nodes
-		"--cap-drop", "NET_RAW", "--cap-drop", "MKNOD"}
-	args = append(args, "--network", e.boxNetwork())
+		"--init", "-v", root + ":" + root, "-w", root, "--pids-limit", "2048", "--cap-drop", "ALL"}
+	for _, c := range boxCaps {
+		args = append(args, "--cap-add", c)
+	}
+	if e.BoxNoSudo {
+		// set-id programs, sudo among them, no longer raise privileges
+		args = append(args, "--security-opt", "no-new-privileges")
+	}
+	if e.BoxUserNS != "" {
+		args = append(args, "--userns", e.BoxUserNS)
+	}
+	network, err := e.boxNetwork()
+	if err != nil {
+		return nil, err
+	}
+	args = append(args, "--network", network)
 	if e.BoxMemory != "" {
 		args = append(args, "--memory", e.BoxMemory)
 	}
 	if e.BoxCPUs != "" {
 		args = append(args, "--cpus", e.BoxCPUs)
 	}
-	return append(args, image, "sleep", "infinity")
+	return append(args, image, "sleep", "infinity"), nil
 }
 
 // BoxNetwork is the network machines with network access are put on. On it
@@ -170,35 +190,53 @@ func (e *Executor) boxCreateArgs(name string) []string {
 // cloud's metadata address to it.
 const BoxNetwork = "kite-boxes"
 
-var boxNetOnce sync.Once
-var boxNetOK bool
+var (
+	boxNetMu sync.Mutex
+	boxNetOK bool
+)
 
-// boxNetwork is the network the machine of e belongs on: none, the network
-// of the machines, or (where that one cannot be made) the default one.
-func (e *Executor) boxNetwork() string {
+// ensureBoxNetwork makes the network of the machines if it is not there.
+// A variable, so a test can stand in for Docker.
+var ensureBoxNetwork = func() error {
+	if _, err := boxDo(20*time.Second, "network", "inspect", BoxNetwork); err == nil {
+		return nil
+	}
+	out, err := boxDo(time.Minute, "network", "create", "--label", boxLabel,
+		"-o", "com.docker.network.bridge.enable_icc=false", BoxNetwork)
+	if err != nil {
+		return fmt.Errorf("make the network %s for the machines: %s", BoxNetwork, firstLine(out))
+	}
+	return nil
+}
+
+// boxNetwork is the network the machine of e belongs on: none, or the
+// network of the machines. Where that one cannot be made there is no
+// machine with a network: the default bridge lets machines reach each
+// other and the cloud's metadata address. Only success is remembered, so
+// a network that could not be made is tried again next time.
+func (e *Executor) boxNetwork() (string, error) {
 	if !e.AllowNetwork {
-		return "none"
+		return "none", nil
 	}
-	boxNetOnce.Do(func() {
-		if _, err := boxDo(20*time.Second, "network", "inspect", BoxNetwork); err == nil {
-			boxNetOK = true
-			return
+	boxNetMu.Lock()
+	defer boxNetMu.Unlock()
+	if !boxNetOK {
+		if err := ensureBoxNetwork(); err != nil {
+			return "", err
 		}
-		_, err := boxDo(time.Minute, "network", "create", "--label", boxLabel,
-			"-o", "com.docker.network.bridge.enable_icc=false", BoxNetwork)
-		boxNetOK = err == nil
-	})
-	if boxNetOK {
-		return BoxNetwork
+		boxNetOK = true
 	}
-	return "bridge"
+	return BoxNetwork, nil
 }
 
 // boxSyncNetwork puts a machine that exists on the network e asks for. A
 // machine keeps the network it was made with, so one made while the network
 // was allowed would keep it after the permission is taken back.
 func (e *Executor) boxSyncNetwork(name string) error {
-	want := e.boxNetwork()
+	want, err := e.boxNetwork()
+	if err != nil {
+		return err
+	}
 	out, err := boxDo(20*time.Second, "inspect", "-f", "{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}", name)
 	if err != nil {
 		return nil // judged when the command runs
@@ -242,7 +280,11 @@ func (e *Executor) ensureBox() (string, error) {
 	switch {
 	case err != nil:
 		// no such machine: make it (the first one also pulls the image)
-		if out, err := boxDo(10*time.Minute, e.boxCreateArgs(name)...); err != nil {
+		args, err := e.boxCreateArgs(name)
+		if err != nil {
+			return "", err
+		}
+		if out, err := boxDo(10*time.Minute, args...); err != nil {
 			return "", fmt.Errorf("start the machine of this session: %s", firstLine(out))
 		}
 		if out, err := boxDo(time.Minute, "exec", "-u", "0", name, "sh", "-c", boxSetup, "sh", strconv.Itoa(os.Getuid()), strconv.Itoa(os.Getgid())); err != nil {

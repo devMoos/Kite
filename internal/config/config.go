@@ -128,6 +128,20 @@ type Sandbox struct {
 	CPUs   string `yaml:"cpus,omitempty"`
 	// Writable extra directories inside the sandbox (e.g. build caches). ~ is expanded.
 	Writable []string `yaml:"writable,omitempty"`
+	// Container tunes container isolation further.
+	Container Container `yaml:"container,omitempty"`
+}
+
+// Container are further settings of container isolation.
+type Container struct {
+	// UserNS is passed to docker run --userns ("host", or a mode of
+	// Podman such as "keep-id"); empty: the daemon's default.
+	UserNS string `yaml:"userns,omitempty"`
+	// NoSudo starts machines with no-new-privileges: set-id programs no
+	// longer raise privileges, so the agent cannot use sudo to install
+	// what a task needs. Off by default because that is what machines are
+	// for; turn it on where nothing has to be installed.
+	NoSudo bool `yaml:"no_sudo,omitempty"`
 }
 
 // Agent tunes the orchestrator loop.

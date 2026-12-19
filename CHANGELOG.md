@@ -15,6 +15,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Proof fails closed: a learned lesson and its proof row are written in one transaction; when the run's proof check fails, no admitted lesson or skill is served that run (with a warning); when the proofs cannot be read, only built-in skills are offered; and the check runs before the system prompt is built, so a skill it sets aside is not listed.
 - Webhooks: a replayed delivery is recognised by its body and the MAC Kite verified, not by the raw signature header, so a GitHub delivery resent with the hex in capitals under a new delivery ID no longer starts a second run. Seen deliveries are kept in the database for 7 days and survive a restart.
 - Sign-in lockouts: wrong passwords are counted per account and address as well as per account, and an address with no failures of its own passes the account limit, so failing on purpose no longer locks the owner out. Lockouts are audited; `kite users unlock <email>` and `POST /users/{id}/unlock` end one at once.
+- Container isolation: machines start with `--cap-drop ALL` and get back only what sudo apt-get needs (CHOWN, DAC_OVERRIDE, FOWNER, FSETID, SETUID, SETGID, KILL, AUDIT_WRITE). New settings `sandbox.container.userns` (passed to `--userns`) and `sandbox.container.no_sudo` (adds `no-new-privileges`, which takes sudo away). When the `kite-boxes` network cannot be made, a machine with network access is refused instead of being put on the default bridge, and the failure is tried again next time.
 
 ### Changed
 
