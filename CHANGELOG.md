@@ -18,6 +18,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - One broken app manifest no longer fails `GET /plugins` (500) or `kite plugin list`: it is left out and reported in `errors`.
 - A tool whose name is taken (an app's or a connection's) is refused with a warning instead of silently replacing the one already registered.
 - `kite mcp` runs at most 8 tool calls at once and stops a request on `notifications/cancelled`.
+- Discord and Slack event streams go through `HTTPS_PROXY` with an HTTP CONNECT tunnel; a masked frame from the server is refused.
 
 ### Security
 

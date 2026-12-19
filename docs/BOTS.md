@@ -102,6 +102,6 @@ When a task wants to do something the policy marks "ask", the bot posts it with 
 - **No surprise runs.** Messages sent while `kite serve` was stopped are skipped when it starts.
 - **No public address.** Telegram is asked by long polling; Discord and Slack are reached over a connection Kite opens. Nothing connects to Kite.
 - **Other bots are ignored,** and so are edited messages. On Discord and Slack nothing in a message the bot posts can mention people or be read as a link or formatting: on Slack `&`, `<` and `>` are sent escaped, so `<!channel>` arrives as text.
-- **No proxy.** The Discord and Slack connections go straight out; an HTTP proxy from the environment is not used for them.
+- **Proxy.** The Discord and Slack event streams use `HTTPS_PROXY` (and `NO_PROXY`) like the rest of Kite, through an HTTP CONNECT tunnel; user and password in the proxy address are sent as Basic auth. A frame from the service that is masked, which RFC 6455 forbids, closes the connection.
 
 The chat is as trusted as the people in `allowed`. Anyone holding one of those accounts can run tasks in your projects within these limits.

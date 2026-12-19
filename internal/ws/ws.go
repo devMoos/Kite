@@ -89,12 +89,10 @@ func Dial(ctx context.Context, address string, header http.Header) (*Conn, error
 	if !ok {
 		deadline = time.Now().Add(30 * time.Second)
 	}
-	var d net.Dialer
-	nc, err := d.DialContext(ctx, "tcp", host)
+	nc, err := dialVia(ctx, u, host, deadline)
 	if err != nil {
 		return nil, fmt.Errorf("websocket: %v", err)
 	}
-	_ = nc.SetDeadline(deadline)
 	if secure {
 		tc := tls.Client(nc, &tls.Config{ServerName: u.Hostname(), NextProtos: []string{"http/1.1"}, MinVersion: tls.VersionTLS12})
 		if err := tc.HandshakeContext(ctx); err != nil {
@@ -143,6 +141,77 @@ func Dial(ctx context.Context, address string, header http.Header) (*Conn, error
 	}
 	_ = nc.SetDeadline(time.Time{})
 	return &Conn{c: nc, br: br, client: true}, nil
+}
+
+// Proxy picks the proxy for an address, as HTTPS_PROXY, HTTP_PROXY and
+// NO_PROXY say. A variable so tests can point it elsewhere: the standard
+// function reads the environment only once.
+var Proxy = http.ProxyFromEnvironment
+
+// dialVia opens a TCP connection to host, through an HTTP CONNECT tunnel when
+// a proxy is set: a bot behind a company proxy otherwise cannot reach the
+// chat service at all, while its plain HTTPS calls already go through.
+func dialVia(ctx context.Context, u *url.URL, host string, deadline time.Time) (net.Conn, error) {
+	scheme := map[bool]string{true: "https", false: "http"}[u.Scheme == "wss" || u.Scheme == "https"]
+	pu, err := Proxy(&http.Request{URL: &url.URL{Scheme: scheme, Host: host}})
+	if err != nil {
+		return nil, err
+	}
+	var d net.Dialer
+	if pu == nil {
+		nc, err := d.DialContext(ctx, "tcp", host)
+		if err == nil {
+			_ = nc.SetDeadline(deadline)
+		}
+		return nc, err
+	}
+	phost := pu.Host
+	if pu.Port() == "" {
+		phost = net.JoinHostPort(pu.Hostname(), map[bool]string{true: "443", false: "80"}[pu.Scheme == "https"])
+	}
+	nc, err := d.DialContext(ctx, "tcp", phost)
+	if err != nil {
+		return nil, err
+	}
+	_ = nc.SetDeadline(deadline)
+	if pu.Scheme == "https" {
+		tc := tls.Client(nc, &tls.Config{ServerName: pu.Hostname(), MinVersion: tls.VersionTLS12})
+		if err := tc.HandshakeContext(ctx); err != nil {
+			nc.Close()
+			return nil, err
+		}
+		nc = tc
+	}
+	if err := connect(nc, pu, host); err != nil {
+		nc.Close()
+		return nil, err
+	}
+	return nc, nil
+}
+
+// connect asks the proxy on nc for a tunnel to host.
+func connect(nc net.Conn, pu *url.URL, host string) error {
+	req := "CONNECT " + host + " HTTP/1.1\r\nHost: " + host + "\r\n"
+	if pu.User != nil {
+		pass, _ := pu.User.Password()
+		req += "Proxy-Authorization: Basic " + base64.StdEncoding.EncodeToString([]byte(pu.User.Username()+":"+pass)) + "\r\n"
+	}
+	if _, err := io.WriteString(nc, req+"\r\n"); err != nil {
+		return err
+	}
+	br := bufio.NewReader(nc)
+	resp, err := http.ReadResponse(br, &http.Request{Method: http.MethodConnect})
+	if err != nil {
+		return err
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("the proxy refused the tunnel (HTTP %d)", resp.StatusCode)
+	}
+	if br.Buffered() > 0 { // bytes the proxy sent past its answer would be lost
+		return errors.New("the proxy sent data before the tunnel opened")
+	}
+	return nil
 }
 
 // Accept turns an HTTP request into the server side of a connection.
@@ -212,6 +281,9 @@ func (c *Conn) frame(room int) (fin bool, op byte, payload []byte, err error) {
 		}
 	} else if !c.client {
 		return false, 0, nil, errors.New("websocket: a client frame without a mask")
+	}
+	if masked && c.client { // RFC 6455 5.1: a client must fail on a masked server frame
+		return false, 0, nil, errors.New("websocket: a server frame with a mask")
 	}
 	payload = make([]byte, n)
 	if _, err = io.ReadFull(c.br, payload); err != nil {
