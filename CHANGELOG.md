@@ -7,6 +7,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Fixed
 
 - `kite proof approve` no longer reports an admission when the store failed to record it; the error of the move was shadowed and lost.
+- Proof admission: every task whose pair differs, better or worse, is run again and votes only when both pairs agree. Rerunning only the tasks that got worse admitted an artifact that does nothing in 16–30% of tests instead of at most 5%. Admissions now cost a little more (one more pair per improved task); verdicts gain a `better` list of tasks awaiting their second run.
 
 ## [0.3.56] - 2026-12-17
 

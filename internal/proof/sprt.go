@@ -71,7 +71,11 @@ type Pair struct {
 // is a second measurement of the same thing, and it is used as one: a task
 // whose pairs do not agree with each other is unstable, which is noise of
 // the model and not an effect of the artifact, and it loses its vote. A
-// task that got worse counts as a regression only once it got worse twice.
+// task votes only once its two runs agree: one that got better or worse
+// the one time it was run is run again before it counts. Rerunning only
+// the tasks that got worse would let noise in one direction through
+// untested and noise in the other not, and an artifact that does nothing
+// would be admitted far more often than alpha.
 type Test struct {
 	Rule         Rule    `json:"rule"`
 	Pairs        []Pair  `json:"pairs"`
@@ -91,6 +95,9 @@ type Test struct {
 	Tasks int `json:"tasks,omitempty"`
 	// Worse are the tasks that got worse the one time they were run.
 	Worse []string `json:"worse,omitempty"`
+	// Better are the tasks that improved the one time they were run; like
+	// Worse, they have no vote until they are run again.
+	Better []string `json:"better,omitempty"`
 	// Unstable are the tasks whose pairs did not agree with each other.
 	Unstable []string `json:"unstable,omitempty"`
 	// Ended says why a test that did not decide stopped: EndedPairs,
@@ -150,34 +157,39 @@ func (t *Test) tally() {
 		}
 	}
 	t.LLR, t.Improvements, t.Tasks = 0, 0, len(order)
-	t.Regressions, t.Worse, t.Unstable = []string{}, nil, nil
+	t.Regressions, t.Worse, t.Better, t.Unstable = []string{}, nil, nil, nil
 	for _, name := range order {
 		s := byTask[name]
 		switch {
 		case s.unstable:
 			t.Unstable = append(t.Unstable, name)
+		case s.cand && !s.base && s.n < 2:
+			t.Better = append(t.Better, name)
 		case s.cand && !s.base:
 			t.Improvements++
 			t.LLR += math.Log(t.Rule.Theta1 / theta0)
+		case s.base && !s.cand && s.n < 2:
+			t.Worse = append(t.Worse, name)
 		case s.base && !s.cand:
 			t.LLR += math.Log((1 - t.Rule.Theta1) / (1 - theta0))
-			if s.n >= 2 {
-				t.Regressions = append(t.Regressions, name)
-			} else {
-				t.Worse = append(t.Worse, name)
-			}
+			t.Regressions = append(t.Regressions, name)
 		}
 	}
 }
 
-// Suspect names a task that got worse the one time it was run, or "". The
-// caller runs it again: a second time makes it a regression, anything else
-// makes it unstable.
+// Suspect names a task whose one pair differed, better or worse, or "".
+// The caller runs it again: the same result a second time gives it its
+// vote, anything else makes it unstable.
 func (t *Test) Suspect() string {
-	if t.Decision != Continue || len(t.Worse) == 0 {
+	switch {
+	case t.Decision != Continue:
 		return ""
+	case len(t.Worse) > 0:
+		return t.Worse[0]
+	case len(t.Better) > 0:
+		return t.Better[0]
 	}
-	return t.Worse[0]
+	return ""
 }
 
 // Add records a pair and returns the decision, or Continue when more pairs
@@ -277,4 +289,43 @@ func (t *Test) human() string {
 		s += " Note: " + t.Note
 	}
 	return s + "\n"
+}
+
+// Run drives a test over a suite: every task once, and a second time at
+// once when its one pair is a suspect; then the suite is gone round again
+// only while the evidence is there and the least number of pairs is not,
+// each round a second look at the tasks and never a new vote. pair runs a
+// task and adds its pair to the test; first says that a remembered
+// baseline may stand in for the run without the artifact. stop is asked
+// before each pair and ends the run with its error.
+func (t *Test) Run(tasks []string, pair func(task string, first bool) error, stop func() error) error {
+	for _, name := range tasks {
+		if t.Decision != Continue {
+			break
+		}
+		if err := stop(); err != nil {
+			return err
+		}
+		if err := pair(name, true); err != nil {
+			return err
+		}
+		if t.Suspect() == name {
+			if err := pair(name, false); err != nil {
+				return err
+			}
+		}
+	}
+	for i := 0; t.Decision == Continue; i++ {
+		if upper, _ := t.Bounds(); t.LLR < upper || len(tasks) == 0 {
+			t.End()
+			break
+		}
+		if err := stop(); err != nil {
+			return err
+		}
+		if err := pair(tasks[i%len(tasks)], false); err != nil {
+			return err
+		}
+	}
+	return nil
 }

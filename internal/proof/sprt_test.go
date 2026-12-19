@@ -22,6 +22,10 @@ func feed(t *Test, outcomes string) string {
 			p.Baseline, p.Candidate = true, true
 		}
 		d = t.Add(p)
+		// a pair that differs has no vote until it is seen again, as Run does
+		if t.Suspect() == p.Task {
+			d = t.Add(p)
+		}
 	}
 	return d
 }
@@ -30,7 +34,7 @@ func taskName(i int) string { return string(rune('a'+i%26)) + strings.Repeat("'"
 
 // The stop points follow from the bounds: with theta1 0.8, alpha 0.05 and
 // beta 0.2 an improvement adds ln 1.6 and the test admits at ln 16, which
-// is the sixth improvement.
+// is the sixth improvement, each seen twice.
 func TestSPRTStopsWhereTheMathSays(t *testing.T) {
 	r := DefaultRule()
 	r.MinPairs = 1
@@ -43,7 +47,7 @@ func TestSPRTStopsWhereTheMathSays(t *testing.T) {
 		t.Fatalf("five improvements already decided: %q", d)
 	}
 	six := NewTest(r)
-	if d := feed(six, "++++++"); d != Admit || len(six.Pairs) != 6 {
+	if d := feed(six, "++++++"); d != Admit || len(six.Pairs) != 12 {
 		t.Fatalf("six improvements: %q after %d", d, len(six.Pairs))
 	}
 	// pairs that agree carry no evidence
@@ -52,18 +56,19 @@ func TestSPRTStopsWhereTheMathSays(t *testing.T) {
 		t.Fatalf("padded: %q %+v", d, padded)
 	}
 	// min_pairs holds an early admit back, not the evidence
-	r.MinPairs = 10
+	r.MinPairs = 14
 	held := NewTest(r)
 	if d := feed(held, "++++++"); d != Continue {
 		t.Fatalf("admitted before min_pairs: %q", d)
 	}
-	if d := feed(held, "...="); d != Admit || len(held.Pairs) != 10 {
+	if d := feed(held, ".="); d != Admit || len(held.Pairs) != 14 {
 		t.Fatalf("after min_pairs: %q after %d", d, len(held.Pairs))
 	}
 	// a regression seen twice ends it, however many improvements came first;
 	// seen once it is a suspect that the caller runs again
 	reg := NewTest(r)
-	if d := feed(reg, "+++++-"); d != Continue || reg.Suspect() != "f" || len(reg.Regressions) != 0 {
+	feed(reg, "+++++")
+	if d := reg.Add(Pair{Task: "f", Baseline: true}); d != Continue || reg.Suspect() != "f" || len(reg.Regressions) != 0 {
 		t.Fatalf("a regression seen once: %q suspect %q %v", d, reg.Suspect(), reg.Regressions)
 	}
 	if d := reg.Add(Pair{Task: "f", Baseline: true}); d != RejectRegression || len(reg.Regressions) != 1 || reg.Regressions[0] != "f" {
@@ -72,7 +77,8 @@ func TestSPRTStopsWhereTheMathSays(t *testing.T) {
 	// the second run passes: the task is unstable, not a regression, and
 	// the artifact is not turned away for the noise of the model
 	noisy := NewTest(r)
-	feed(noisy, "+++++-")
+	feed(noisy, "+++++")
+	noisy.Add(Pair{Task: "f", Baseline: true})
 	if d := noisy.Add(Pair{Task: "f", Baseline: true, Candidate: true}); d != Continue || len(noisy.Unstable) != 1 || noisy.Suspect() != "" || noisy.Improvements != 5 {
 		t.Fatalf("an unstable task: %q %+v", d, noisy)
 	}
@@ -164,10 +170,11 @@ func TestOneTaskIsOneVote(t *testing.T) {
 func TestFalseAdmitRateStaysUnderAlpha(t *testing.T) {
 	rng := rand.New(rand.NewSource(20261216))
 	const sims = 2000
-	// every pair is of another task, which is what the test assumes; with
-	// confirm, a task that got worse is run again and gets worse again, as
-	// it does when the artifact really breaks it
-	run := func(rule Rule, pDiffer, pImprove float64, confirm bool) (admits int) {
+	// every pair is of another task, which is what the test assumes; a task
+	// whose pair differs is run again and differs the same way, as it does
+	// when the effect on it is real (TestNeutralArtifactIsAdmittedAtMostAlpha
+	// has the effect that is not)
+	run := func(rule Rule, pDiffer, pImprove float64) (admits int) {
 		for s := 0; s < sims; s++ {
 			test := NewTest(rule)
 			for i := 0; test.Decision == Continue; i++ {
@@ -180,7 +187,7 @@ func TestFalseAdmitRateStaysUnderAlpha(t *testing.T) {
 					}
 				}
 				test.Add(p)
-				if confirm && test.Suspect() == p.Task {
+				if test.Suspect() == p.Task {
 					test.Add(p)
 				}
 			}
@@ -192,18 +199,18 @@ func TestFalseAdmitRateStaysUnderAlpha(t *testing.T) {
 	}
 	rule := DefaultRule()
 	rule.MaxPairs, rule.MaxRegressions, rule.BudgetUSD = 400, 1<<30, 0
-	null := run(rule, 0.4, 0.5, false)
+	null := run(rule, 0.4, 0.5)
 	if rate := float64(null) / sims; rate > rule.Alpha {
 		t.Fatalf("an artifact that does nothing was admitted in %.1f%% of %d tests (alpha is %.0f%%)", rate*100, sims, rule.Alpha*100)
 	}
 	// one that helps as much as H1 says is admitted at least 1-beta of the time
-	helps := run(rule, 0.4, rule.Theta1, false)
+	helps := run(rule, 0.4, rule.Theta1)
 	if rate := float64(helps) / sims; rate < 1-rule.Beta {
 		t.Fatalf("an artifact that helps was admitted in only %.1f%% of tests (power should be %.0f%%)", rate*100, (1-rule.Beta)*100)
 	}
 	gated := DefaultRule()
 	gated.MaxPairs, gated.BudgetUSD = 400, 0
-	if withGate := run(gated, 0.4, 0.5, true); withGate > null {
+	if withGate := run(gated, 0.4, 0.5); withGate > null {
 		t.Fatalf("the regression gate admitted more (%d) than the test alone (%d)", withGate, null)
 	}
 	t.Logf("of %d tests: null admitted %d, helpful admitted %d", sims, null, helps)

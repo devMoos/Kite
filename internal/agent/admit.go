@@ -29,9 +29,10 @@ type AdmitRun struct {
 // time. The pairs feed a sequential test in which a task has one vote (see
 // proof.Test):
 //
-//   - a task that passed without the artifact and fails with it is run
-//     again at once; failing again rejects the artifact, passing makes the
-//     task unstable and takes its vote;
+//   - a task whose two runs differ, better or worse, is run again at once
+//     and has its vote only when the second pair agrees with the first;
+//     a regression seen twice rejects the artifact, a task that does not
+//     repeat is unstable and has no vote;
 //   - enough different tasks that improve admit it;
 //   - when every task was run and the improvements are too few, the test
 //     ends undecided: running the same tasks again would add nothing.
@@ -101,38 +102,13 @@ func Admit(ctx context.Context, deps Deps, suite *EvalSuite, opts EvalOptions, r
 		return nil
 	}
 
-	// first round: every task once, and a second time at once when it got worse
-	for _, t := range tasks {
-		if test.Decision != proof.Continue {
-			break
-		}
-		if err := ctx.Err(); err != nil {
-			return test, err
-		}
-		if err := pair(t, true); err != nil {
-			return test, err
-		}
-		if test.Suspect() == t.Name {
-			if err := pair(t, false); err != nil {
-				return test, err
-			}
-		}
+	names := make([]string, len(tasks))
+	byName := map[string]EvalTask{}
+	for i, t := range tasks {
+		names[i], byName[t.Name] = t.Name, t
 	}
-	// further rounds only while the evidence is there and the least number
-	// of pairs is not: each is a second look at the tasks, never a new vote
-	for i := 0; test.Decision == proof.Continue; i++ {
-		if upper, _ := test.Bounds(); test.LLR < upper {
-			test.End()
-			break
-		}
-		if err := ctx.Err(); err != nil {
-			return test, err
-		}
-		if err := pair(tasks[i%len(tasks)], false); err != nil {
-			return test, err
-		}
-	}
-	return test, nil
+	err := test.Run(names, func(name string, first bool) error { return pair(byName[name], first) }, ctx.Err)
+	return test, err
 }
 
 // baselineKey names the result of a task run without any artifact: the

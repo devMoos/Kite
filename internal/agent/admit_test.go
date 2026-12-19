@@ -106,12 +106,13 @@ func TestAdmitProvesALessonOnPairedRuns(t *testing.T) {
 	}
 
 	// the same lesson again: every task's result without it is remembered,
-	// so only the runs with the lesson are paid for
+	// so the first pair of a task pays only for the run with the lesson (a
+	// task that differs is run again in full, to give it its vote)
 	again, err := Admit(ctx, deps, suite, opts, run, "Use British spelling in this project.", rule, nil)
 	if err != nil || again.Decision != proof.Admit || again.Improvements != 6 {
 		t.Fatalf("second admission: %v %+v", err, again)
 	}
-	if again.CostUSD >= test.CostUSD*0.75 {
+	if again.CostUSD >= test.CostUSD*0.85 {
 		t.Fatalf("the baselines were run again: $%.6f after $%.6f", again.CostUSD, test.CostUSD)
 	}
 	fresh, err := Admit(ctx, deps, suite, opts, AdmitRun{Env: run.Env, Fresh: true}, "Use British spelling in this project.", rule, nil)
@@ -125,7 +126,8 @@ func TestAdmitProvesALessonOnPairedRuns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if bad.Decision != proof.RejectRegression || len(bad.Pairs) != 4 || bad.Regressions[0] != "keep-config" {
+	// (the two tasks before it improved, and each was run twice to vote)
+	if bad.Decision != proof.RejectRegression || len(bad.Pairs) != 6 || bad.Regressions[0] != "keep-config" {
 		t.Fatalf("harmful lesson: %s after %d pairs %v", bad.Decision, len(bad.Pairs), bad.Regressions)
 	}
 
@@ -157,7 +159,7 @@ func TestAdmitProvesALessonOnPairedRuns(t *testing.T) {
 	// fixes one task. However often it were run, that is one task, and one
 	// does not admit anything.
 	small, err := Admit(ctx, deps, suite, EvalOptions{Options: opts.Options, Only: "word-a"}, run, "Use British spelling in this project.", rule, nil)
-	if err != nil || small.Decision != proof.RejectInconclusive || small.Ended != proof.EndedSuite || small.Improvements != 1 || len(small.Pairs) != 1 {
+	if err != nil || small.Decision != proof.RejectInconclusive || small.Ended != proof.EndedSuite || small.Improvements != 1 || len(small.Pairs) != 2 {
 		t.Fatalf("one task: %v %+v", err, small)
 	}
 	if !strings.Contains(small.Explain(), "1 improved, where 6 different tasks have to") {
@@ -165,9 +167,9 @@ func TestAdmitProvesALessonOnPairedRuns(t *testing.T) {
 	}
 	// min_pairs above the number of tasks: the suite is gone round again,
 	// the same results come back, and the six tasks still admit it
-	rule.MinPairs = 10
+	rule.MinPairs = 16 // 13 pairs give the six votes
 	held, err := Admit(ctx, deps, suite, opts, run, "Use British spelling in this project.", rule, nil)
-	if err != nil || held.Decision != proof.Admit || len(held.Pairs) != 10 || held.Improvements != 6 || len(held.Unstable) != 0 {
+	if err != nil || held.Decision != proof.Admit || len(held.Pairs) != 16 || held.Improvements != 6 || len(held.Unstable) != 0 {
 		t.Fatalf("min_pairs: %v %s after %d, %d improvements, unstable %v", err, held.Decision, len(held.Pairs), held.Improvements, held.Unstable)
 	}
 	rule.MinPairs = 1
