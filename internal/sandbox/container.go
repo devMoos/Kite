@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -152,6 +153,11 @@ func boxDo(timeout time.Duration, args ...string) (string, error) {
 // gone.
 var boxCaps = []string{"CHOWN", "DAC_OVERRIDE", "FOWNER", "FSETID", "SETUID", "SETGID", "KILL", "AUDIT_WRITE"}
 
+// protectedInBox are paths inside the workspace a machine sees read-only
+// whatever the invariants say: the project's checks and what git would run
+// on the host (its hooks and config).
+var protectedInBox = []string{".kite/project.yaml", ".git/hooks", ".git/config"}
+
 // boxCreateArgs are the arguments that make the machine of e.
 func (e *Executor) boxCreateArgs(name string) ([]string, error) {
 	root := e.Workspace.Root
@@ -171,6 +177,7 @@ func (e *Executor) boxCreateArgs(name string) ([]string, error) {
 	if e.BoxUserNS != "" {
 		args = append(args, "--userns", e.BoxUserNS)
 	}
+	args = append(args, e.boxMounts()...)
 	network, err := e.boxNetwork()
 	if err != nil {
 		return nil, err
@@ -183,6 +190,40 @@ func (e *Executor) boxCreateArgs(name string) ([]string, error) {
 		args = append(args, "--cpus", e.BoxCPUs)
 	}
 	return append(args, image, "sleep", "infinity"), nil
+}
+
+// boxMounts lay what is protected inside the workspace over its mount: the
+// read-only paths read-only, the hidden ones empty. They are fixed when the
+// machine is made, so a hidden file a command was later allowed to name
+// stays hidden in it (closed rather than open).
+func (e *Executor) boxMounts() []string {
+	var out []string
+	seen := map[string]bool{}
+	ro := append([]string(nil), e.readOnly()...)
+	for _, rel := range protectedInBox {
+		p := filepath.Join(e.Workspace.Root, filepath.FromSlash(rel))
+		if _, err := os.Lstat(p); err == nil {
+			ro = append(ro, p)
+		}
+	}
+	for _, p := range ro {
+		if !seen[p] {
+			seen[p] = true
+			out = append(out, "-v", p+":"+p+":ro")
+		}
+	}
+	dirs, files := e.hidden()
+	for _, d := range dirs {
+		if e.Workspace.Contains(d) {
+			out = append(out, "--tmpfs", d+":ro")
+		}
+	}
+	for _, f := range files {
+		if e.Workspace.Contains(f) {
+			out = append(out, "-v", "/dev/null:"+f+":ro")
+		}
+	}
+	return out
 }
 
 // BoxNetwork is the network machines with network access are put on. On it

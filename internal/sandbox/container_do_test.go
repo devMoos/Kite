@@ -2,6 +2,8 @@ package sandbox
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -59,5 +61,41 @@ func TestMachineNetworkFailureIsAnError(t *testing.T) {
 	ensureBoxNetwork = func() error { return nil }
 	if args, err := e.boxCreateArgs("kite-s"); err != nil || !strings.Contains(strings.Join(args, " "), "--network "+BoxNetwork) {
 		t.Fatalf("the failure was remembered: %v %v", args, err)
+	}
+}
+
+// What is protected inside the workspace is laid over its mount: the
+// project's checks and git's hooks and config read-only, hidden files empty.
+func TestMachineMountsProtectedPathsReadOnly(t *testing.T) {
+	root := t.TempDir()
+	for _, d := range []string{".git/hooks", ".kite", "secrets"} {
+		_ = os.MkdirAll(filepath.Join(root, d), 0o755)
+	}
+	for _, f := range []string{".git/config", ".kite/project.yaml", ".env"} {
+		_ = os.WriteFile(filepath.Join(root, f), []byte("x"), 0o644)
+	}
+	ws, _ := NewWorkspace(root)
+	stubBoxNetwork(t, nil)
+	r := ws.Root
+	e := &Executor{Workspace: ws, Box: "s", Hidden: []string{filepath.Join(r, ".env"), filepath.Join(r, "secrets")}, ReadOnly: []string{filepath.Join(r, "secrets")}}
+	args, err := e.boxCreateArgs("kite-s")
+	if err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(args, " ")
+	for _, want := range []string{
+		"-v " + filepath.Join(r, ".git/hooks") + ":" + filepath.Join(r, ".git/hooks") + ":ro",
+		"-v " + filepath.Join(r, ".git/config") + ":" + filepath.Join(r, ".git/config") + ":ro",
+		"-v " + filepath.Join(r, ".kite/project.yaml") + ":" + filepath.Join(r, ".kite/project.yaml") + ":ro",
+		"-v /dev/null:" + filepath.Join(r, ".env") + ":ro",
+		"--tmpfs " + filepath.Join(r, "secrets") + ":ro",
+	} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("%q is not in: %s", want, joined)
+		}
+	}
+	// the overlays come after the workspace, so they win over it
+	if strings.Index(joined, ":ro") < strings.Index(joined, "-v "+r+":"+r) {
+		t.Error("an overlay comes before the workspace mount")
 	}
 }
