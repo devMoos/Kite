@@ -62,6 +62,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Every password sign-in answers with the account's `role`; the Go and TypeScript clients read `role` and `min_password`, the Go client sends no `Authorization` without a key, and the Python client has `list_signins` and `end_signin`.
 - CI: staticcheck (`staticcheck.conf`), the upgrade test retries downloads, and the two flaky Windows tests are fixed.
 - Android: `lintDebug` fails on a lint error (with a baseline for known ones).
+- Dependabot also watches `scripts/box/Dockerfile` and the Android Gradle build.
 
 ### Added
 

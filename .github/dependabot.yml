@@ -22,3 +22,12 @@ updates:
     directory: /
     schedule:
       interval: weekly
+  # the image commands run in (kite box)
+  - package-ecosystem: docker
+    directory: /scripts/box
+    schedule:
+      interval: weekly
+  - package-ecosystem: gradle
+    directory: /android
+    schedule:
+      interval: weekly
