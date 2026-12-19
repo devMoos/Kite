@@ -12,7 +12,9 @@ import (
 	"bytes"
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -71,6 +73,24 @@ func (v *Vault) aad() []byte {
 
 // Open returns the vault in dir.
 func Open(dir string) *Vault { return &Vault{dir: dir} }
+
+// DeriveKey is a key for one purpose, derived from the master key (made if
+// there is none yet): Kite's own uses get a key that only the vault can give
+// and that is not any secret's value. It fails while the vault is locked.
+func (v *Vault) DeriveKey(purpose string) ([]byte, error) {
+	if v.root != nil {
+		return v.root.DeriveKey(purpose)
+	}
+	v.mu.Lock()
+	master, err := v.masterKey(true)
+	v.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	m := hmac.New(sha256.New, master)
+	m.Write([]byte("kite-derived-v1:" + purpose))
+	return m.Sum(nil), nil
+}
 
 // Dir is the directory the vault lives in.
 func (v *Vault) Dir() string { return v.dir }

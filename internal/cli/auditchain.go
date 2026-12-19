@@ -46,7 +46,7 @@ func auditVerify(ctx context.Context, app *App, args []string) error {
 	if err != nil {
 		return err
 	}
-	key, err := agent.ReceiptKey(app.Dir)
+	key, err := agent.ReceiptKeyIn(app.Vault, app.Dir)
 	if err != nil {
 		return err
 	}
@@ -119,7 +119,7 @@ func auditExport(ctx context.Context, app *App, args []string) error {
 		if err != nil {
 			return err
 		}
-		dest, head, err := auditexport.Send(ctx, app.Store, app.Dir, *to, headers)
+		dest, head, err := auditexport.Send(ctx, app.Store, app.Vault, app.Dir, *to, headers)
 		if err != nil {
 			return err
 		}
@@ -135,7 +135,7 @@ func auditExport(ctx context.Context, app *App, args []string) error {
 		defer f.Close()
 		w = f
 	}
-	head, n, err := auditexport.Write(ctx, app.Store, app.Dir, w, *after)
+	head, n, err := auditexport.Write(ctx, app.Store, app.Vault, app.Dir, w, *after)
 	if err != nil {
 		return err
 	}

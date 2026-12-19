@@ -520,7 +520,7 @@ func (s *Server) receipt(w http.ResponseWriter, r *http.Request) {
 		notFoundOr(w, err)
 		return
 	}
-	if key, err := agent.ReceiptKey(s.deps.KiteDir); err == nil {
+	if key, err := agent.ReceiptKeyIn(s.deps.Vault, s.deps.KiteDir); err == nil {
 		rec.Sign(key)
 	}
 	writeJSON(w, 200, rec)
@@ -1035,7 +1035,7 @@ func (s *Server) runAuditExport(ctx context.Context) {
 			if err != nil {
 				auditexport.Failed(s.deps.KiteDir, err)
 			} else {
-				_, _, _ = auditexport.Send(ctx, s.deps.Store, s.deps.KiteDir, cfg.ExportTo, headers)
+				_, _, _ = auditexport.Send(ctx, s.deps.Store, s.deps.Vault, s.deps.KiteDir, cfg.ExportTo, headers)
 			}
 		}
 		select {

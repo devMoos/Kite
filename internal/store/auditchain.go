@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
@@ -19,6 +20,15 @@ import (
 // The chain cannot show that its newest entries were cut off together with
 // their audit rows. For that, keep an exported head (AuditHead) somewhere
 // else and check it later with VerifyAuditHead.
+//
+// A hash alone can be recomputed by whoever edits the database. With the
+// vault open, entries are an HMAC under a key derived from the vault's
+// master key (keyed = 1), which someone with only the database cannot make.
+// The first keyed entry seals the chain as it was (ChainSeal, its payload
+// the head before it), and so does the first one after a stretch written
+// while the vault was locked: a later edit of anything before a keyed entry
+// breaks that entry's HMAC. Only unkeyed entries after the last keyed one
+// stay open to such an edit, and VerifyAudit counts them.
 const schemaAuditChain = `
 CREATE TABLE IF NOT EXISTS audit_chain (
   seq INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -35,6 +45,7 @@ const (
 	ChainAnchor   = "anchor"   // where the chain starts: a digest of the audit rows that were there before it
 	ChainDecision = "decision" // an audit row as it was written
 	ChainOutcome  = "outcome"  // what happened after an allowed action ran
+	ChainSeal     = "seal"     // the head of the chain before the vault's key was first used on it
 )
 
 // ChainEntry is one entry of the audit chain.
@@ -45,11 +56,85 @@ type ChainEntry struct {
 	Payload string `json:"payload"`
 	Prev    string `json:"prev"`
 	Hash    string `json:"hash"`
+	Keyed   bool   `json:"keyed,omitempty"`
 }
 
 func chainHash(prev, kind, payload string) string {
 	sum := sha256.Sum256([]byte(prev + "\n" + kind + "\n" + payload))
 	return hex.EncodeToString(sum[:])
+}
+
+// entryHash is an entry's hash: an HMAC under key, or a plain hash without one.
+func entryHash(key []byte, prev, kind, payload string) string {
+	if key == nil {
+		return chainHash(prev, kind, payload)
+	}
+	m := hmac.New(sha256.New, key)
+	m.Write([]byte(prev + "\n" + kind + "\n" + payload))
+	return hex.EncodeToString(m.Sum(nil))
+}
+
+type sealPayload struct {
+	Head string `json:"head"`
+}
+
+func (s *Store) auditKey() []byte {
+	s.chainMu.Lock()
+	defer s.chainMu.Unlock()
+	return s.chainKey
+}
+
+// ChainMark names one entry of the chain: its sequence number and hash.
+type ChainMark struct {
+	Seq  int64  `json:"seq"`
+	Hash string `json:"hash"`
+}
+
+// FirstSeal is the chain's first seal, the entry where the vault's key was
+// first used. Kept outside the database (in the vault), it shows a chain
+// rebuilt from scratch without the key: the rebuilt one has no such entry.
+func (s *Store) FirstSeal(ctx context.Context) (ChainMark, error) {
+	var m ChainMark
+	err := s.db.QueryRowContext(ctx, `SELECT seq, hash FROM audit_chain WHERE kind=? AND keyed=1 ORDER BY seq LIMIT 1`, ChainSeal).Scan(&m.Seq, &m.Hash)
+	return m, err
+}
+
+// RequireSeal makes VerifyAudit check that the chain still holds the seal
+// that was recorded outside the database.
+func (s *Store) RequireSeal(m ChainMark) {
+	s.chainMu.Lock()
+	s.chainSeal = &m
+	s.chainMu.Unlock()
+}
+
+// UseAuditKey keys the audit chain from now on, and seals what is in it
+// unkeyed: an old chain when the key is first used, or the entries written
+// while the vault was locked.
+func (s *Store) UseAuditKey(ctx context.Context, key []byte) error {
+	if len(key) < 16 {
+		return errors.New("the audit chain key is too short")
+	}
+	s.chainMu.Lock()
+	s.chainKey = append([]byte(nil), key...)
+	s.chainMu.Unlock()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	var head string
+	var keyed bool
+	err = tx.QueryRowContext(ctx, `SELECT hash, keyed FROM audit_chain ORDER BY seq DESC LIMIT 1`).Scan(&head, &keyed)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && keyed {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err := chainAppend(ctx, tx, key, 0, ChainSeal, sealPayload{Head: head}); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // auditPayload is an audit row in the fixed form that is hashed.
@@ -83,7 +168,7 @@ type querier interface {
 	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
 }
 
-func chainAppend(ctx context.Context, q querier, auditID int64, kind string, payload any) error {
+func chainAppend(ctx context.Context, q querier, key []byte, auditID int64, kind string, payload any) error {
 	raw, err := json.Marshal(payload)
 	if err != nil {
 		return err
@@ -93,8 +178,13 @@ func chainAppend(ctx context.Context, q querier, auditID int64, kind string, pay
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	_, err = q.ExecContext(ctx, `INSERT INTO audit_chain(audit_id,kind,payload,prev,hash) VALUES(?,?,?,?,?)`,
-		auditID, kind, string(raw), prev, chainHash(prev, kind, string(raw)))
+	hash := entryHash(key, prev, kind, string(raw))
+	if key == nil {
+		// also the form of the first entry, written before the keyed column exists
+		_, err = q.ExecContext(ctx, `INSERT INTO audit_chain(audit_id,kind,payload,prev,hash) VALUES(?,?,?,?,?)`, auditID, kind, string(raw), prev, hash)
+		return err
+	}
+	_, err = q.ExecContext(ctx, `INSERT INTO audit_chain(audit_id,kind,payload,prev,hash,keyed) VALUES(?,?,?,?,?,1)`, auditID, kind, string(raw), prev, hash)
 	return err
 }
 
@@ -150,7 +240,7 @@ func (s *Store) anchorAudit() error {
 	if len(rows) > 0 {
 		a.LastAuditID = rows[len(rows)-1].ID
 	}
-	if err := chainAppend(ctx, tx, 0, ChainAnchor, a); err != nil {
+	if err := chainAppend(ctx, tx, nil, 0, ChainAnchor, a); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -163,11 +253,15 @@ type AuditVerdict struct {
 	Anchored int    `json:"anchored"` // rows from before the chain, covered by one digest
 	HeadSeq  int64  `json:"head_seq"`
 	Head     string `json:"head"`
+	// Unsealed are the newest entries that no keyed entry follows: someone
+	// with the database alone could rewrite them. All of them while the
+	// vault's key was never used on the chain.
+	Unsealed int `json:"unsealed"`
 }
 
 // AuditChain returns the chain entries after a sequence number, oldest first.
 func (s *Store) AuditChain(ctx context.Context, after int64) ([]ChainEntry, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT seq,audit_id,kind,payload,prev,hash FROM audit_chain WHERE seq > ? ORDER BY seq`, after)
+	rows, err := s.db.QueryContext(ctx, `SELECT seq,audit_id,kind,payload,prev,hash,keyed FROM audit_chain WHERE seq > ? ORDER BY seq`, after)
 	if err != nil {
 		return nil, err
 	}
@@ -175,7 +269,7 @@ func (s *Store) AuditChain(ctx context.Context, after int64) ([]ChainEntry, erro
 	var out []ChainEntry
 	for rows.Next() {
 		var e ChainEntry
-		if err := rows.Scan(&e.Seq, &e.AuditID, &e.Kind, &e.Payload, &e.Prev, &e.Hash); err != nil {
+		if err := rows.Scan(&e.Seq, &e.AuditID, &e.Kind, &e.Payload, &e.Prev, &e.Hash, &e.Keyed); err != nil {
 			return nil, err
 		}
 		out = append(out, e)
@@ -199,15 +293,31 @@ func (s *Store) VerifyAudit(ctx context.Context) (AuditVerdict, error) {
 	outcomes := map[int64]string{}
 	var order []int64
 	prev := ""
+	key := s.auditKey()
 	for i, e := range chain {
 		if want := chain[0].Seq + int64(i); e.Seq != want {
 			return v, fmt.Errorf("chain entry %d is missing", want)
 		}
-		if e.Prev != prev || e.Hash != chainHash(e.Prev, e.Kind, e.Payload) {
+		if e.Keyed && key == nil {
+			return v, fmt.Errorf("chain entry %d is signed with the vault's key: open the vault (KITE_PASSPHRASE) to check the audit log", e.Seq)
+		}
+		var k []byte
+		if e.Keyed {
+			k = key
+			v.Unsealed = 0
+		} else {
+			v.Unsealed++
+		}
+		if e.Prev != prev || e.Hash != entryHash(k, e.Prev, e.Kind, e.Payload) {
 			return v, fmt.Errorf("chain entry %d (audit record #%d) was changed", e.Seq, e.AuditID)
 		}
 		prev = e.Hash
 		switch e.Kind {
+		case ChainSeal:
+			var p sealPayload
+			if json.Unmarshal([]byte(e.Payload), &p) != nil || p.Head != e.Prev || !e.Keyed {
+				return v, fmt.Errorf("chain entry %d is not a valid seal", e.Seq)
+			}
 		case ChainAnchor:
 			if i != 0 || json.Unmarshal([]byte(e.Payload), &anchor) != nil {
 				return v, fmt.Errorf("chain entry %d is not a valid anchor", e.Seq)
@@ -230,6 +340,18 @@ func (s *Store) VerifyAudit(ctx context.Context) (AuditVerdict, error) {
 		}
 	}
 	v.Entries, v.HeadSeq, v.Head = len(chain), chain[len(chain)-1].Seq, prev
+	s.chainMu.Lock()
+	seal := s.chainSeal
+	s.chainMu.Unlock()
+	if seal != nil {
+		found := false
+		for _, e := range chain {
+			found = found || e.Seq == seal.Seq && e.Hash == seal.Hash && e.Keyed && e.Kind == ChainSeal
+		}
+		if !found {
+			return v, fmt.Errorf("the chain no longer holds its first seal (entry %d) that the vault recorded: the audit log was rebuilt", seal.Seq)
+		}
+	}
 
 	old, err := auditRows(ctx, s.db, ` WHERE id <= ?`, anchor.LastAuditID)
 	if err != nil {

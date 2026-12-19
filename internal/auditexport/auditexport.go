@@ -27,6 +27,7 @@ import (
 
 	"github.com/devmoos/kite/internal/agent"
 	"github.com/devmoos/kite/internal/store"
+	"github.com/devmoos/kite/internal/vault"
 )
 
 // Head is the signed last line of an export: the chain's newest entry at
@@ -56,7 +57,7 @@ type Line struct {
 
 // Write verifies the audit log and writes the chain entries after a sequence
 // number, then the signed head, as JSON lines.
-func Write(ctx context.Context, st *store.Store, kiteDir string, w io.Writer, after int64) (*Head, int, error) {
+func Write(ctx context.Context, st *store.Store, vlt *vault.Vault, kiteDir string, w io.Writer, after int64) (*Head, int, error) {
 	v, err := st.VerifyAudit(ctx)
 	if err != nil {
 		return nil, 0, fmt.Errorf("not exported, the audit log does not verify: %w", err)
@@ -65,7 +66,7 @@ func Write(ctx context.Context, st *store.Store, kiteDir string, w io.Writer, af
 	if err != nil {
 		return nil, 0, err
 	}
-	key, err := agent.ReceiptKey(kiteDir)
+	key, err := agent.ReceiptKeyIn(vlt, kiteDir)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -118,7 +119,7 @@ func writeLast(kiteDir string, l Last) {
 // POST of JSON lines; headers are sent with it) or a syslog collector
 // (syslog+tls://host, one message per entry, only those not sent before). It returns where the copy
 // went. The outcome is recorded for `kite doctor`.
-func Send(ctx context.Context, st *store.Store, kiteDir, to string, headers map[string]string) (string, *Head, error) {
+func Send(ctx context.Context, st *store.Store, vlt *vault.Vault, kiteDir, to string, headers map[string]string) (string, *Head, error) {
 	var buf bytes.Buffer
 	// a collector keeps what it got: it is sent only what came after
 	var after int64
@@ -127,7 +128,7 @@ func Send(ctx context.Context, st *store.Store, kiteDir, to string, headers map[
 			after = prev.Seq
 		}
 	}
-	head, _, err := Write(ctx, st, kiteDir, &buf, after)
+	head, _, err := Write(ctx, st, vlt, kiteDir, &buf, after)
 	if err == nil {
 		to, err = deliver(ctx, to, headers, buf.Bytes(), head)
 	}

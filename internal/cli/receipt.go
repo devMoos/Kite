@@ -32,7 +32,7 @@ func cmdReceipt(ctx context.Context, app *App, args []string) error {
 		return err
 	}
 	if *showKey {
-		key, err := agent.ReceiptKey(app.Dir)
+		key, err := agent.ReceiptKeyIn(app.Vault, app.Dir)
 		if err != nil {
 			return err
 		}
@@ -51,7 +51,7 @@ func cmdReceipt(ctx context.Context, app *App, args []string) error {
 		// 1. the receipt itself: needs no access to the run
 		signed, intact := "", false
 		local := ""
-		if key, err := agent.ReceiptKey(app.Dir); err == nil {
+		if key, err := agent.ReceiptKeyIn(app.Vault, app.Dir); err == nil {
 			local = agent.PublicKeyHex(key)
 		}
 		switch err := r.CheckSignature(*pubkey); {
@@ -97,7 +97,7 @@ func cmdReceipt(ctx context.Context, app *App, args []string) error {
 	if err != nil {
 		return err
 	}
-	if key, err := agent.ReceiptKey(app.Dir); err == nil {
+	if key, err := agent.ReceiptKeyIn(app.Vault, app.Dir); err == nil {
 		r.Sign(key)
 	} else {
 		fmt.Fprintf(app.Err, "warning: the receipt is not signed: %v\n", err)

@@ -71,7 +71,7 @@ func TestSendToADirectoryAndAnAddress(t *testing.T) {
 
 	// a directory: a new file, readable back, signed
 	outDir := filepath.Join(t.TempDir(), "copies")
-	dest, head, err := Send(ctx, st, kiteDir, outDir, nil)
+	dest, head, err := Send(ctx, st, nil, kiteDir, outDir, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +104,7 @@ func TestSendToADirectoryAndAnAddress(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := Send(ctx, st, kiteDir, srv.URL+"/audit?sig=private", headers); err != nil {
+	if _, _, err := Send(ctx, st, nil, kiteDir, srv.URL+"/audit?sig=private", headers); err != nil {
 		t.Fatal(err)
 	}
 	if h, _ := readHead(t, body); h.Hash != head.Hash || auth != "Bearer t-1" || ctype != "application/x-ndjson" {
@@ -117,13 +117,13 @@ func TestSendToADirectoryAndAnAddress(t *testing.T) {
 	// a failure is recorded and the last good copy is kept
 	refuse := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Error(w, "full", http.StatusInsufficientStorage) }))
 	defer refuse.Close()
-	if _, _, err := Send(ctx, st, kiteDir, refuse.URL, nil); err == nil {
+	if _, _, err := Send(ctx, st, nil, kiteDir, refuse.URL, nil); err == nil {
 		t.Fatal("an address that refused counts as sent")
 	}
 	if last := ReadLast(kiteDir); last.Error == "" || last.Seq != head.Seq {
 		t.Fatalf("after a failure: %+v", last)
 	}
-	if _, _, err := Send(ctx, st, kiteDir, "http://example.com/audit", nil); err == nil || !strings.Contains(err.Error(), "https") {
+	if _, _, err := Send(ctx, st, nil, kiteDir, "http://example.com/audit", nil); err == nil || !strings.Contains(err.Error(), "https") {
 		t.Fatalf("plain http to another machine: %v", err)
 	}
 	if _, err := Headers(map[string]string{"Authorization": "secret:missing"}, func(string) (string, bool) { return "", false }); err == nil {
@@ -190,7 +190,7 @@ func TestSendToSyslog(t *testing.T) {
 	// send returns the entries and the head the collector was given
 	send := func() ([]store.ChainEntry, *Head) {
 		t.Helper()
-		if _, _, err := Send(ctx, st, kiteDir, to, nil); err != nil {
+		if _, _, err := Send(ctx, st, nil, kiteDir, to, nil); err != nil {
 			t.Fatal(err)
 		}
 		var entries []store.ChainEntry
@@ -248,14 +248,14 @@ func TestSendToSyslog(t *testing.T) {
 	// a collector that is not there: an error, and the next copy still
 	// starts where the last good one ended
 	_ = ln.Close()
-	if _, _, err := Send(ctx, st, kiteDir, to, nil); err == nil {
+	if _, _, err := Send(ctx, st, nil, kiteDir, to, nil); err == nil {
 		t.Fatal("a copy to a closed collector succeeded")
 	}
 	if last := ReadLast(kiteDir); last == nil || last.Error == "" || last.Seq != head2.Seq {
 		t.Fatalf("after a failed copy: %+v", last)
 	}
 	// plain syslog leaves this machine only inside TLS
-	if _, _, err := Send(ctx, st, kiteDir, "syslog://collector.example:514", nil); err == nil || !strings.Contains(err.Error(), "syslog+tls") {
+	if _, _, err := Send(ctx, st, nil, kiteDir, "syslog://collector.example:514", nil); err == nil || !strings.Contains(err.Error(), "syslog+tls") {
 		t.Fatalf("plain syslog to another machine: %v", err)
 	}
 }
@@ -300,7 +300,7 @@ func TestSendToSyslogOverTLS(t *testing.T) {
 	to := "syslog+tls://" + ln.Addr().String()
 
 	// not trusted: refused, and no message leaves
-	if _, _, err := Send(ctx, st, kiteDir, to, nil); err == nil {
+	if _, _, err := Send(ctx, st, nil, kiteDir, to, nil); err == nil {
 		t.Fatal("a collector with an unknown certificate got the copy")
 	}
 	if raw := <-got; len(raw) != 0 {
@@ -318,7 +318,7 @@ func TestSendToSyslogOverTLS(t *testing.T) {
 		return c
 	}
 	defer func() { syslogTLS = old }()
-	_, head, err := Send(ctx, st, kiteDir, to, nil)
+	_, head, err := Send(ctx, st, nil, kiteDir, to, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -129,7 +129,11 @@ func open() (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &App{Dir: dir, Cfg: cfg, Store: st, Vault: vault.Open(dir), Out: os.Stdout, Err: os.Stderr}, nil
+	app := &App{Dir: dir, Cfg: cfg, Store: st, Vault: vault.Open(dir), Out: os.Stdout, Err: os.Stderr}
+	if err := keyAuditChain(context.Background(), app); err != nil {
+		fmt.Fprintln(os.Stderr, "warning:", err)
+	}
+	return app, nil
 }
 
 // traced makes the sink also feed the traces, when a collector is configured.

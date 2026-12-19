@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/devmoos/kite/internal/store"
+	"github.com/devmoos/kite/internal/vault"
 	"github.com/devmoos/kite/internal/version"
 )
 
@@ -99,6 +100,50 @@ func ReceiptKey(dir string) (ed25519.PrivateKey, error) {
 		return nil, werr
 	}
 	return ed25519.NewKeyFromSeed(seed), nil
+}
+
+// ReceiptKeyIn is the signing key of receipts and audit exports, kept in
+// the vault: a key in a file beside the database can be read by whoever can
+// change the database, and then sign whatever they changed. A key still in
+// receipt.key moves into the vault, and the file is removed. Without a vault,
+// or while it is locked, the file is used as before.
+func ReceiptKeyIn(v *vault.Vault, dir string) (ed25519.PrivateKey, error) {
+	if v == nil {
+		return ReceiptKey(dir)
+	}
+	sys := v.Space("system")
+	if hexSeed, ok, err := sys.Get("receipt_key"); err == nil && ok {
+		seed, err := hex.DecodeString(hexSeed)
+		if err != nil || len(seed) != ed25519.SeedSize {
+			return nil, errors.New("the receipt key in the vault is not valid")
+		}
+		return ed25519.NewKeyFromSeed(seed), nil
+	} else if err != nil {
+		return ReceiptKey(dir) // locked: the file, as before
+	}
+	var key ed25519.PrivateKey
+	path := filepath.Join(dir, "receipt.key")
+	_, statErr := os.Stat(path)
+	if statErr == nil {
+		k, err := ReceiptKey(dir) // the key receipts were signed with so far
+		if err != nil {
+			return nil, err
+		}
+		key = k
+	} else {
+		seed := make([]byte, ed25519.SeedSize)
+		if _, err := rand.Read(seed); err != nil {
+			return nil, err
+		}
+		key = ed25519.NewKeyFromSeed(seed)
+	}
+	if err := sys.Set("receipt_key", hex.EncodeToString(key.Seed())); err != nil {
+		return nil, err
+	}
+	if statErr == nil {
+		_ = os.Remove(path)
+	}
+	return key, nil
 }
 
 // PublicKeyHex is the public half of a receipt key, as it appears in receipts.

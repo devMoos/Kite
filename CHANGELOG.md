@@ -38,6 +38,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `kite update --install` checks an Ed25519 signature of `checksums.txt` (`checksums.txt.sig`) against the release key built into Kite, and refuses a release without it.
 - The network check resolves the host: an allow-listed name that resolves to a loopback, private or link-local address is refused, and `fetch` refuses to connect to one for a public name (DNS rebinding, redirects).
 - Under Landlock, an app that only reads the workspace cannot read its protected files; the UDP limit of Landlock is documented.
+- The audit chain is an HMAC under a key from the vault; an existing chain is sealed on first use, the first seal is recorded in the vault, and the receipt/export signing key moves from `receipt.key` into the vault.
 
 ### Changed
 

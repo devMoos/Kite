@@ -14,6 +14,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -22,6 +23,11 @@ import (
 // Store wraps the database.
 type Store struct {
 	db *sql.DB
+	// chainKey is the key of the audit chain's HMAC, from the vault; nil
+	// while the vault is not open (UseAuditKey)
+	chainMu   sync.Mutex
+	chainKey  []byte
+	chainSeal *ChainMark // the first seal, as recorded in the vault
 }
 
 // Open opens (and migrates) the database at path. Use ":memory:" for tests.
@@ -231,6 +237,9 @@ var migrations = []migration{
 	{"account_unlocks", func(s *Store) error {
 		_, err := s.db.Exec(schemaUnlocks)
 		return err
+	}},
+	{"audit_chain.keyed", func(s *Store) error {
+		return s.addColumn("audit_chain", "keyed", "INTEGER NOT NULL DEFAULT 0")
 	}},
 }
 
@@ -794,7 +803,7 @@ func (s *Store) Audit(ctx context.Context, r AuditRecord) (int64, error) {
 	}
 	p := auditPayload{ID: id, SessionID: r.SessionID, TS: r.Time.UnixMilli(), Tool: r.Tool, Kind: r.Kind, Summary: r.Summary,
 		Decision: r.Decision, Reason: r.Reason, DecidedBy: r.DecidedBy, Outcome: r.Outcome}
-	if err := chainAppend(ctx, tx, id, ChainDecision, p); err != nil {
+	if err := chainAppend(ctx, tx, s.auditKey(), id, ChainDecision, p); err != nil {
 		return 0, err
 	}
 	return id, tx.Commit()
@@ -815,7 +824,7 @@ func (s *Store) SetAuditOutcome(ctx context.Context, id int64, outcome string) e
 	if n, _ := res.RowsAffected(); n == 0 {
 		return nil
 	}
-	if err := chainAppend(ctx, tx, id, ChainOutcome, outcomePayload{AuditID: id, Outcome: outcome}); err != nil {
+	if err := chainAppend(ctx, tx, s.auditKey(), id, ChainOutcome, outcomePayload{AuditID: id, Outcome: outcome}); err != nil {
 		return err
 	}
 	return tx.Commit()
