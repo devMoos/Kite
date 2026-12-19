@@ -52,6 +52,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Release: `checksums.txt` includes the APK and the `.msixbundle` and is signed and attested after its last change (a new finalize job); `scripts/android/release.sh` no longer rewrites it.
 - Release: the container image is built only after the release job's tests pass, and carries an SBOM and build provenance.
 - Release: build provenance for the GHCR image (by digest), the npm tarball, the APK and the MSIX bundle.
+- CI and release: `tonistiigi/binfmt` pinned to a digest; wingetcreate to a version and SHA-256 from repository variables instead of `latest`.
 
 ### Changed
 

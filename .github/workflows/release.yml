@@ -90,15 +90,23 @@ jobs:
     needs: release
     runs-on: windows-latest
     steps:
+      # wingetcreate gets the token, so it is a fixed version checked against
+      # its SHA-256 (repository variables WINGETCREATE_VERSION, e.g. 1.9.4.0,
+      # and WINGETCREATE_SHA256), never whatever "latest" is that day
       - name: submit to winget-pkgs
         env:
           WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+          WINGETCREATE_VERSION: ${{ vars.WINGETCREATE_VERSION }}
+          WINGETCREATE_SHA256: ${{ vars.WINGETCREATE_SHA256 }}
         shell: pwsh
         run: |
           if (-not $env:WINGET_TOKEN) { "WINGET_TOKEN is not set: skipping winget"; exit 0 }
+          if (-not $env:WINGETCREATE_VERSION -or -not $env:WINGETCREATE_SHA256) { "WINGETCREATE_VERSION or WINGETCREATE_SHA256 is not set: skipping winget"; exit 0 }
           $v = "$env:GITHUB_REF_NAME".TrimStart('v')
           $base = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:GITHUB_REF_NAME"
-          Invoke-WebRequest https://aka.ms/wingetcreate/latest -OutFile wingetcreate.exe
+          Invoke-WebRequest "https://github.com/microsoft/winget-create/releases/download/v$($env:WINGETCREATE_VERSION)/wingetcreate.exe" -OutFile wingetcreate.exe
+          $got = (Get-FileHash wingetcreate.exe -Algorithm SHA256).Hash
+          if ($got -ne $env:WINGETCREATE_SHA256.ToUpper()) { throw "wingetcreate.exe has SHA-256 $got, not $($env:WINGETCREATE_SHA256)" }
           ./wingetcreate.exe update devMoos.Kite --version $v --submit --token $env:WINGET_TOKEN `
             --urls "$base/kite_$($env:GITHUB_REF_NAME)_windows_amd64.exe|x64" "$base/kite_$($env:GITHUB_REF_NAME)_windows_arm64.exe|arm64"
   # Microsoft Store: Kite_<version>.msixbundle on the release, to upload in
@@ -230,7 +238,7 @@ jobs:
           docker logout || true
           echo "$TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
           # arm64 emulation for the few package installs in the final stage; Go cross-compiles
-          docker run --privileged --rm tonistiigi/binfmt --install arm64
+          docker run --privileged --rm tonistiigi/binfmt@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0 --install arm64 # pinned: it runs privileged
           docker buildx create --use
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
           v="${TAG#v}"

@@ -109,7 +109,7 @@ jobs:
           curl -fsS http://127.0.0.1:7878/api/health || { docker logs kite 2>&1 | tail -20; exit 1; }
       # the arm64 image as the release builds it (emulated package installs), not pushed
       - run: |
-          docker run --privileged --rm tonistiigi/binfmt --install arm64
+          docker run --privileged --rm tonistiigi/binfmt@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0 --install arm64 # pinned: it runs privileged
           docker buildx create --use
           docker buildx build --platform linux/arm64 .
   # every released Kite makes a data directory; this build has to open it
