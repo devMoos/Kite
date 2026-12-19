@@ -46,8 +46,12 @@ jobs:
       - run: go test ./...
         if: runner.os == 'Windows'
       # the isolation tests once more by name, so the log shows that each ran
+      # one package at a time: on Windows a test of another package that runs
+      # Git for Windows at a higher integrity level keeps strict from starting
       - name: isolation tests
-        run: go test -count=1 -v -run "Isolation|PluginsRunIsolated|WindowsJob|PutBack|HiddenFromCommandOutput|ShellWritesAreTracked|HiddenInside" ./internal/sandbox ./internal/agent ./internal/mcp
+        env:
+          KITE_ISOLATION_ALONE: "1"
+        run: go test -p 1 -count=1 -v -run "Isolation|PluginsRunIsolated|WindowsJob|PutBack|HiddenFromCommandOutput|ShellWritesAreTracked|HiddenInside" ./internal/sandbox ./internal/agent ./internal/mcp
       # a Linux machine where bubblewrap is not there: auto has to fall back to
       # Landlock, and the agent's tests have to hold under it
       - name: Landlock fallback
@@ -73,6 +77,17 @@ jobs:
           go-version: "1.26"
           check-latest: true
       - run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+  # bugs vet does not look for; the checks are in staticcheck.conf
+  staticcheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.26"
+          check-latest: true
+      - run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
   sdk:
     runs-on: ubuntu-latest
     defaults:

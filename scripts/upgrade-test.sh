@@ -36,7 +36,7 @@ if [ ${#tags[@]} -eq 0 ]; then
   all=""
   page=1
   while [ "$page" -le 50 ]; do
-    json="$(curl -fsSL "${auth[@]}" "https://api.github.com/repos/$repo/releases?per_page=100&page=$page")"
+    json="$(curl -fsSL --retry 3 --retry-all-errors --retry-delay 5 "${auth[@]}" "https://api.github.com/repos/$repo/releases?per_page=100&page=$page")"
     got="$(grep -o '"tag_name": *"[^"]*"' <<<"$json" | sed 's/.*"\([^"]*\)"$/\1/' || true)"
     if [ -z "$got" ]; then break; fi
     all="$all$got"$'\n'
@@ -60,7 +60,7 @@ for tag in "${tags[@]}"; do
   mkdir -p "$dir/home" "$dir/ws"
   old="$dir/kite-old$ext"
   base="https://github.com/$repo/releases/download/$tag"
-  if ! curl -fsSL -o "$old" "$base/$asset" || ! curl -fsSL -o "$dir/checksums.txt" "$base/checksums.txt"; then
+  if ! curl -fsSL --retry 3 --retry-all-errors --retry-delay 5 -o "$old" "$base/$asset" || ! curl -fsSL --retry 3 --retry-all-errors --retry-delay 5 -o "$dir/checksums.txt" "$base/checksums.txt"; then
     echo "FAIL $tag: could not download $asset"; failed=1; continue
   fi
   want="$(grep " \*\{0,1\}$asset\$" "$dir/checksums.txt" | cut -d' ' -f1 || true)"

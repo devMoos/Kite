@@ -178,6 +178,12 @@ func TestWindowsJobAndLowIntegrity(t *testing.T) {
 		time.Sleep(500 * time.Millisecond)
 		plan, err = ResolveIsolation(IsolationAuto)
 	}
+	if err == nil && plan.Mode != IsolationStrict && strings.Contains(plan.Detail, "Git for Windows") && os.Getenv("KITE_ISOLATION_ALONE") == "" {
+		// another package's test kept Git for Windows busy at a higher level
+		// the whole time: in a parallel run that says nothing about Kite. CI
+		// runs this test once more alone (-p 1, KITE_ISOLATION_ALONE=1).
+		t.Skip("Git for Windows was busy at a higher integrity level; checked in the run with -p 1")
+	}
 	if err != nil || plan.Mode != IsolationStrict {
 		t.Fatalf("auto does not resolve to strict: %+v %v", plan, err)
 	}

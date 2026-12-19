@@ -376,7 +376,7 @@ func TestOAuthSignInRefreshAndStore(t *testing.T) {
 	mux.HandleFunc("/token", func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
 		if r.Form.Get("client_id") != "cid" || r.Form.Get("client_secret") != "csecret" {
-			http.Error(w, `{"error":"invalid_client"}`, 401)
+			http.Error(w, `{"error":"invalid_client"}`, http.StatusUnauthorized)
 			return
 		}
 		switch r.Form.Get("grant_type") {

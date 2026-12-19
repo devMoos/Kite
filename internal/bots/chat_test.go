@@ -197,7 +197,7 @@ func TestDiscordBot(t *testing.T) {
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		body := f.record(r)
 		if body["auth"] != "Bot TOKEN" {
-			http.Error(w, `{"message":"401: Unauthorized"}`, 401)
+			http.Error(w, `{"message":"401: Unauthorized"}`, http.StatusUnauthorized)
 			return
 		}
 		f.mu.Lock()

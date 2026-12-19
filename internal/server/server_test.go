@@ -181,6 +181,7 @@ func TestAPI(t *testing.T) {
 
 func TestLimiter(t *testing.T) {
 	l := newLimiter(2)
+	//lint:ignore SA4000 each allow call takes a token
 	if !l.allow("k") || !l.allow("k") || l.allow("k") {
 		t.Fatal("token bucket")
 	}

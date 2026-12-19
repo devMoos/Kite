@@ -221,7 +221,7 @@ func TestWebSearchBackends(t *testing.T) {
 			got = append(got, "tavily:"+r.Header.Get("Authorization"))
 			_, _ = w.Write([]byte(`{"results":[{"title":"Tavily hit","url":"https://t.example","content":"body"}]}`))
 		default:
-			http.Error(w, "quota", 429)
+			http.Error(w, "quota", http.StatusTooManyRequests)
 		}
 	}))
 	defer srv.Close()

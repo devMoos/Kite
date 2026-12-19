@@ -101,6 +101,7 @@ func TestValidateRefusesFullAndWeakSecrets(t *testing.T) {
 	if h.Validate() == nil {
 		t.Error("bad name accepted")
 	}
+	//lint:ignore SA4000 two calls, two different secrets
 	if !strings.HasPrefix(NewSecret(), "khs_") || NewSecret() == NewSecret() {
 		t.Error("secrets are not random")
 	}

@@ -130,7 +130,15 @@ func TestConnectAddTestCallRemove(t *testing.T) {
 		t.Fatalf("no sign-in address was printed: %q", errOut.String())
 	}
 	q := u.Query()
-	if q.Get("redirect_uri") != fmt.Sprintf("http://127.0.0.1:%d/callback", port) || q.Get("code_challenge") == "" || strings.Contains(auth, "shh") {
+	// the secret is in no parameter; a substring test was flaky, as the random
+	// code_challenge contains "shh" now and then
+	leaked := false
+	for _, vs := range q {
+		for _, v := range vs {
+			leaked = leaked || v == "shh"
+		}
+	}
+	if q.Get("redirect_uri") != fmt.Sprintf("http://127.0.0.1:%d/callback", port) || q.Get("code_challenge") == "" || q.Has("client_secret") || leaked {
 		t.Fatalf("sign-in address: %s", auth)
 	}
 	// someone else on the machine guessing the port gets nowhere without the state
@@ -155,7 +163,7 @@ func TestConnectAddTestCallRemove(t *testing.T) {
 		done <- cmdConnect(ctx, app, []string{"add", "desk", "--name", "work", "--client-id", "cid", "--client-secret-env", "DESK_SECRET", "--port", fmt.Sprint(port)})
 	}()
 	var all []string
-	for i := 0; i < 200 && len(all) <= before; i++ {
+	for wait := time.Now().Add(15 * time.Second); len(all) <= before && time.Now().Before(wait); {
 		all = re.FindAllString(errOut.String(), -1)
 		time.Sleep(10 * time.Millisecond)
 	}

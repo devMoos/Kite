@@ -65,7 +65,8 @@ func TestCallsAreLimitedAndCancellable(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	run := map[string]any{"name": "kite_run", "arguments": map[string]any{"workspace": "/tmp/ws", "task": "x"}}
+	// a real directory: "/tmp/ws" is not an absolute path on Windows, and is refused there
+	run := map[string]any{"name": "kite_run", "arguments": map[string]any{"workspace": t.TempDir(), "task": "x"}}
 	for i := 1; i <= 100; i++ {
 		send(map[string]any{"jsonrpc": "2.0", "id": i, "method": "tools/call", "params": run})
 	}

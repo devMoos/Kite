@@ -92,7 +92,7 @@ func (f *fakeTelegram) press(from, chat int64, data string) {
 
 func (f *fakeTelegram) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !strings.HasPrefix(r.URL.Path, "/botTOKEN/") {
-		http.Error(w, `{"ok":false,"description":"Unauthorized"}`, 401)
+		http.Error(w, `{"ok":false,"description":"Unauthorized"}`, http.StatusUnauthorized)
 		return
 	}
 	method := strings.TrimPrefix(r.URL.Path, "/botTOKEN/")

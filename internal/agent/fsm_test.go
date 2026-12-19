@@ -37,6 +37,7 @@ func TestFSMBounds(t *testing.T) {
 	if err := f.To(StateRepair, ""); err == nil {
 		t.Fatal("repair bound not enforced")
 	}
+	//lint:ignore SA4000 each Step call counts one more step
 	if !f.Step() || !f.Step() || f.Step() {
 		t.Fatal("step bound not enforced")
 	}
