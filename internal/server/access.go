@@ -145,6 +145,16 @@ func peerIP(r *http.Request) string {
 	return r.RemoteAddr
 }
 
+// overHTTPS says whether the browser reached the server over HTTPS: by its
+// own TLS, or through a trusted proxy that ended TLS and says so. Behind
+// such a proxy r.TLS is always nil, and HSTS would otherwise never be sent.
+func (s *Server) overHTTPS(r *http.Request) bool {
+	if r.TLS != nil {
+		return true
+	}
+	return s.trustedProxy(peerIP(r)) && strings.EqualFold(strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")), "https")
+}
+
 func (s *Server) trustedProxy(addr string) bool {
 	ip := net.ParseIP(addr)
 	if ip == nil {

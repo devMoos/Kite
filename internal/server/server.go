@@ -123,7 +123,7 @@ func (s *Server) Handler() http.Handler {
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("Content-Security-Policy", s.csp)
-		if r.TLS != nil {
+		if s.overHTTPS(r) {
 			h.Set("Strict-Transport-Security", "max-age=31536000")
 		}
 		// /v1 is the versioned name of the same API: /v1/sessions is /sessions
