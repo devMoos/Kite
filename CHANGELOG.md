@@ -49,6 +49,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Account changes (invitation, reset link, password reset, role, removal, withdrawn link) are refused with `500` when the audit record cannot be written; a withdrawn link's record names its id, kind and email.
 - Windows app window: navigation is limited to the dashboard's origin; other pages open in the default browser.
 - Release: `checksums.txt` includes the APK and the `.msixbundle` and is signed and attested after its last change (a new finalize job); `scripts/android/release.sh` no longer rewrites it.
+- Release: the container image is built only after the release job's tests pass, and carries an SBOM and build provenance.
 
 ### Changed
 

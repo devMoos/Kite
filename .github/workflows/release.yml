@@ -201,7 +201,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "$GITHUB_REF_NAME" late/checksums.txt* --clobber
   # container image on GitHub Packages: ghcr.io/<owner>/kite:<version>, :<major.minor>, :latest
+  # Only after the release job passed its tests; a run by hand for an existing
+  # tag has no release job and goes ahead.
   image:
+    needs: release
+    if: always() && (needs.release.result == 'success' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -210,6 +214,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.tag || github.ref }}
+          fetch-depth: 0
       - name: build and push (linux/amd64, linux/arm64)
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -226,9 +231,12 @@ jobs:
           docker buildx create --use
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
           v="${TAG#v}"
+          # what went into the image (SBOM) and how it was built, as attestations
+          # stored next to it in the registry
           docker buildx build --platform linux/amd64,linux/arm64 \
             --build-arg VERSION="$TAG" --build-arg COMMIT="$(git rev-parse HEAD)" \
-            -t "$image:$v" -t "$image:${v%.*}" -t "$image:latest" --push .
+            --sbom=true --provenance=mode=max \
+            -t "$image:$v" -t "$image:${v%.*}" --push .
   # TypeScript SDK on GitHub Packages: @devmoos/kite-sdk
   npm:
     if: github.event_name == 'push'
