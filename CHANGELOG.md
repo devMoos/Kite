@@ -47,6 +47,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `POST /auth/invite` with `{"token"}` replaces `GET /auth/invite?token=`, so a link's token stays out of logs and history; GET answers with `Deprecation: true` for one more version, then `405`. The dashboard and both clients use POST.
 - HSTS is sent behind a trusted proxy that reports `X-Forwarded-Proto: https`.
 - Account changes (invitation, reset link, password reset, role, removal, withdrawn link) are refused with `500` when the audit record cannot be written; a withdrawn link's record names its id, kind and email.
+- Windows app window: navigation is limited to the dashboard's origin; other pages open in the default browser.
 
 ### Changed
 

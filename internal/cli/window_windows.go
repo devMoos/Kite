@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -88,7 +89,7 @@ var appWindow struct {
 	ready      bool    // the page is on screen: from here on a failure is not a reason to fall back
 	failed     error
 
-	envDone, ctlDone, msgRecv *comHandler
+	envDone, ctlDone, msgRecv, navStart *comHandler
 }
 
 // comHandler is a COM object with one method after IUnknown's three: the
@@ -198,6 +199,7 @@ func runAppWindow(u string) error {
 	w := &appWindow
 	w.url, w.dataDir = u, filepath.Join(appDataDir(), "webview")
 	w.envDone, w.ctlDone, w.msgRecv = newHandler(envCompleted), newHandler(controllerCompleted), newHandler(messageReceived)
+	w.navStart = newHandler(navigationStarting)
 
 	inst, _, _ := getModuleHandle.Call(0)
 	cls, _ := syscall.UTF16PtrFromString("KiteAppWindow")
@@ -321,6 +323,7 @@ func controllerCompleted(this, hr, controller uintptr) uintptr {
 	}
 	var token int64
 	comCall(w.webview, 34, w.msgRecv.ptr(), uintptr(unsafe.Pointer(&token))) // add_WebMessageReceived
+	comCall(w.webview, 7, w.navStart.ptr(), uintptr(unsafe.Pointer(&token))) // add_NavigationStarting
 	if js, err := syscall.UTF16PtrFromString(windowScript); err == nil {
 		comCall(w.webview, 27, uintptr(unsafe.Pointer(js)), 0) // AddScriptToExecuteOnDocumentCreated
 	}
@@ -372,6 +375,41 @@ func messageReceived(this, sender, args uintptr) uintptr {
 		postMessage.Call(hwnd, uintptr(wmClose), 0, 0)
 	}
 	return 0
+}
+
+// navigationStarting keeps the window on the dashboard. Any other page is
+// not shown there but in the default browser, which has an address bar.
+func navigationStarting(this, sender, args uintptr) uintptr {
+	var uri uintptr
+	// ICoreWebView2NavigationStartingEventArgs::get_Uri
+	if r := comCall(args, 3, uintptr(unsafe.Pointer(&uri))); failedHR(r) || uri == 0 {
+		comCall(args, 8, 1) // put_Cancel(TRUE): what cannot be read is not shown
+		return 0
+	}
+	target := wideString(uri)
+	coTaskMemFree.Call(uri)
+	if sameDashboard(appWindow.url, target) {
+		return 0
+	}
+	comCall(args, 8, 1) // put_Cancel(TRUE)
+	if strings.HasPrefix(target, "https://") || strings.HasPrefix(target, "http://") {
+		cmd := exec.Command("rundll32", "url.dll,FileProtocolHandler", target)
+		detach(cmd)
+		if cmd.Start() == nil {
+			_ = cmd.Process.Release()
+		}
+	}
+	return 0
+}
+
+// wideString reads a NUL-terminated UTF-16 string of at most 8192 units.
+func wideString(p uintptr) string {
+	buf := (*[8192]uint16)(at(p))
+	n := 0
+	for n < len(buf) && buf[n] != 0 {
+		n++
+	}
+	return syscall.UTF16ToString(buf[:n])
 }
 
 // fitWebView makes the page fill the window.

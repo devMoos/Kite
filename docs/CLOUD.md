@@ -76,4 +76,4 @@ app:
   remote: https://<a-name-of-yours>.westeurope.cloudapp.azure.com
 ```
 
-With `app.remote` set, `kite app` opens that Kite in the app window and starts no server on your computer.
+With `app.remote` set, `kite app` opens that Kite in the app window and starts no server on your computer. The window shows only the dashboard's own pages: a link to another site, single sign-on included, opens in the default browser, because the window has no address bar to show where a page comes from.
