@@ -101,7 +101,7 @@ When a task wants to do something the policy marks "ask", the bot posts it with 
 - **The token stays in the vault.** It is read from the connection when the server starts and never appears in errors or logs. If the vault is locked, the bot stays off.
 - **No surprise runs.** Messages sent while `kite serve` was stopped are skipped when it starts.
 - **No public address.** Telegram is asked by long polling; Discord and Slack are reached over a connection Kite opens. Nothing connects to Kite.
-- **Other bots are ignored,** and so are edited messages. On Discord and Slack nothing in a message the bot posts can mention people or be read as a link or formatting.
+- **Other bots are ignored,** and so are edited messages. On Discord and Slack nothing in a message the bot posts can mention people or be read as a link or formatting: on Slack `&`, `<` and `>` are sent escaped, so `<!channel>` arrives as text.
 - **No proxy.** The Discord and Slack connections go straight out; an HTTP proxy from the environment is not used for them.
 
 The chat is as trusted as the people in `allowed`. Anyone holding one of those accounts can run tasks in your projects within these limits.

@@ -288,10 +288,18 @@ func slackPlain(s string) string {
 	return strings.NewReplacer("&lt;", "<", "&gt;", ">", "&amp;", "&").Replace(s)
 }
 
+// slackEscape escapes the three characters Slack reads as markup in a
+// message's text. Without it "<!channel>" from the agent pings everyone and
+// "<https://x|y>" shows a link under a false name; "parse":"none" alone does
+// not stop either. plain_text blocks are literal and are not escaped.
+func slackEscape(s string) string {
+	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(s)
+}
+
 // Send implements Channel. The text is sent as plain text: nothing in it is
 // read as formatting, a mention or a link.
 func (s *Slack) Send(ctx context.Context, chatID, text string, buttons [][]Button) (string, error) {
-	body := map[string]any{"channel": chatID, "text": text, "mrkdwn": false, "parse": "none", "unfurl_links": false, "unfurl_media": false}
+	body := map[string]any{"channel": chatID, "text": slackEscape(text), "mrkdwn": false, "parse": "none", "unfurl_links": false, "unfurl_media": false}
 	if len(buttons) > 0 {
 		blocks := []map[string]any{{"type": "section", "text": map[string]any{"type": "plain_text", "text": prefix2(text, 2900), "emoji": false}}}
 		for _, row := range buttons {
@@ -315,7 +323,7 @@ func (s *Slack) Send(ctx context.Context, chatID, text string, buttons [][]Butto
 
 // Edit implements Channel.
 func (s *Slack) Edit(ctx context.Context, chatID, messageID, text string) error {
-	return s.call(ctx, s.bot, "chat.update", map[string]any{"channel": chatID, "ts": messageID, "text": text, "blocks": []any{}, "parse": "none"}, nil)
+	return s.call(ctx, s.bot, "chat.update", map[string]any{"channel": chatID, "ts": messageID, "text": slackEscape(text), "blocks": []any{}, "parse": "none"}, nil)
 }
 
 // Ack implements Channel. Slack shows nothing for a settled press, so only
@@ -325,5 +333,5 @@ func (s *Slack) Ack(ctx context.Context, callbackID, text string) error {
 	if !ok || text == "" || text == "OK" {
 		return nil
 	}
-	return s.call(ctx, s.bot, "chat.postEphemeral", map[string]any{"channel": channel, "user": user, "text": text, "parse": "none"}, nil)
+	return s.call(ctx, s.bot, "chat.postEphemeral", map[string]any{"channel": channel, "user": user, "text": slackEscape(text), "parse": "none"}, nil)
 }

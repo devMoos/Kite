@@ -40,6 +40,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Under Landlock, an app that only reads the workspace cannot read its protected files; the UDP limit of Landlock is documented.
 - The audit chain is an HMAC under a key from the vault; an existing chain is sealed on first use, the first seal is recorded in the vault, and the receipt/export signing key moves from `receipt.key` into the vault.
 - Chat bots react in channels only to commands, mentions and replies to the bot; strangers get no answer there; continuing a task or answering its question needs a direct message or a reply to the bot.
+- Slack: `&`, `<` and `>` in what the bot posts are escaped, so `<!channel>` or a disguised link from the agent arrives as plain text.
 
 ### Changed
 
