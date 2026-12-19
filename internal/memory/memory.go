@@ -79,6 +79,10 @@ type Memory struct {
 	// ProofOnly keeps a lesson a run learned out of the prompt until it is
 	// admitted (see package proof), and puts new lessons forward for it.
 	ProofOnly bool
+	// ProofUnknown says the standing of the proofs could not be checked:
+	// nothing that depends on a proof is served, only what a person wrote
+	// and never put forward.
+	ProofUnknown bool
 }
 
 // New returns the memory for a workspace.
@@ -105,16 +109,10 @@ func (m *Memory) Remember(ctx context.Context, kind, content string, tags []stri
 		}
 	}
 	mem := &store.Memory{Workspace: m.workspace, Kind: kind, Content: content, Tags: tags, SessionID: m.sessionID}
-	id, err := m.st.AddMemory(ctx, mem)
-	if err != nil {
-		return 0, err
-	}
 	if m.ProofOnly && m.sessionID != "" && steering(kind) {
-		if _, err := m.st.ProposeProof(ctx, m.workspace, store.ProofLesson, strconv.FormatInt(id, 10), proof.Hash([]byte(content))); err != nil {
-			return 0, err
-		}
+		return m.st.AddMemoryForProof(ctx, mem, store.ProofLesson, proof.Hash([]byte(content)))
 	}
-	return id, nil
+	return m.st.AddMemory(ctx, mem)
 }
 
 // Recall searches memories and returns formatted lines.
@@ -271,7 +269,7 @@ func (m *Memory) proven(ctx context.Context, lessons []store.Memory) ([]store.Me
 		switch {
 		case !steering(l.Kind):
 			out = append(out, l)
-		case put && proof.Served(p.State) && p.ContentHash == proof.Hash([]byte(l.Content)):
+		case put && !m.ProofUnknown && proof.Served(p.State) && p.ContentHash == proof.Hash([]byte(l.Content)):
 			out = append(out, l)
 		case !put && l.SessionID == "":
 			out = append(out, l)
@@ -292,17 +290,18 @@ func (m *Memory) RecordEpisode(ctx context.Context, summary string, success bool
 		if l == "" {
 			continue
 		}
-		id, err := m.st.AddMemory(ctx, &store.Memory{Workspace: m.workspace, Kind: Lesson, Content: l, SessionID: m.sessionID})
+		mem := &store.Memory{Workspace: m.workspace, Kind: Lesson, Content: l, SessionID: m.sessionID}
+		var id int64
+		if m.ProofOnly {
+			// what a run taught itself is a candidate until it is proven
+			id, err = m.st.AddMemoryForProof(ctx, mem, store.ProofLesson, proof.Hash([]byte(l)))
+		} else {
+			id, err = m.st.AddMemory(ctx, mem)
+		}
 		if err != nil {
 			return err
 		}
 		_ = m.st.LinkMemories(ctx, epID, id, "learned")
-		if m.ProofOnly {
-			// what a run taught itself is a candidate until it is proven
-			if _, err := m.st.ProposeProof(ctx, m.workspace, store.ProofLesson, strconv.FormatInt(id, 10), proof.Hash([]byte(l))); err != nil {
-				return err
-			}
-		}
 	}
 	delta := 0.2
 	if !success {

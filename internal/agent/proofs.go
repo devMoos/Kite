@@ -247,7 +247,13 @@ func (a *Agent) checkProofs(ctx context.Context) {
 	}
 	_, changes, err := CheckProofs(ctx, a.deps.Store, a.deps.KiteDir, a.ws.Root, now, a.deps.Config.Proof.Watched())
 	if err != nil {
-		a.emit("warning", map[string]any{"message": "proof: " + err.Error()})
+		// fail closed: what was admitted may be what the check would have
+		// set aside, so none of it is served this run
+		a.proofsFailed = true
+		if a.mem != nil {
+			a.mem.ProofUnknown = true
+		}
+		a.emit("warning", map[string]any{"message": "proof: the check failed, so no admitted lesson or skill is used this run: " + err.Error()})
 	}
 	for _, c := range changes {
 		a.emit("warning", map[string]any{"message": fmt.Sprintf("proof: %s is %s and not used: %s", c.Name, c.To, c.Why)})

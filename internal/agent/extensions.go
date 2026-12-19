@@ -162,14 +162,17 @@ func (a *Agent) skillList() []skills.Skill {
 
 // provenSkills leaves out, when proof is on, the skills that were put
 // forward for proof and are not admitted as they stand now. A skill nobody
-// put forward stays: proof is asked of a skill, not assumed.
+// put forward stays: proof is asked of a skill, not assumed. When the
+// proofs cannot be read, or the run's check of them failed, only the
+// built-in skills are offered: they ship with Kite and are never put
+// forward, and any other may be one that was set aside.
 func (a *Agent) provenSkills(list []skills.Skill) []skills.Skill {
 	if !a.deps.Config.Proof.Enabled || len(list) == 0 {
 		return list
 	}
 	all, err := a.deps.Store.ListProofs(context.Background(), a.ws.Root)
-	if err != nil {
-		return list
+	if err != nil || a.proofsFailed {
+		return builtinSkills(list)
 	}
 	standing := map[string]store.Proof{}
 	for _, p := range all {
@@ -190,6 +193,17 @@ func (a *Agent) provenSkills(list []skills.Skill) []skills.Skill {
 			}
 		}
 		out = append(out, s)
+	}
+	return out
+}
+
+// builtinSkills are the skills of list that ship with Kite.
+func builtinSkills(list []skills.Skill) []skills.Skill {
+	var out []skills.Skill
+	for _, s := range list {
+		if s.Source == skills.SourceBuiltin {
+			out = append(out, s)
+		}
 	}
 	return out
 }

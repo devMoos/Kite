@@ -229,6 +229,7 @@ type Agent struct {
 	lastVerify      string
 	usedMemories    []int64
 	proofsChecked   bool
+	proofsFailed    bool // the check failed: serve nothing that needs a proof
 	denials         int
 	toolErrors      []string
 	foresightMode   string
@@ -810,11 +811,13 @@ func (a *Agent) run(ctx context.Context, input string) (*Result, error) {
 		a.to(StateCancelled, "cancelled while waiting for the off-peak window")
 		return res, err
 	}
-	if len(a.messages) == 0 {
-		a.appendMessages(ctx, llm.Message{Role: "system", Content: a.systemPrompt()})
-	}
+	// the check comes first: the system prompt lists the skills, and a
+	// skill the check sets aside must not be in it
 	if a.parent == nil {
 		a.checkProofs(ctx)
+	}
+	if len(a.messages) == 0 {
+		a.appendMessages(ctx, llm.Message{Role: "system", Content: a.systemPrompt()})
 	}
 	brief, used, err := a.mem.Brief(ctx, input)
 	if err == nil {

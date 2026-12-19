@@ -78,14 +78,18 @@ func scanProof(row interface{ Scan(...any) error }) (*Proof, error) {
 // is a new artifact under the old name: whatever it was, it is a candidate
 // again and its verdict is dropped.
 func (s *Store) ProposeProof(ctx context.Context, workspace, kind, ref, contentHash string) (*Proof, error) {
-	now := time.Now().UnixMilli()
-	_, err := s.db.ExecContext(ctx, `INSERT INTO proofs(workspace,kind,ref,content_hash,state,created_at,updated_at) VALUES(?,?,?,?,?,?,?)
-		ON CONFLICT(workspace,kind,ref) DO UPDATE SET content_hash=excluded.content_hash, state=excluded.state, env_id='', env='', verdict='', failures=0, updated_at=excluded.updated_at
-		WHERE proofs.content_hash<>excluded.content_hash`, workspace, kind, ref, contentHash, proof.Candidate, now, now)
-	if err != nil {
+	if err := proposeProof(ctx, s.db, workspace, kind, ref, contentHash); err != nil {
 		return nil, err
 	}
 	return s.Proof(ctx, workspace, kind, ref)
+}
+
+func proposeProof(ctx context.Context, db execer, workspace, kind, ref, contentHash string) error {
+	now := time.Now().UnixMilli()
+	_, err := db.ExecContext(ctx, `INSERT INTO proofs(workspace,kind,ref,content_hash,state,created_at,updated_at) VALUES(?,?,?,?,?,?,?)
+		ON CONFLICT(workspace,kind,ref) DO UPDATE SET content_hash=excluded.content_hash, state=excluded.state, env_id='', env='', verdict='', failures=0, updated_at=excluded.updated_at
+		WHERE proofs.content_hash<>excluded.content_hash`, workspace, kind, ref, contentHash, proof.Candidate, now, now)
+	return err
 }
 
 // Proof returns the standing of an artifact, or nil when it was never put

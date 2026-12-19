@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -25,10 +26,39 @@ type Memory struct {
 // AddMemory stores a memory. An identical memory in the same workspace is
 // reinforced instead of duplicated. Returns the memory id.
 func (s *Store) AddMemory(ctx context.Context, m *Memory) (int64, error) {
+	return addMemory(ctx, s.db, m)
+}
+
+// execer is what a statement needs: the database or a transaction.
+type execer interface {
+	ExecContext(ctx context.Context, q string, args ...any) (sql.Result, error)
+	QueryRowContext(ctx context.Context, q string, args ...any) *sql.Row
+}
+
+// AddMemoryForProof stores a memory and puts it forward for proof as
+// proofKind (ref is its id), both or neither: a memory stored without its
+// proof row would look like one a person wrote.
+func (s *Store) AddMemoryForProof(ctx context.Context, m *Memory, proofKind, contentHash string) (int64, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	id, err := addMemory(ctx, tx, m)
+	if err != nil {
+		return 0, err
+	}
+	if err := proposeProof(ctx, tx, m.Workspace, proofKind, strconv.FormatInt(id, 10), contentHash); err != nil {
+		return 0, err
+	}
+	return id, tx.Commit()
+}
+
+func addMemory(ctx context.Context, db execer, m *Memory) (int64, error) {
 	var id int64
-	err := s.db.QueryRowContext(ctx, `SELECT id FROM memories WHERE workspace=? AND kind=? AND content=?`, m.Workspace, m.Kind, m.Content).Scan(&id)
+	err := db.QueryRowContext(ctx, `SELECT id FROM memories WHERE workspace=? AND kind=? AND content=?`, m.Workspace, m.Kind, m.Content).Scan(&id)
 	if err == nil {
-		_, err = s.db.ExecContext(ctx, `UPDATE memories SET score = score + 0.5, created_at=? WHERE id=?`, time.Now().UnixMilli(), id)
+		_, err = db.ExecContext(ctx, `UPDATE memories SET score = score + 0.5, created_at=? WHERE id=?`, time.Now().UnixMilli(), id)
 		return id, err
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
@@ -37,7 +67,7 @@ func (s *Store) AddMemory(ctx context.Context, m *Memory) (int64, error) {
 	if m.Score == 0 {
 		m.Score = 1
 	}
-	res, err := s.db.ExecContext(ctx, `INSERT INTO memories(workspace,kind,content,tags,session_id,score,created_at) VALUES(?,?,?,?,?,?,?)`,
+	res, err := db.ExecContext(ctx, `INSERT INTO memories(workspace,kind,content,tags,session_id,score,created_at) VALUES(?,?,?,?,?,?,?)`,
 		m.Workspace, m.Kind, m.Content, strings.Join(m.Tags, ","), m.SessionID, m.Score, time.Now().UnixMilli())
 	if err != nil {
 		return 0, err
