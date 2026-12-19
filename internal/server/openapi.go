@@ -85,6 +85,7 @@ var routeDocs = map[string]routeDoc{
 	"POST /users/invite":                       {"keys", "Make an invitation: a link that lets someone create their account, once, until it expires. Needs an admin.", "", "", ""},
 	"DELETE /users/invites/{id}":               {"keys", "Withdraw an invitation or a reset link that was not used. Needs an admin.", "", "", ""},
 	"POST /users/{id}/reset":                   {"keys", "Make a link that lets an account set a new password. Needs an admin.", "", "", ""},
+	"POST /users/{id}/unlock":                  {"keys", "Forget the wrong passwords counted against an account, so it can sign in again at once. Needs an admin.", "", "", ""},
 	"POST /users/{id}/role":                    {"keys", "Change an account's role. Needs an admin.", "", "", ""},
 	"DELETE /users/{id}":                       {"keys", "Remove an account and end its sign-ins. Needs an admin.", "", "", ""},
 	"POST /proofs/decide":                      {"project", "A person's decision about a learned artifact: approve, reject or retire. Needs an admin key.", "", "", ""},

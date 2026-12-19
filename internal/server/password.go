@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/devmoos/kite/internal/store"
 )
@@ -98,12 +100,29 @@ func (s *Server) passwordChange(w http.ResponseWriter, r *http.Request) {
 // uncounted when the password is right. Attempts sent all at once therefore
 // cannot each see a count that none of them has added to yet. limited is
 // true when the attempt was refused without being checked.
+//
+// Three limits apply: per address, per account and address, and per
+// account. The last stops guessing spread over many addresses, but an
+// address with no failures passes it: otherwise anybody could lock the
+// owner out of their account by failing on purpose.
 func (s *Server) checkPassword(r *http.Request, email, password string) (keyID string, ok, limited bool) {
 	ip, acct := "ip:"+s.clientIP(r), "acct:"+email
+	pair := acct + "|" + ip
+	if s.deps.Store != nil && s.deps.Store.TakeUnlock(r.Context(), email) {
+		s.unlockAccount(email)
+	}
+	clean := s.failed.clean(ip) && s.guesses.clean(pair)
 	if !s.failed.allow(ip) {
+		s.lockedOut(r, email, "too many failures from "+s.clientIP(r))
 		return "", false, true
 	}
-	if !s.guesses.allow(acct) {
+	if !s.guesses.allow(pair) {
+		s.lockedOut(r, email, "too many wrong passwords from "+s.clientIP(r))
+		return "", false, true
+	}
+	took := s.acctGuesses.allow(acct)
+	if !took && !clean {
+		s.lockedOut(r, email, "too many wrong passwords for the account")
 		return "", false, true
 	}
 	// a few hashes at a time: each one is deliberately expensive
@@ -116,9 +135,57 @@ func (s *Server) checkPassword(r *http.Request, email, password string) (keyID s
 	keyID, ok = s.deps.Store.CheckPassword(r.Context(), email, password)
 	if ok {
 		s.failed.refund(ip)
-		s.guesses.refund(acct)
+		s.guesses.refund(pair)
+		if took {
+			s.acctGuesses.refund(acct)
+		}
 	}
 	return keyID, ok, false
+}
+
+// unlockAccount forgets the wrong passwords counted against an account.
+func (s *Server) unlockAccount(email string) {
+	s.acctGuesses.forget("acct:" + email)
+	s.guesses.forget("acct:" + email + "|")
+}
+
+// lockoutLog remembers when a lockout was last written to the audit log,
+// so one under attack is recorded once in ten minutes and not per request.
+type lockoutLog struct {
+	mu   sync.Mutex
+	last map[string]time.Time
+}
+
+func (s *Server) lockedOut(r *http.Request, email, why string) {
+	key, now := email+"\x00"+why, time.Now()
+	s.lockouts.mu.Lock()
+	if s.lockouts.last == nil || len(s.lockouts.last) > 10000 {
+		s.lockouts.last = map[string]time.Time{}
+	}
+	seen := now.Sub(s.lockouts.last[key]) < 10*time.Minute
+	if !seen {
+		s.lockouts.last[key] = now
+	}
+	s.lockouts.mu.Unlock()
+	if !seen {
+		s.signinAudit(r, email, "deny", "locked out: "+why, store.PasswordOwner)
+	}
+}
+
+// unlockUser lets an account sign in again at once from anywhere.
+func (s *Server) unlockUser(w http.ResponseWriter, r *http.Request) {
+	me := s.accountAdmin(w, r)
+	if me == nil {
+		return
+	}
+	k := s.account(w, r)
+	if k == nil {
+		return
+	}
+	email := strings.TrimPrefix(k.Name, "user:")
+	s.unlockAccount(email)
+	s.accountAudit(r, me, "unlocked "+email)
+	writeJSON(w, 200, map[string]any{"ok": true})
 }
 
 func (s *Server) passwordLogin(w http.ResponseWriter, r *http.Request) {

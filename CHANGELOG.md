@@ -14,6 +14,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - The `remember` tool refuses `kind: lesson` and any kind it does not advertise. With proof on, a preference or skill a run remembers is put forward for proof, and a lesson, preference or skill written by a run is left out of later prompts until it has an admitted proof (also one learned before proof was turned on). What a person writes with `kite memory` is unaffected.
 - Proof fails closed: a learned lesson and its proof row are written in one transaction; when the run's proof check fails, no admitted lesson or skill is served that run (with a warning); when the proofs cannot be read, only built-in skills are offered; and the check runs before the system prompt is built, so a skill it sets aside is not listed.
 - Webhooks: a replayed delivery is recognised by its body and the MAC Kite verified, not by the raw signature header, so a GitHub delivery resent with the hex in capitals under a new delivery ID no longer starts a second run. Seen deliveries are kept in the database for 7 days and survive a restart.
+- Sign-in lockouts: wrong passwords are counted per account and address as well as per account, and an address with no failures of its own passes the account limit, so failing on purpose no longer locks the owner out. Lockouts are audited; `kite users unlock <email>` and `POST /users/{id}/unlock` end one at once.
 
 ### Changed
 

@@ -157,6 +157,28 @@ func cmdUsers(ctx context.Context, app *App, args []string) error {
 		}
 		fmt.Printf("%s can no longer sign in\n", store.NormalEmail(args[1]))
 		return nil
+	case "unlock":
+		if len(args) != 2 {
+			return errors.New("usage: kite users unlock <email>")
+		}
+		k, err := account(args[1])
+		if err != nil {
+			return err
+		}
+		if k == nil {
+			return errors.New("no such account")
+		}
+		email := store.NormalEmail(args[1])
+		// the counts live in the running server, which takes the request
+		// from the database at the account's next sign-in
+		if err := app.Store.RequestUnlock(ctx, email); err != nil {
+			return err
+		}
+		if _, err := app.Store.Audit(ctx, store.AuditRecord{Tool: "accounts", Kind: "account", Summary: "unlocked " + email, Decision: "allow", Reason: "kite users unlock", DecidedBy: "cli"}); err != nil {
+			return err
+		}
+		fmt.Printf("%s can sign in again at once\n", email)
+		return nil
 	case "invite":
 		fs := flag.NewFlagSet("users invite", flag.ContinueOnError)
 		role := fs.String("role", store.RoleOperator, "admin, operator (works with sessions) or viewer (reads)")

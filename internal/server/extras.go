@@ -63,6 +63,7 @@ func (s *Server) extraRoutes(api func(string, http.HandlerFunc)) {
 	api("POST /users/invite", s.inviteUser)
 	api("DELETE /users/invites/{id}", s.withdrawInvite)
 	api("POST /users/{id}/reset", s.resetUser)
+	api("POST /users/{id}/unlock", s.unlockUser)
 	api("POST /users/{id}/role", s.setUserRole)
 	api("DELETE /users/{id}", s.removeUser)
 	api("GET /agents", s.listAgents)

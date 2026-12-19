@@ -228,6 +228,10 @@ var migrations = []migration{
 		_, err := s.db.Exec(schemaDeliveries)
 		return err
 	}},
+	{"account_unlocks", func(s *Store) error {
+		_, err := s.db.Exec(schemaUnlocks)
+		return err
+	}},
 }
 
 // SchemaVersion is the schema this binary reads and writes.

@@ -57,7 +57,7 @@ func init() {
 	}})
 	register(command{name: "serve", summary: "start the HTTP API and web dashboard", usage: "serve [--addr 127.0.0.1:7878]", run: cmdServe})
 	register(command{name: "keys", summary: "manage API keys for the HTTP API", usage: "keys create <name> | keys list | keys revoke <id|prefix> | keys budget <id|prefix> <usd>", run: cmdKeys})
-	register(command{name: "users", summary: "accounts that sign in to the dashboard with a password", usage: "users add <email> [--role admin|operator|viewer] | users invite [email] [--role ...] | users reset <email> | users list | users password <email> | users remove <email>", run: cmdUsers})
+	register(command{name: "users", summary: "accounts that sign in to the dashboard with a password", usage: "users add <email> [--role admin|operator|viewer] | users invite [email] [--role ...] | users reset <email> | users list | users password <email> | users unlock <email> | users remove <email>", run: cmdUsers})
 	register(command{name: "init", summary: "set up Kite in this project (.kite/project.yaml, KITE.md)", usage: "init [--template nextjs|python-api|landing|data|go]", run: cmdInit})
 	register(command{name: "doctor", summary: "check configuration, keys, shell and sandbox", usage: "doctor", run: cmdDoctor})
 	register(command{name: "memory", summary: "show or edit persistent project memory", usage: "memory [list] | memory add <kind> \"<text>\" | memory forget <id>", run: cmdMemory})

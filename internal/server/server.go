@@ -49,12 +49,16 @@ type Server struct {
 	limiter *limiter
 	// failed counts requests without a valid key, per client address
 	failed *limiter
-	// guesses counts wrong passwords per account, whatever address they
-	// come from; hashing is the number of passwords being checked at once
-	guesses *limiter
-	hashing chan struct{}
-	csp     string
-	streams streamTokens
+	// guesses counts wrong passwords per account and address; acctGuesses
+	// per account, whatever address they come from. An address that has
+	// not failed passes acctGuesses, so a lockout cannot keep the owner
+	// out. hashing is the number of passwords being checked at once.
+	guesses     *limiter
+	acctGuesses *limiter
+	hashing     chan struct{}
+	lockouts    lockoutLog
+	csp         string
+	streams     streamTokens
 	// oidc holds sign-ins with an identity provider
 	oidc   oidcState
 	idem   idempotency
@@ -87,7 +91,7 @@ func New(deps agent.Deps) *Server {
 		deps.Health = router.HealthFor(deps.Config)
 	}
 	s := &Server{deps: deps, runs: map[string]*run{}, broker: newBroker(), limiter: newLimiter(deps.Config.Server.RatePerMinute), failed: newLimiter(30),
-		guesses: &limiter{rate: 1.0 / 30, burst: 10, buckets: map[string]*bucket{}}, hashing: make(chan struct{}, 4), csp: pageCSP()}
+		guesses: &limiter{rate: 1.0 / 30, burst: 10, buckets: map[string]*bucket{}}, acctGuesses: &limiter{rate: 1.0 / 30, burst: 10, buckets: map[string]*bucket{}}, hashing: make(chan struct{}, 4), csp: pageCSP()}
 	s.proxies, _ = deps.Config.Server.ProxyNets() // a bad entry is reported by config validation
 	if deps.Config.Telemetry.TracesTo != "" {
 		// a bad address is reported by config validation
@@ -1114,6 +1118,25 @@ func (l *limiter) has(key string) bool {
 		return true
 	}
 	return b.tokens+time.Since(b.last).Seconds()*l.rate >= 1
+}
+
+// clean reports whether key has not used any token: never seen, or full again.
+func (l *limiter) clean(key string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	b := l.buckets[key]
+	return b == nil || b.tokens+time.Since(b.last).Seconds()*l.rate >= l.burst
+}
+
+// forget drops the keys that start with prefix.
+func (l *limiter) forget(prefix string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for k := range l.buckets {
+		if strings.HasPrefix(k, prefix) {
+			delete(l.buckets, k)
+		}
+	}
 }
 
 // refund gives back the token a request took before it was known to be
