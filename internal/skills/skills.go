@@ -15,6 +15,8 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+
+	"github.com/devmoos/kite/internal/config"
 )
 
 // Skill is one skill's header.
@@ -23,6 +25,23 @@ type Skill struct {
 	Description string `json:"description"`
 	Source      string `json:"source"` // "project", "user" or "built-in"
 	Path        string `json:"path"`   // the SKILL.md file; "builtin:<name>" for a built-in one
+	// workspace is the project a project skill belongs to: its file is
+	// read inside that project, so a SKILL.md that is a link out of it
+	// (to a file of the user's) is not read into the agent's prompt
+	workspace string
+}
+
+// read returns a skill's file: a project skill's through the workspace, so
+// that a link cannot lead out of it.
+func (s Skill) read() ([]byte, error) {
+	if s.workspace == "" {
+		return os.ReadFile(s.Path)
+	}
+	rel, err := filepath.Rel(s.workspace, s.Path)
+	if err != nil {
+		return nil, err
+	}
+	return config.ReadWorkspaceFile(s.workspace, rel)
 }
 
 // Built-in skills ship inside the binary and are there in every project. A
@@ -62,7 +81,7 @@ func UserDir(kiteDir string) string      { return filepath.Join(kiteDir, "skills
 func Load(workspace, kiteDir string) []Skill {
 	var out []Skill
 	seen := map[string]bool{}
-	add := func(dir, source string) {
+	add := func(dir, source, workspace string) {
 		if dir == "" {
 			return
 		}
@@ -75,13 +94,13 @@ func Load(workspace, kiteDir string) []Skill {
 			if !e.IsDir() || !ValidName(e.Name()) || seen[e.Name()] {
 				continue
 			}
-			path := filepath.Join(dir, e.Name(), "SKILL.md")
-			data, err := os.ReadFile(path)
+			s := Skill{Name: e.Name(), Source: source, Path: filepath.Join(dir, e.Name(), "SKILL.md"), workspace: workspace}
+			data, err := s.read()
 			if err != nil {
 				continue
 			}
 			head, body := split(string(data))
-			s := Skill{Name: e.Name(), Description: head["description"], Source: source, Path: path}
+			s.Description = head["description"]
 			if s.Description == "" {
 				s.Description = firstLine(body)
 			}
@@ -94,10 +113,10 @@ func Load(workspace, kiteDir string) []Skill {
 		}
 	}
 	if workspace != "" {
-		add(ProjectDir(workspace), "project")
+		add(ProjectDir(workspace), "project", workspace)
 	}
 	if kiteDir != "" {
-		add(UserDir(kiteDir), "user")
+		add(UserDir(kiteDir), "user", "")
 	}
 	if entries, err := builtinFS.ReadDir("builtin"); err == nil {
 		for _, e := range entries {
@@ -128,7 +147,7 @@ func Body(s Skill) (string, error) {
 		}
 		return body, nil
 	}
-	data, err := os.ReadFile(s.Path)
+	data, err := s.read()
 	if err != nil {
 		return "", err
 	}
@@ -147,7 +166,7 @@ func File(s Skill) (string, error) {
 		data, err := builtinFS.ReadFile(builtinFile(name))
 		return string(data), err
 	}
-	data, err := os.ReadFile(s.Path)
+	data, err := s.read()
 	if err != nil {
 		return "", err
 	}
