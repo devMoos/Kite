@@ -502,7 +502,7 @@ func (c *Client) WithdrawInvite(ctx context.Context, id string) error {
 // key is needed. It fails once the link is used, withdrawn or has run out.
 func (c *Client) LinkInfo(ctx context.Context, token string) (*LinkInfo, error) {
 	var out LinkInfo
-	return &out, c.do(ctx, http.MethodGet, "/auth/invite?token="+url.QueryEscape(token), nil, &out)
+	return &out, c.do(ctx, http.MethodPost, "/auth/invite", map[string]string{"token": token}, &out)
 }
 
 // SignUp makes the account of an invitation and signs it in. No key is

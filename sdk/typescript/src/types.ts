@@ -769,7 +769,7 @@ export interface AccountLink {
   expires_at: string;
 }
 
-/** `GET /auth/invite`: what a link is for. */
+/** `POST /auth/invite`: what a link is for. */
 export interface LinkInfo {
   kind: "invite" | "reset";
   email?: string;

@@ -549,9 +549,9 @@ export class KiteClient {
     return this.request("DELETE", `/users/invites/${seg(id)}`);
   }
 
-  /** `GET /auth/invite`: what the token of an invitation or reset link is for. No key is needed. Throws KiteError 404 once the link is used, withdrawn or has run out. */
+  /** `POST /auth/invite`: what the token of an invitation or reset link is for. No key is needed. Throws KiteError 404 once the link is used, withdrawn or has run out. */
   linkInfo(token: string): Promise<LinkInfo> {
-    return this.request("GET", "/auth/invite", { query: { token } });
+    return this.request("POST", "/auth/invite", { body: { token } });
   }
 
   /** `POST /auth/signup`: makes the account of an invitation and signs it in. No key is needed. `email` is used only when the invitation names none. */

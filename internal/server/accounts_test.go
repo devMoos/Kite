@@ -372,3 +372,25 @@ func TestDeviceLabel(t *testing.T) {
 		}
 	}
 }
+
+func TestInviteTokenTravelsInTheBody(t *testing.T) {
+	f := newAccounts(t)
+	_, admin := f.account("ann@example.com", store.RoleAdmin)
+	var link madeLink
+	decode(t, f.call("POST", "/users/invite", admin, `{"email":"bob@example.com","role":"viewer"}`), &link)
+
+	if rec := f.call("POST", "/auth/invite", "", `{"token":"`+link.Token+`"}`); rec.Code != 200 || !strings.Contains(rec.Body.String(), "bob@example.com") {
+		t.Fatalf("POST: %d %s", rec.Code, rec.Body)
+	}
+	rec := f.call("GET", "/auth/invite?token="+link.Token, "", "")
+	if rec.Code != 200 || rec.Header().Get("Deprecation") != "true" {
+		t.Fatalf("GET in the meantime: %d %q", rec.Code, rec.Header().Get("Deprecation"))
+	}
+
+	legacyInviteGet = false
+	defer func() { legacyInviteGet = true }()
+	f = newAccounts(t)
+	if rec := f.call("GET", "/auth/invite?token="+link.Token, "", ""); rec.Code != 405 {
+		t.Fatalf("GET after the transition: %d", rec.Code)
+	}
+}

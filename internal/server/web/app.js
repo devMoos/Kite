@@ -432,7 +432,7 @@ const ROLE_WORD = { admin: "an admin", operator: "an operator", viewer: "a viewe
 const ROLE_CAN = { admin: "You can change everything, and invite others.", operator: "You can start tasks and answer them.", viewer: "You can read, and nothing else." };
 // openLink asks the server what a link is for and shows its form.
 async function openLink(token) {
-  const res = await fetch("/auth/invite?token=" + encodeURIComponent(token));
+  const res = await fetch("/auth/invite", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token }) });
   const j = await res.json().catch(() => ({}));
   if (res.status === 404) { login.link = null; return paintLogin("gone", "fwd"); }
   if (!res.ok) throw new Error(j.error || "The link could not be checked. Try again.");

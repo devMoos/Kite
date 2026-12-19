@@ -181,7 +181,7 @@ func TestAccounts(t *testing.T) {
 				"invites":[{"id":"i1","kind":"invite","role":"operator","created_at":"2026-12-17T10:00:00Z","expires_at":"2026-12-20T10:00:00Z"}],"tenants":["acme"]}`)
 		case "POST /users/invite", "POST /users/k2/reset":
 			fmt.Fprint(w, `{"id":"i2","kind":"invite","role":"viewer","token":"kinv_abc","path":"/#invite=kinv_abc","expires_at":"2026-12-20T10:00:00Z"}`)
-		case "GET /auth/invite":
+		case "POST /auth/invite":
 			fmt.Fprint(w, `{"kind":"invite","email":"bob@example.com","role":"viewer","expires_at":"2026-12-20T10:00:00Z"}`)
 		case "POST /auth/signup", "POST /auth/reset":
 			fmt.Fprint(w, `{"token":"kses_1","email":"bob@example.com","hours":720}`)
@@ -243,7 +243,7 @@ func TestAccounts(t *testing.T) {
 		`POST /users/k2/role {"role":"operator"}`,
 		`DELETE /users/k2`,
 		`DELETE /users/invites/i1`,
-		`GET /auth/invite?token=kinv_a+b`,
+		`POST /auth/invite {"token":"kinv_a b"}`,
 		`POST /auth/signup {"email":"","password":"correct horse battery","token":"kinv_abc"}`,
 		`POST /auth/reset {"password":"staple staple staple","token":"kinv_r"}`,
 		`GET /auth/signins`,

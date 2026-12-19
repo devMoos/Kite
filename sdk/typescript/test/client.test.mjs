@@ -427,7 +427,7 @@ test("accounts use the documented routes", async () => {
     ["POST", "/users/k2/role", { role: "operator" }],
     ["DELETE", "/users/k2", undefined],
     ["DELETE", "/users/invites/i1", undefined],
-    ["GET", "/auth/invite?token=kinv_a+b", undefined],
+    ["POST", "/auth/invite", { token: "kinv_a b" }],
     ["POST", "/auth/signup", { token: "kinv_abc", password: "correct horse battery" }],
     ["POST", "/auth/signup", { token: "kinv_abc", email: "bob@example.com", password: "correct horse battery" }],
     ["POST", "/auth/reset", { token: "kinv_r", password: "staple staple staple" }],

@@ -99,12 +99,42 @@ func (s *Server) linkCaller(w http.ResponseWriter, r *http.Request) (good func()
 }
 
 // inviteInfo tells the page that opened a link what the link is for.
+// legacyInviteGet keeps GET /auth/invite?token= working, marked deprecated,
+// for one version after POST took its place. Set it to false in the next.
+var legacyInviteGet = true
+
+// inviteInfoGet is the old way to ask, while it lasts. Said with a 405, not
+// the page's 404, so an old client learns why it stopped working.
+func (s *Server) inviteInfoGet(w http.ResponseWriter, r *http.Request) {
+	if !legacyInviteGet {
+		w.Header().Set("Allow", http.MethodPost)
+		writeErr(w, 405, "send POST /auth/invite with {\"token\": ...}")
+		return
+	}
+	s.inviteInfo(w, r)
+}
+
 func (s *Server) inviteInfo(w http.ResponseWriter, r *http.Request) {
 	good, ok := s.linkCaller(w, r)
 	if !ok {
 		return
 	}
-	in, err := s.deps.Store.InviteByToken(r.Context(), r.URL.Query().Get("token"))
+	token := r.URL.Query().Get("token")
+	if r.Method == http.MethodGet {
+		// The token in the address ends up in proxy and server logs and in
+		// the browser's history. GET stays for one version for old pages.
+		w.Header().Set("Deprecation", "true")
+	} else {
+		var req struct {
+			Token string `json:"token"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
+			writeErr(w, 400, "send {\"token\": ...}")
+			return
+		}
+		token = req.Token
+	}
+	in, err := s.deps.Store.InviteByToken(r.Context(), token)
 	if err != nil {
 		writeErr(w, 404, store.ErrInviteGone.Error())
 		return
