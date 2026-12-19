@@ -26,3 +26,18 @@ func TestNoCommandMatchesWholeCommands(t *testing.T) {
 		t.Error("no_command with a subcommand")
 	}
 }
+
+// no_network also counts shell commands that reach the network.
+func TestNoNetworkCountsShellNetworkCommands(t *testing.T) {
+	for cmd, want := range map[string]bool{
+		"curl https://example.com": true,
+		"git clone https://x/y":    true,
+		"npm install left-pad":     true,
+		"git status":               false,
+		"go test ./...":            false,
+	} {
+		if got := wouldBreak("no_network", cmd); got != want {
+			t.Errorf("no_network on %q: %v, want %v", cmd, got, want)
+		}
+	}
+}
