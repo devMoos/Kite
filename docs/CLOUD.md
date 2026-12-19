@@ -66,7 +66,7 @@ sudo KITE_HOST=<a-name-of-yours>.westeurope.cloudapp.azure.com KITE_VERSION=v0.3
      bash setup-vm.sh
 ```
 
-Model provider keys go into `/etc/kite/env` (readable by root only), one `KITE_<PROVIDER>_API_KEY=...` per line, followed by `sudo systemctl restart kite`. Run the script again with another `KITE_VERSION` to update.
+Model provider keys go into `/etc/kite/env` (readable by root only), one `KITE_<PROVIDER>_API_KEY=...` per line, followed by `sudo systemctl restart kite`. Run the script again with another `KITE_VERSION` to update: it sets only its own keys under `server:` and `sandbox:` in the configuration, and what you changed beside them stays.
 
 ## The desktop app
 

@@ -11,11 +11,11 @@ set -euo pipefail
 
 : "${KITE_HOST:?set KITE_HOST to the name people open, e.g. kite.example.com}"
 : "${KITE_VERSION:?set KITE_VERSION to a release tag, e.g. v0.3.44}"
-REPO="${KITE_REPO:-devMoos/Kite}"
+REPO="${KITE_REPO:-devMoos/kite}"
 
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -q
-apt-get install -y -q docker.io caddy git curl ca-certificates
+apt-get install -y -q docker.io caddy git curl ca-certificates python3
 
 id kite >/dev/null 2>&1 || useradd -m -s /bin/bash kite
 usermod -aG docker kite
@@ -51,18 +51,33 @@ if [ ! -f /home/kite/.kite/config.yaml ]; then
   sudo -u kite -H env KITE_HOME=/home/kite/.kite kite config >/dev/null 2>&1 || true
 fi
 # settings of a server: only the proxy talks to Kite, every session gets a
-# machine of its own, and projects live under /home/kite/work
+# machine of its own, and projects live under /home/kite/work. Run again, the
+# script sets these keys and leaves the rest of each block as it was.
 sudo -u kite -H env KITE_HOME=/home/kite/.kite python3 - <<'PY'
 import os, re
 p = "/home/kite/.kite/config.yaml"
 s = open(p).read() if os.path.exists(p) else ""
-def block(name, body):
+if s and not s.endswith("\n"):
+    s += "\n"
+def setkeys(name, pairs):
+    # only these keys of the block change: anything else set there by hand stays
     global s
-    # the block and its indented lines; "." must not cross lines here
-    s = re.sub(r"(?m)^%s:\n(?:[ \t]+.*\n|\n)*" % name, "", s)
-    s = s.rstrip("\n") + "\n" + name + ":\n" + body
-block("server", "  addr: 127.0.0.1:7878\n  rate_per_minute: 600\n  max_permission: full\n  workspace_roots: [/home/kite/work]\n  trusted_proxies: [127.0.0.1, \"::1\"]\n")
-block("sandbox", "  isolation: container\n  image: kite-box\n  memory: 2g\n  cpus: \"1.5\"\n")
+    m = re.search(r"(?m)^%s:[ \t]*\n((?:[ \t]+.*\n|\n)*)" % name, s)
+    lines = "".join("  %s: %s\n" % kv for kv in pairs)
+    if not m:
+        s = s.rstrip("\n") + ("\n" if s.strip() else "") + name + ":\n" + lines
+        return
+    body = m.group(1)
+    for k, v in pairs:
+        line = "  %s: %s\n" % (k, v)
+        # the key's line and the more indented lines under it
+        body, n = re.subn(r"(?m)^  %s:.*\n(?:    .*\n|  - .*\n)*" % re.escape(k), lambda _: line, body, count=1)
+        if not n:
+            body = body.rstrip("\n") + "\n" + line if body.strip() else line
+    s = s[:m.start(1)] + body + s[m.end(1):]
+setkeys("server", [("addr", "127.0.0.1:7878"), ("rate_per_minute", "600"), ("max_permission", "full"),
+                   ("workspace_roots", "[/home/kite/work]"), ("trusted_proxies", '[127.0.0.1, "::1"]')])
+setkeys("sandbox", [("isolation", "container"), ("image", "kite-box"), ("memory", "2g"), ("cpus", '"1.5"')])
 open(p, "w").write(s)
 PY
 
