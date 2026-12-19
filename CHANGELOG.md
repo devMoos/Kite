@@ -74,6 +74,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Bot `channels`, `guilds` (Discord) and `dm_only` limit where a bot listens and posts; approvals in a chat name a secret only by number.
 - `plugins.isolation: container` runs each app (MCP server) in a machine of its own; `setup-vm.sh` sets it with `KITE_APPS_IN_CONTAINER=1`. docs/CLOUD.md says plainly that the docker group is root on the host.
 - Eval task `resume` in the superagent suite (and the one `kite harness init` writes): finish a plan that stopped halfway; `evals/BASELINE.md` says how to record the baseline.
+- docs/SECURITY-MODEL.md: every security layer (policy, sandbox per system, container, vault, audit, server sign-in, bots, proof) with what it protects and its known limits.
 
 ## [0.3.56] - 2026-12-18
 

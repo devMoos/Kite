@@ -206,6 +206,7 @@ Everything is per user, on your machine: `%AppData%\kite` on Windows, `~/Library
 | | |
 |---|---|
 | [ARCHITECTURE.md](docs/ARCHITECTURE.md) | components and the life of a task |
+| [SECURITY-MODEL.md](docs/SECURITY-MODEL.md) | each layer, what it protects and its known limits, on one page |
 | [SECURITY.md](docs/SECURITY.md) | threat model and policy gate |
 | [API.md](docs/API.md) | HTTP API |
 | [TOOLS.md](docs/TOOLS.md) | every tool with its permission kind; skills, hooks, apps |

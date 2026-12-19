@@ -1,5 +1,7 @@
 # Security model
 
+Each layer with what it protects and its known limits, on one page: [SECURITY-MODEL.md](SECURITY-MODEL.md).
+
 Kite assumes **the model is not trusted**. It may be wrong, manipulated by prompt injection in a file or web page, or simply overeager. So no permission decision is delegated to the model. Every tool call is turned into a structured `Action` and decided by a host-side policy engine in `internal/policy` before anything runs.
 
 ## What the policy gate enforces
