@@ -31,11 +31,8 @@ else
   out=dist/kite-android.apk
 fi
 
-# its line in the release's checksums.txt, next to every other file
-gh release download "$tag" --pattern checksums.txt --dir dist --clobber
-name="$(basename "$out")"
-grep -v "  $name\$" dist/checksums.txt > dist/checksums.new || true
-(cd dist && sha256sum "$name") >> dist/checksums.new
-mv dist/checksums.new dist/checksums.txt
-gh release upload "$tag" "$out" dist/checksums.txt --clobber
-echo "attached $name to $tag"
+# checksums.txt is completed, signed and attested by the release's finalize
+# job once every file is attached: a checksums.txt changed here would be one
+# that nobody signed
+gh release upload "$tag" "$out" --clobber
+echo "attached $(basename "$out") to $tag"

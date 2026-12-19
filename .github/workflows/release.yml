@@ -160,6 +160,46 @@ jobs:
           ANDROID_SIGNING_KEY: ${{ secrets.ANDROID_SIGNING_KEY }}
           ANDROID_SIGNING_CERT: ${{ secrets.ANDROID_SIGNING_CERT }}
         run: ./scripts/android/release.sh "$GITHUB_REF_NAME"
+  # The app and the Store bundle are attached after checksums.txt was made,
+  # signed and attested. Their lines go into checksums.txt here, and the file
+  # is signed and attested again after that last change: the published
+  # checksums.txt is the one with the signature and the provenance.
+  finalize:
+    if: always() && github.event_name == 'push' && needs.release.result == 'success'
+    needs: [release, msix, android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: add the app and the Store bundle to checksums.txt
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir late
+          gh release download "$GITHUB_REF_NAME" --dir late --pattern checksums.txt --pattern '*.apk' --pattern '*.msixbundle'
+          cd late
+          shopt -s nullglob
+          for f in *.apk *.msixbundle; do
+            grep -v "  $f\$" checksums.txt > checksums.new || true
+            sha256sum "$f" >> checksums.new
+            mv checksums.new checksums.txt
+          done
+          sha256sum checksums.txt *.apk *.msixbundle > ../late-subjects.txt
+          cat checksums.txt
+      - run: ./scripts/sign-checksums.sh late/checksums.txt
+        env:
+          KITE_RELEASE_SIGNING_KEY: ${{ secrets.KITE_RELEASE_SIGNING_KEY }}
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: late-subjects.txt
+      - name: attach checksums.txt and its signature
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" late/checksums.txt* --clobber
   # container image on GitHub Packages: ghcr.io/<owner>/kite:<version>, :<major.minor>, :latest
   image:
     runs-on: ubuntu-latest
