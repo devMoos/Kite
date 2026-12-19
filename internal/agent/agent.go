@@ -468,7 +468,10 @@ func build(ctx context.Context, deps Deps, sess *store.Session, ws *sandbox.Work
 			a.emit("warning", map[string]any{"message": "plugins: " + err.Error()})
 		} else if len(manifests) > 0 {
 			timeout := time.Duration(cfg.Plugins.StartTimeoutSec) * time.Second
-			iso := &mcp.Isolation{Mode: cfg.PluginIsolation(), Hidden: []string{deps.KiteDir}, Writable: cfg.Sandbox.Writable}
+			// an app does not read what the policy protects in the workspace
+			// (.env, keys) any more than a command does
+			hidden := append([]string{deps.KiteDir}, tools.ProtectedFiles(ws.Root, engine.IsProtected, maxProtectedFiles)...)
+			iso := &mcp.Isolation{Mode: cfg.PluginIsolation(), Hidden: hidden, Writable: cfg.Sandbox.Writable, AllowUnisolated: cfg.Plugins.AllowUnisolated}
 			a.plugins = mcp.StartBackgroundIn(iso, manifests, ws, func(name string) (string, bool) {
 				if deps.Vault == nil {
 					return "", false

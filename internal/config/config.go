@@ -406,6 +406,10 @@ type Plugins struct {
 	// Isolation "none" starts apps outside the OS isolation. Empty: they run
 	// under sandbox.isolation, like commands.
 	Isolation string `yaml:"isolation,omitempty"`
+	// AllowUnisolated lets an app whose manifest says isolation: none run
+	// outside the isolation. Off, such an app is not started. Only this
+	// file can turn it on: a project's files cannot.
+	AllowUnisolated bool `yaml:"allow_unisolated,omitempty"`
 }
 
 // PluginIsolation is the isolation mode apps run under.

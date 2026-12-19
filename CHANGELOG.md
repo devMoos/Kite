@@ -22,6 +22,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Agents that work read-only (`@reviewer`, `@verifier`, `@researcher`, `@security`, app agents) run only an allow-list of reading commands instead of everything not on a list of writers; `sh -c`, interpreters, `xargs`, `busybox`, `make`, package managers, `find -delete`, `sed --in-place`, `sort -o`, `git -C . commit` and the like are refused. `go test` needs `-run` (use `-run .` for all).
 - Provider keys from the environment are moved into memory at start and removed from Kite's own environment (`kite app` passes them to the `kite serve` it starts). The Windows low-integrity helper gets a scrubbed environment. The redactor also catches hex (either case), `%XX`-encoded values and base64 at any offset inside a longer text, in the standard and URL alphabets.
 - A yes to use a secret in `run_shell` covers that program and subcommand only (`shell:gh api`), not every later shell command of the run.
+- An app manifest's `isolation: none` now needs `plugins.allow_unisolated: true` in the user configuration; an app also cannot read the workspace's protected files.
 
 ### Changed
 

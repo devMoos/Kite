@@ -321,9 +321,17 @@ func StartBackground(manifests []*Manifest, ws *sandbox.Workspace, secrets Secre
 // commands run under (sandbox.isolation), with the same hidden places.
 type Isolation struct {
 	Mode     string   // one of sandbox.Isolations
-	Hidden   []string // extra places a plugin must not read (Kite's own directory)
+	Hidden   []string // extra places a plugin must not read (Kite's own directory, the workspace's protected files)
 	Writable []string // extra directories a plugin may write
+	// AllowUnisolated lets a manifest with isolation: none run outside the
+	// isolation (plugins.allow_unisolated in the user's configuration). A
+	// manifest is something one downloads; it alone does not get to leave.
+	AllowUnisolated bool
 }
+
+// ErrUnisolated refuses a manifest that asks to run without isolation when
+// the user's configuration does not allow it.
+var ErrUnisolated = errors.New("the manifest asks for isolation: none, which needs plugins.allow_unisolated: true in your configuration (~/.kite/config.yaml)")
 
 // StartBackgroundIn is StartBackground with plugins confined by iso (nil:
 // not confined). A plugin has the network only if its manifest asks for it.
@@ -638,6 +646,9 @@ func toolName(plugin, tool string) string {
 // launch starts a plugin's process: under the manager's isolation, unless
 // there is none or the manifest opts out.
 func (m *Manager) launch(ctx context.Context, man *Manifest, args, env []string, ws *sandbox.Workspace) (*Client, error) {
+	if m.iso != nil && man.Isolation == "none" && !m.iso.AllowUnisolated {
+		return nil, fmt.Errorf("plugin %s: %w", man.Name, ErrUnisolated)
+	}
 	if m.iso == nil || man.Isolation == "none" {
 		return Start(ctx, man.Name, man.Command, args, env, ws.Root)
 	}

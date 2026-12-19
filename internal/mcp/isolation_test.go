@@ -99,7 +99,7 @@ func pluginIsolationHolds(t *testing.T, mode string) {
 	}
 	open := man("open")
 	open.Isolation = "none"
-	iso := &Isolation{Mode: mode, Hidden: []string{kiteDir}}
+	iso := &Isolation{Mode: mode, Hidden: []string{kiteDir}, AllowUnisolated: true}
 	// what an app must never change, even with the write permission
 	for _, d := range []string{".git/hooks", ".kite", "src"} {
 		if err := os.MkdirAll(filepath.Join(ws.Root, filepath.FromSlash(d)), 0o755); err != nil {
