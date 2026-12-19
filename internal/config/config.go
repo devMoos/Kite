@@ -403,8 +403,10 @@ type Plugins struct {
 	// DeferAbove is how many app tools are sent to the model outright; with
 	// more, the model looks them up with find_tools (default 25).
 	DeferAbove int `yaml:"defer_above,omitempty"`
-	// Isolation "none" starts apps outside the OS isolation. Empty: they run
-	// under sandbox.isolation, like commands.
+	// Isolation "none" starts apps outside the OS isolation, "container"
+	// starts each app in a machine of its own (as sandbox.isolation:
+	// container does for sessions). Empty: they run under sandbox.isolation,
+	// like commands, and on the host when that is container.
 	Isolation string `yaml:"isolation,omitempty"`
 	// AllowUnisolated lets an app whose manifest says isolation: none run
 	// outside the isolation. Off, such an app is not started. Only this
@@ -414,8 +416,8 @@ type Plugins struct {
 
 // PluginIsolation is the isolation mode apps run under.
 func (c *Config) PluginIsolation() string {
-	if c.Plugins.Isolation == "none" {
-		return "none"
+	if c.Plugins.Isolation == "none" || c.Plugins.Isolation == "container" {
+		return c.Plugins.Isolation
 	}
 	if c.Sandbox.Isolation == "container" {
 		// an app serves every session; it is not put into the machine of one
@@ -613,8 +615,8 @@ func PermissionRank(p string) int {
 // Validate checks internal consistency.
 func (c *Config) Validate() error {
 	var problems []string
-	if c.Plugins.Isolation != "" && c.Plugins.Isolation != "none" {
-		problems = append(problems, "plugins.isolation must be empty or none")
+	if c.Plugins.Isolation != "" && c.Plugins.Isolation != "none" && c.Plugins.Isolation != "container" {
+		problems = append(problems, "plugins.isolation must be empty, none or container")
 	}
 	if _, err := c.Server.ProxyNets(); err != nil {
 		problems = append(problems, err.Error())

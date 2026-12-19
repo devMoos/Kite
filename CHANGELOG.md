@@ -70,6 +70,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Added
 
 - Bot `channels`, `guilds` (Discord) and `dm_only` limit where a bot listens and posts; approvals in a chat name a secret only by number.
+- `plugins.isolation: container` runs each app (MCP server) in a machine of its own; `setup-vm.sh` sets it with `KITE_APPS_IN_CONTAINER=1`. docs/CLOUD.md says plainly that the docker group is root on the host.
 
 ## [0.3.56] - 2026-12-17
 

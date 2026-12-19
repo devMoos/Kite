@@ -7,6 +7,8 @@
 #        bash setup-vm.sh
 #
 # Run it again to update Kite to another KITE_VERSION; data in /home/kite is kept.
+# KITE_APPS_IN_CONTAINER=1 runs apps (MCP servers) in machines, not on the host.
+# The kite user is in the docker group, which is root on this host: see docs/CLOUD.md.
 set -euo pipefail
 
 : "${KITE_HOST:?set KITE_HOST to the name people open, e.g. kite.example.com}"
@@ -53,7 +55,7 @@ fi
 # settings of a server: only the proxy talks to Kite, every session gets a
 # machine of its own, and projects live under /home/kite/work. Run again, the
 # script sets these keys and leaves the rest of each block as it was.
-sudo -u kite -H env KITE_HOME=/home/kite/.kite python3 - <<'PY'
+sudo -u kite -H env KITE_HOME=/home/kite/.kite KITE_APPS_IN_CONTAINER="${KITE_APPS_IN_CONTAINER:-}" python3 - <<'PY'
 import os, re
 p = "/home/kite/.kite/config.yaml"
 s = open(p).read() if os.path.exists(p) else ""
@@ -78,6 +80,9 @@ def setkeys(name, pairs):
 setkeys("server", [("addr", "127.0.0.1:7878"), ("rate_per_minute", "600"), ("max_permission", "full"),
                    ("workspace_roots", "[/home/kite/work]"), ("trusted_proxies", '[127.0.0.1, "::1"]')])
 setkeys("sandbox", [("isolation", "container"), ("image", "kite-box"), ("memory", "2g"), ("cpus", '"1.5"')])
+if os.environ.get("KITE_APPS_IN_CONTAINER") == "1":
+    # apps in machines of their own, not as the kite user (docker group) on the host
+    setkeys("plugins", [("isolation", "container")])
 open(p, "w").write(s)
 PY
 

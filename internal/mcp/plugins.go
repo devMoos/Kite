@@ -652,13 +652,7 @@ func (m *Manager) launch(ctx context.Context, man *Manifest, args, env []string,
 	if m.iso == nil || man.Isolation == "none" {
 		return Start(ctx, man.Name, man.Command, args, env, ws.Root)
 	}
-	ex := &sandbox.Executor{Workspace: ws, Isolation: m.iso.Mode, Hidden: m.iso.Hidden, Writable: m.iso.Writable, AllowNetwork: man.NeedsNetwork(),
-		// an app reads the workspace; it writes there only with the "write"
-		// permission, and never to what runs or steers later, outside this
-		// isolation: git's hooks and configuration, and the project's own
-		// Kite settings
-		WorkspaceReadOnly: !man.MayWrite(), GuardReadOnly: true,
-		ReadOnly: []string{filepath.Join(ws.Root, ".git"), filepath.Join(ws.Root, ".kite")}}
+	ex := m.executor(man, ws)
 	plan, err := ex.Plan()
 	if err != nil {
 		return nil, fmt.Errorf("plugin %s: %w", man.Name, err)
@@ -678,6 +672,23 @@ func (m *Manager) launch(ctx context.Context, man *Manifest, args, env []string,
 		return nil, fmt.Errorf("%w (it ran under %s isolation; if this server cannot work inside it, set `isolation: none` in its manifest)", err, plan.Mode)
 	}
 	return c, err
+}
+
+// executor is the isolation one app runs under.
+func (m *Manager) executor(man *Manifest, ws *sandbox.Workspace) *sandbox.Executor {
+	ex := &sandbox.Executor{Workspace: ws, Isolation: m.iso.Mode, Hidden: m.iso.Hidden, Writable: m.iso.Writable, AllowNetwork: man.NeedsNetwork(),
+		// an app reads the workspace; it writes there only with the "write"
+		// permission, and never to what runs or steers later, outside this
+		// isolation: git's hooks and configuration, and the project's own
+		// Kite settings
+		WorkspaceReadOnly: !man.MayWrite(), GuardReadOnly: true,
+		ReadOnly: []string{filepath.Join(ws.Root, ".git"), filepath.Join(ws.Root, ".kite")}}
+	if ex.Isolation == sandbox.IsolationContainer {
+		// a machine per app: on a server, the docker group is root on the
+		// host, and an app there would be one exploit away from it
+		ex.Box = "app-" + man.Name
+	}
+	return ex
 }
 
 // prepare resolves the isolation once, before any plugin is started under it.
