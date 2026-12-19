@@ -88,7 +88,7 @@ func (c *Client) do(ctx context.Context, method, path string, body, out any) err
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Authorization", "Bearer "+c.Key)
+	c.authorize(req)
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
@@ -147,13 +147,21 @@ func (c *Client) Approve(ctx context.Context, sessionID, approvalID, decision st
 	return c.do(ctx, http.MethodPost, "/sessions/"+sessionID+"/approvals/"+approvalID, map[string]string{"decision": decision}, nil)
 }
 
+// authorize sets the key on a request. Without a key there is no header: an
+// empty "Bearer " counts as a wrong key, and wrong keys are rate limited.
+func (c *Client) authorize(req *http.Request) {
+	if c.Key != "" {
+		req.Header.Set("Authorization", "Bearer "+c.Key)
+	}
+}
+
 // Stream follows live events (Server-Sent Events) until fn returns false or ctx ends.
 func (c *Client) Stream(ctx context.Context, sessionID string, after int64, fn func(Event) bool) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("%s/sessions/%s/events?after=%d", c.BaseURL, sessionID, after), nil)
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Authorization", "Bearer "+c.Key)
+	c.authorize(req)
 	req.Header.Set("Accept", "text/event-stream")
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
@@ -369,6 +377,8 @@ func (c *Client) DecideProof(ctx context.Context, workspace, name, decision, not
 type SignIn struct {
 	Token string `json:"token"`
 	Email string `json:"email"`
+	// Role is admin, operator or viewer: what the account may do.
+	Role  string `json:"role,omitempty"`
 	Hours int    `json:"hours"`
 }
 
@@ -449,6 +459,8 @@ type LinkInfo struct {
 	Email   string    `json:"email,omitempty"`
 	Role    string    `json:"role,omitempty"`
 	Expires time.Time `json:"expires_at"`
+	// MinPassword is the shortest password the server accepts.
+	MinPassword int `json:"min_password,omitempty"`
 }
 
 // Signin is one device an account is signed in on.

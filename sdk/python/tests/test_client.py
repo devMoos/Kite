@@ -63,6 +63,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, {"own": True, "name": "kite-ses_1", "state": "running"})
         if self.path == "/v1/machines":
             return self._send(200, {"own": True, "memory": "2g", "machines": [{"session_id": "ses_1", "state": "running"}]})
+        if self.path == "/v1/auth/signins":
+            return self._send(200, {"signins": [{"id": "0123456789abcdef", "device": "Chrome on Windows", "current": True}]})
         if self.path == "/v1/metrics":
             return self._send(200, b"kite_runs_active 0\n", ctype="text/plain")
         if self.path == "/v1/slow":
@@ -104,6 +106,15 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, {"ok": True, "state": "asleep", "got": body})
         if self.path == "/v1/sessions/ses_1/cancel":
             return self._send(200, b"", ctype="application/json")
+        return self._send(404, {"error": "no such route"})
+
+
+    def do_DELETE(self):
+        Handler.seen.append(("DELETE", self.path, dict(self.headers), None))
+        if self.headers.get("Authorization") != "Bearer kite_test":
+            return self._send(401, {"error": "missing or invalid API key"})
+        if self.path.startswith("/v1/auth/signins/"):
+            return self._send(200, {"ok": True})
         return self._send(404, {"error": "no such route"})
 
 
@@ -186,6 +197,13 @@ class ClientTest(unittest.TestCase):
         with self.assertRaises(KiteError) as ctx:
             anon.change_password("a", "b")
         self.assertEqual(ctx.exception.status, 401)
+
+    def test_signins(self):
+        signed_in = Kite(self.url, api_key="kite_test")
+        self.assertEqual(signed_in.list_signins()[0]["device"], "Chrome on Windows")
+        self.assertEqual(Handler.seen[-1][:2], ("GET", "/v1/auth/signins"))
+        self.assertEqual(signed_in.end_signin("01/23"), {"ok": True})
+        self.assertEqual(Handler.seen[-1][:2], ("DELETE", "/v1/auth/signins/01%2F23"))
 
     def test_machines(self):
         self.assertEqual(self.kite.machine("ses_1")["state"], "running")

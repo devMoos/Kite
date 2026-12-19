@@ -37,7 +37,7 @@ print(kite.session_cost(session["id"]))
 
 A failed call raises `KiteError` with `status`, `message`, `retry_after` (from `Retry-After`, sent with 429) and `body`.
 
-Methods: `health`, `list_sessions`, `get_session`, `create_session`, `send_message`, `cancel`, `diff`, `events`, `stream`, `list_approvals`, `approve`, `deny`, `answer`, `session_cost`, `cost`, `session_audit`, `audit`, `receipt`, `metrics`, `list_keys`, `create_key`, `revoke_key`, `set_key_budget`, `sign_in`, `change_password`, `machine`, `machine_action`, `list_machines`. Every other route is reachable with `kite.request(method, path, query=None, body=None)`.
+Methods: `health`, `list_sessions`, `get_session`, `create_session`, `send_message`, `cancel`, `diff`, `events`, `stream`, `list_approvals`, `approve`, `deny`, `answer`, `session_cost`, `cost`, `session_audit`, `audit`, `receipt`, `metrics`, `list_keys`, `create_key`, `revoke_key`, `set_key_budget`, `sign_in`, `change_password`, `list_signins`, `end_signin`, `machine`, `machine_action`, `list_machines`. Every other route is reachable with `kite.request(method, path, query=None, body=None)`.
 
 `stream()` does not reconnect by itself: when the connection drops, call it again with `after=` set to the last `seq` you saw.
 

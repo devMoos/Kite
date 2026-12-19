@@ -222,5 +222,5 @@ func (s *Server) passwordLogin(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, "the sign-in could not be saved")
 		return
 	}
-	writeJSON(w, 200, map[string]any{"token": tok, "email": email, "hours": passwordHours})
+	writeJSON(w, 200, map[string]any{"token": tok, "email": email, "role": s.signinRole(r, tok), "hours": passwordHours})
 }

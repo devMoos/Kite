@@ -236,7 +236,7 @@ class Kite:
     # ---------- sign-in with a password ----------
 
     def sign_in(self, email: str, password: str) -> Dict[str, Any]:
-        """POST /auth/password/login: {"token": "kses_...", "email": ..., "hours": ...}.
+        """POST /auth/password/login: {"token": "kses_...", "email": ..., "role": ..., "hours": ...}.
 
         For an account made with ``kite users add``. No key is needed. The
         token is used like an API key: Kite(url, api_key=answer["token"]).
@@ -251,6 +251,18 @@ class Kite:
         api_key must be the token of sign_in(). The account's other sign-ins end.
         """
         return self._request("POST", "/auth/password/change", body={"current": current, "new": new})
+
+    def list_signins(self) -> List[Dict[str, Any]]:
+        """GET /auth/signins: the devices the signed-in account is signed in on.
+
+        api_key must be the token of sign_in(). Each entry has ``id``,
+        ``device``, ``current`` (this token), ``created_at`` and ``expires_at``.
+        """
+        return self._request("GET", "/auth/signins")["signins"]
+
+    def end_signin(self, signin_id: str) -> Dict[str, Any]:
+        """DELETE /auth/signins/{id}: signs one of the account's devices out."""
+        return self._request("DELETE", "/auth/signins/" + _seg(signin_id))
 
     # ---------- machines ----------
 

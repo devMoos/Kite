@@ -240,6 +240,16 @@ func (s *Server) signup(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"token": tok, "email": email, "role": k.Role, "hours": passwordHours})
 }
 
+// signinRole is the role of the account a new sign-in token is for, as
+// every sign-in answers it, so a client knows what to show without asking.
+func (s *Server) signinRole(r *http.Request, tok string) string {
+	k := s.signedIn(r.Context(), tok)
+	if k == nil || k.Role == "" {
+		return store.RoleAdmin
+	}
+	return k.Role
+}
+
 func orUnknown(s string) string {
 	if s == "" {
 		return "the server"
@@ -296,7 +306,7 @@ func (s *Server) resetPassword(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, "the password is changed, but the sign-in could not be saved; sign in with your new password")
 		return
 	}
-	writeJSON(w, 200, map[string]any{"token": tok, "email": in.Email, "hours": passwordHours})
+	writeJSON(w, 200, map[string]any{"token": tok, "email": in.Email, "role": s.signinRole(r, tok), "hours": passwordHours})
 }
 
 // ownAccount is passwordAccount for the routes an account uses on itself,

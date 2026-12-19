@@ -327,10 +327,10 @@ Changing apps or creating skills runs commands or writes files on the Kite machi
 | `POST /users/{id}/role` | body `{"role"}`. `409` for the last admin account. Admin |
 | `DELETE /users/{id}` | remove the account and end its sign-ins. `409` for your own account and for the last admin. Admin |
 | `DELETE /users/invites/{id}` | withdraw an invitation or a reset link. Admin |
-| `POST /auth/invite` `{"token": ...}` | open, counted per address: what a link is for (`kind`: `invite` or `reset`, `email`, `role`, `expires_at`), `404` once it is used, withdrawn or has run out |
+| `POST /auth/invite` `{"token": ...}` | open, counted per address: what a link is for (`kind`: `invite` or `reset`, `email`, `role`, `expires_at`, `min_password`), `404` once it is used, withdrawn or has run out |
 | `GET /auth/invite?token=` | deprecated: the same, with the token in the address, where logs and history keep it. Answers with `Deprecation: true`; removed in the next version (then `405`) |
 | `POST /auth/signup` | open: body `{"token", "email"?, "password"}` makes the account of an invitation and signs it in (`token`, `email`, `role`). The invitation's own address wins over the body's |
-| `POST /auth/reset` | open: body `{"token", "password"}` sets the password of a reset link's account, ends its sign-ins and signs it in |
+| `POST /auth/reset` | open: body `{"token", "password"}` sets the password of a reset link's account, ends its sign-ins and signs it in (`token`, `email`, `role`, `hours`). Signing in with a password answers the same fields |
 | `GET /auth/signins` | with a sign-in's token: where the account is signed in (`id`, `device`, `ip`, `created_at`, `current`) |
 | `DELETE /auth/signins/{id}` | with a sign-in's token: sign one of the account's devices out |
 | `POST /proofs/decide` | body `{"workspace", "name": "lesson:12", "decision": "approve"\|"reject"\|"retire", "note"}`: the artifact after a person's decision, `400` when its state does not allow it. Admin key |

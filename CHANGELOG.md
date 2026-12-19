@@ -53,6 +53,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Proof: a skill is hashed and tested by its whole `SKILL.md`, front matter included, so a changed description sets an admitted skill aside (skills admitted before are set aside once and need to be admitted again). A remembered baseline is used for at most three admissions before the task is measured again. `kite proof admit --model X` is refused when X is not the model runs check against (the first of the standard tier).
 - A valid API key or sign-in token is served from an address that is locked out for bad keys; only invalid attempts get `429`.
 - Eval `max_repeats` counts a tool called again right after itself with the same (normalised) arguments, instead of matching the text of a warning.
+- Every password sign-in answers with the account's `role`; the Go and TypeScript clients read `role` and `min_password`, the Go client sends no `Authorization` without a key, and the Python client has `list_signins` and `end_signin`.
 
 ### Added
 

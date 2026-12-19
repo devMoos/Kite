@@ -709,6 +709,8 @@ export interface SignInResponse {
   /** Used like an API key for later requests ("kses_…"). */
   token: string;
   email: string;
+  /** What the account may do: admin, operator or viewer. */
+  role?: string;
   /** How long the sign-in lasts. */
   hours: number;
 }
@@ -775,6 +777,8 @@ export interface LinkInfo {
   email?: string;
   role?: string;
   expires_at: string;
+  /** The shortest password the server accepts. */
+  min_password?: number;
 }
 
 /** One device an account is signed in on. */

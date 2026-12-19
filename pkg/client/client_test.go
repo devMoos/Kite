@@ -322,8 +322,8 @@ func TestSignInAndMachines(t *testing.T) {
 		t.Fatalf("machines: %+v %v", list, err)
 	}
 	want := []string{
-		`POST /auth/password/login {"email":"ann@example.com","password":"wrong"} Bearer`,
-		`POST /auth/password/login {"email":"ann@example.com","password":"correct horse"} Bearer`,
+		`POST /auth/password/login {"email":"ann@example.com","password":"wrong"} `, // no key, no Authorization
+		`POST /auth/password/login {"email":"ann@example.com","password":"correct horse"} `,
 		`POST /auth/password/change {"current":"correct horse","new":"battery staple"} Bearer kses_1`,
 		`GET /sessions/ses_1/machine null Bearer kses_1`,
 		`GET /sessions/ses_2/machine null Bearer kses_1`,
