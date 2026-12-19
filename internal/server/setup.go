@@ -26,6 +26,9 @@ import (
 // the audit log stay. A running session must be stopped first.
 func (s *Server) deleteSession(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	if s.refusesForeign(w, r, id, "delete") {
+		return
+	}
 	if s.Busy(id) {
 		writeErr(w, 409, "the task is running: stop it first")
 		return
@@ -98,6 +101,9 @@ func (s *Server) machineAction(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&req); err != nil {
 		writeErr(w, 400, "send {\"action\": \"sleep\" | \"wake\" | \"reset\"}")
+		return
+	}
+	if (req.Action == "sleep" || req.Action == "reset") && s.refusesForeign(w, r, sess.ID, req.Action) {
 		return
 	}
 	name := sandbox.BoxName(sess.ID)

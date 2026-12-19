@@ -33,6 +33,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A yes to use a secret in `run_shell` covers that program and subcommand only (`shell:gh api`), not every later shell command of the run.
 - An app manifest's `isolation: none` now needs `plugins.allow_unisolated: true` in the user configuration; an app also cannot read the workspace's protected files.
 - A project skill's `SKILL.md` is read inside the workspace; a link to a file outside the project is skipped.
+- An operator key may put to sleep, reset or delete only its own sessions; another key's session needs an admin key.
 
 ### Changed
 

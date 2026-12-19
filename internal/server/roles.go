@@ -7,6 +7,23 @@ import (
 	"github.com/devmoos/kite/internal/store"
 )
 
+// refusesForeign answers 403 when an operator key would end what another
+// key is doing: put its session's machine to sleep, reset it, or delete the
+// session. An operator may see sessions of others; only an admin may stop
+// them this way.
+func (s *Server) refusesForeign(w http.ResponseWriter, r *http.Request, id, what string) bool {
+	k := apiKey(r)
+	if k == nil || k.Role != store.RoleOperator {
+		return false
+	}
+	sess, err := s.deps.Store.GetSession(r.Context(), id)
+	if err != nil || sess.APIKeyID == k.ID {
+		return false // the handler answers for a session that is not there
+	}
+	writeErr(w, 403, "this key is an operator: it can "+what+" only its own sessions; another key's needs an admin key")
+	return true
+}
+
 // roleRefuses is why a key of this role may not make the request, or "".
 //
 // A viewer reads. An operator also works with sessions: starts them, sends
