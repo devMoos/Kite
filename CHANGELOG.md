@@ -51,6 +51,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Windows app window: navigation is limited to the dashboard's origin; other pages open in the default browser.
 - Release: `checksums.txt` includes the APK and the `.msixbundle` and is signed and attested after its last change (a new finalize job); `scripts/android/release.sh` no longer rewrites it.
 - Release: the container image is built only after the release job's tests pass, and carries an SBOM and build provenance.
+- Release: build provenance for the GHCR image (by digest), the npm tarball, the APK and the MSIX bundle.
 
 ### Changed
 

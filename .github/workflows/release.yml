@@ -210,12 +210,15 @@ jobs:
     permissions:
       contents: read
       packages: write
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.tag || github.ref }}
           fetch-depth: 0
       - name: build and push (linux/amd64, linux/arm64)
+        id: push
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ inputs.tag || github.ref_name }}
@@ -249,7 +252,15 @@ jobs:
           docker buildx build --platform linux/amd64,linux/arm64 \
             --build-arg VERSION="$TAG" --build-arg COMMIT="$(git rev-parse HEAD)" \
             --sbom=true --provenance=mode=max \
-            "${tags[@]}" --push .
+            "${tags[@]}" --metadata-file meta.json --push .
+          echo "name=$image" >> "$GITHUB_OUTPUT"
+          echo "digest=$(jq -r '."containerimage.digest"' meta.json)" >> "$GITHUB_OUTPUT"
+      # check with: gh attestation verify oci://ghcr.io/devmoos/kite:<version> --repo devmoos/kite
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ steps.push.outputs.name }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
   # TypeScript SDK on GitHub Packages: @devmoos/kite-sdk
   npm:
     if: github.event_name == 'push'
@@ -257,6 +268,8 @@ jobs:
     permissions:
       contents: read
       packages: write
+      id-token: write
+      attestations: write
     defaults:
       run:
         working-directory: sdk/typescript
@@ -265,8 +278,15 @@ jobs:
       - run: npm ci
       - run: npm version --no-git-tag-version --allow-same-version "${GITHUB_REF_NAME#v}"
       - run: npm run build && npm test
+      # the tarball that is published is the one that is attested. GitHub
+      # Packages does not take npm's own --provenance (that is for npmjs.com),
+      # so the statement is a GitHub attestation of the .tgz
+      - run: npm pack --pack-destination ..
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: sdk/*.tgz
       - run: |
           echo '//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}' > .npmrc
-          npm publish
+          npm publish ../*.tgz
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
