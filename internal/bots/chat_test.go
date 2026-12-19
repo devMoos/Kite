@@ -373,6 +373,9 @@ func TestSlackBot(t *testing.T) {
 	event := func(ev map[string]any) {
 		n++
 		ev["type"] = "message"
+		if _, ok := ev["channel_type"]; !ok {
+			ev["channel_type"] = "im" // a direct message, unless the test says otherwise
+		}
 		f.push(map[string]any{"type": "events_api", "envelope_id": fmt.Sprintf("e%d", n), "payload": map[string]any{"event": ev}})
 	}
 	event(map[string]any{"user": "U7", "channel": "C7", "text": "!run proj delete everything"})

@@ -312,23 +312,33 @@ func (d *Discord) event(kind string, raw json.RawMessage) (Message, bool) {
 	case "MESSAGE_CREATE":
 		var m struct {
 			ChannelID string `json:"channel_id"`
+			GuildID   string `json:"guild_id"`
 			Content   string `json:"content"`
 			Author    dcUser `json:"author"`
+			Replied   *struct {
+				Author dcUser `json:"author"`
+			} `json:"referenced_message"`
 		}
 		if json.Unmarshal(raw, &m) != nil || m.Author.ID == "" || m.Author.Bot {
 			return Message{}, false
 		}
 		text := strings.TrimSpace(m.Content)
+		self, _ := d.self.Load().(string)
+		mentioned := false
 		// "@Kite !run ..." is the same as "!run ..."
-		if self, _ := d.self.Load().(string); self != "" {
+		if self != "" {
 			for _, p := range []string{"<@" + self + ">", "<@!" + self + ">"} {
-				text = strings.TrimSpace(strings.TrimPrefix(text, p))
+				if strings.HasPrefix(text, p) {
+					mentioned = true
+					text = strings.TrimSpace(strings.TrimPrefix(text, p))
+				}
 			}
 		}
 		if text == "" {
 			return Message{}, false
 		}
-		return Message{ChatID: m.ChannelID, UserID: m.Author.ID, UserName: m.Author.Username, Text: text}, true
+		return Message{ChatID: m.ChannelID, UserID: m.Author.ID, UserName: m.Author.Username, Text: text,
+			Direct: m.GuildID == "", Mentioned: mentioned, ReplyToBot: self != "" && m.Replied != nil && m.Replied.Author.ID == self}, true
 	case "INTERACTION_CREATE":
 		var in struct {
 			ID        string `json:"id"`

@@ -48,6 +48,13 @@ type Message struct {
 	Data       string
 	CallbackID string
 	MessageID  string // the message the pressed button belongs to
+	// Direct is a private conversation with the bot; otherwise the message
+	// was written in a channel or group others read.
+	Direct bool
+	// Mentioned is a message that names the bot (@Kite ...).
+	Mentioned bool
+	// ReplyToBot is a reply to one of the bot's own messages.
+	ReplyToBot bool
 }
 
 // Button is an inline button; Data comes back in a Message when pressed.
@@ -155,19 +162,30 @@ const help = `Kite runs tasks in your projects.
 When a task needs your approval, it asks here with buttons. When it asks a question, reply with your answer. A plain message after a task has finished continues it.`
 
 func (b *Bot) handle(ctx context.Context, m Message) {
+	text := strings.TrimSpace(m.Text)
+	command := strings.HasPrefix(text, "/") || b.pre != "/" && strings.HasPrefix(text, b.pre)
+	// In a channel, the bot answers only what is meant for it: a command, a
+	// mention, or a reply to its own message. Everything else people say
+	// there is theirs.
+	if !m.Direct && m.CallbackID == "" && !command && !m.Mentioned && !m.ReplyToBot {
+		return
+	}
 	if !b.allow[m.UserID] {
 		if m.CallbackID != "" {
 			_ = b.ch.Ack(ctx, m.CallbackID, "Not allowed")
 			return
 		}
-		b.say(ctx, m.ChatID, fmt.Sprintf("This bot takes orders only from people in its allow list. Your user ID is %s; the owner can add it to bots.%s.allowed.", m.UserID, b.ch.Name()))
+		if m.Direct {
+			b.say(ctx, m.ChatID, fmt.Sprintf("This bot takes orders only from people in its allow list. Your user ID is %s; the owner can add it to bots.%s.allowed.", m.UserID, b.ch.Name()))
+		}
+		// in a channel, a stranger gets no answer: nobody else there
+		// needs to see who may use the bot, or anyone's user ID
 		return
 	}
 	if m.CallbackID != "" {
 		b.press(ctx, m)
 		return
 	}
-	text := strings.TrimSpace(m.Text)
 	if text == "" {
 		return
 	}
@@ -176,6 +194,12 @@ func (b *Bot) handle(ctx context.Context, m Message) {
 	}
 	if strings.HasPrefix(text, "/") {
 		b.command(ctx, m, text)
+		return
+	}
+	// what continues a task or answers its question comes from a private
+	// conversation or as a reply to the bot, not from a mention in passing
+	if !m.Direct && !m.ReplyToBot {
+		b.tell(ctx, m.ChatID, help)
 		return
 	}
 	b.mu.Lock()

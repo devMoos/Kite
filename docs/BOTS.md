@@ -25,9 +25,13 @@ A bot lets you start Kite tasks from a chat, answer their approvals with a butto
        notify_chat: "123456789"      # optional: also report runs started elsewhere
    ```
 
-   You don't know your user ID yet? Leave `allowed` with any value, start `kite serve`, and write to the bot. It answers with your ID.
+   You don't know your user ID yet? Leave `allowed` with any value, start `kite serve`, and write to the bot in a direct message. It answers with your ID (in a channel it does not answer strangers at all).
 
 4. **Start the server:** `kite serve`. The output shows `telegram bot: on (…)`, or the reason the bot stays off.
+
+## Channels and direct messages
+
+In a channel or group, the bot reacts only to what is meant for it: a command (`/run`, or `!run` on Discord and Slack), a message that mentions it, or a reply to one of its own messages. Everything else said there is ignored. Someone who is not in `allowed` gets no answer in a channel, so nobody else there learns who may use the bot or anyone's user ID. A plain message that continues a finished task or answers the task's question is taken only in a direct message or as a reply to the bot's message; a mention with plain text gets the help.
 
 ## Checking a bot
 

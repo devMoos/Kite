@@ -236,6 +236,10 @@ func (s *Slack) event(kind string, raw json.RawMessage) (Message, bool) {
 				User    string `json:"user"`
 				Text    string `json:"text"`
 				Channel string `json:"channel"`
+				// "im" for a direct message
+				ChannelType string `json:"channel_type"`
+				// who wrote the message a thread reply belongs to
+				ParentUser string `json:"parent_user_id"`
 			} `json:"event"`
 		}
 		e := &p.Event
@@ -243,13 +247,16 @@ func (s *Slack) event(kind string, raw json.RawMessage) (Message, bool) {
 			return Message{}, false
 		}
 		text := strings.TrimSpace(e.Text)
-		if s.self != "" { // "@Kite !run ..." is the same as "!run ..."
+		mentioned := false
+		if s.self != "" && strings.HasPrefix(text, "<@"+s.self+">") { // "@Kite !run ..." is the same as "!run ..."
+			mentioned = true
 			text = strings.TrimSpace(strings.TrimPrefix(text, "<@"+s.self+">"))
 		}
 		if text == "" {
 			return Message{}, false
 		}
-		return Message{ChatID: e.Channel, UserID: e.User, Text: slackPlain(text)}, true
+		return Message{ChatID: e.Channel, UserID: e.User, Text: slackPlain(text),
+			Direct: e.ChannelType == "im", Mentioned: mentioned, ReplyToBot: s.self != "" && e.ParentUser == s.self}, true
 	case "interactive":
 		var p struct {
 			Type string `json:"type"`

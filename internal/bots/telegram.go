@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -25,6 +26,7 @@ type Telegram struct {
 	// PollSeconds is how long one getUpdates call waits for news (default 30).
 	PollSeconds int
 	hc          *http.Client
+	self        tgUser // the bot itself, from getMe
 }
 
 // NewTelegram returns a Telegram channel for a bot token from @BotFather.
@@ -92,9 +94,23 @@ type tgMessage struct {
 	MessageID int64   `json:"message_id"`
 	From      *tgUser `json:"from"`
 	Chat      struct {
-		ID int64 `json:"id"`
+		ID   int64  `json:"id"`
+		Type string `json:"type"` // "private" for a direct conversation
 	} `json:"chat"`
-	Text string `json:"text"`
+	Text    string     `json:"text"`
+	ReplyTo *tgMessage `json:"reply_to_message"`
+}
+
+// message turns a Telegram message into a Message.
+func (t *Telegram) message(m *tgMessage) Message {
+	out := Message{ChatID: strconv.FormatInt(m.Chat.ID, 10), UserID: strconv.FormatInt(m.From.ID, 10),
+		UserName: name(m.From), Text: m.Text, Direct: m.Chat.Type == "private"}
+	if t.self.Username != "" && strings.Contains(strings.ToLower(m.Text), "@"+strings.ToLower(t.self.Username)) {
+		out.Mentioned = true
+		out.Text = strings.TrimSpace(strings.NewReplacer("@"+t.self.Username, "", "@"+strings.ToLower(t.self.Username), "").Replace(m.Text))
+	}
+	out.ReplyToBot = t.self.ID != 0 && m.ReplyTo != nil && m.ReplyTo.From != nil && m.ReplyTo.From.ID == t.self.ID
+	return out
 }
 
 type tgUpdate struct {
@@ -119,6 +135,7 @@ func name(u *tgUser) string {
 // skipped: an old /run should not start by surprise.
 func (t *Telegram) Run(ctx context.Context, handle func(context.Context, Message)) error {
 	var offset int64
+	_ = t.call(ctx, "getMe", map[string]any{}, &t.self) // to know a mention of, or a reply to, the bot
 	var latest []tgUpdate
 	if err := t.call(ctx, "getUpdates", map[string]any{"offset": -1, "timeout": 0}, &latest); err == nil && len(latest) > 0 {
 		offset = latest[len(latest)-1].UpdateID + 1
@@ -143,8 +160,7 @@ func (t *Telegram) Run(ctx context.Context, handle func(context.Context, Message
 			offset = u.UpdateID + 1
 			switch {
 			case u.Message != nil && u.Message.From != nil:
-				handle(ctx, Message{ChatID: strconv.FormatInt(u.Message.Chat.ID, 10), UserID: strconv.FormatInt(u.Message.From.ID, 10),
-					UserName: name(u.Message.From), Text: u.Message.Text})
+				handle(ctx, t.message(u.Message))
 			case u.Callback != nil && u.Callback.Message != nil:
 				handle(ctx, Message{ChatID: strconv.FormatInt(u.Callback.Message.Chat.ID, 10), UserID: strconv.FormatInt(u.Callback.From.ID, 10),
 					UserName: name(&u.Callback.From), Data: u.Callback.Data, CallbackID: u.Callback.ID,

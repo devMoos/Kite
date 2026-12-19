@@ -82,7 +82,7 @@ func (f *fakeTelegram) push(u map[string]any) {
 }
 
 func (f *fakeTelegram) text(from int64, chat int64, text string) {
-	f.push(map[string]any{"message": map[string]any{"message_id": 1, "from": map[string]any{"id": from, "username": "u"}, "chat": map[string]any{"id": chat}, "text": text}})
+	f.push(map[string]any{"message": map[string]any{"message_id": 1, "from": map[string]any{"id": from, "username": "u"}, "chat": map[string]any{"id": chat, "type": "private"}, "text": text}})
 }
 
 func (f *fakeTelegram) press(from, chat int64, data string) {
