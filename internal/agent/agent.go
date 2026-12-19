@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"net/http"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"sync"
@@ -166,6 +167,8 @@ type Agent struct {
 	failedAttempts []string
 	// systemPersona is the agent whose brief is in this session's system prompt
 	systemPersona string
+	// promptStarted is set once the session has a system prompt
+	promptStarted bool
 	// the last failing tool call and how often it came back unchanged
 	failMu sync.Mutex
 	// deniedCalls are the calls (tool and arguments) turned down in the
@@ -824,6 +827,48 @@ func (a *Agent) resetRunState(ctx context.Context) {
 	}
 }
 
+// refreshSystemPrompt puts the system prompt first, and replaces it at the
+// start of a task when what it is built from (skills, memory, the proof
+// state, the project) changed since: a resumed session or a second task
+// would otherwise keep a prompt that lists a skill set aside or misses a new
+// one. The stored first message stays; the next resume rebuilds it again.
+func (a *Agent) refreshSystemPrompt(ctx context.Context) {
+	a.mu.Lock()
+	a.promptStarted = len(a.messages) > 0
+	if a.promptStarted && a.systemPersona == "" && a.messages[0].Role == "system" {
+		// a resumed session: its role is the one its first prompt carried
+		if m := personaRE.FindStringSubmatch(a.messages[0].Content); m != nil {
+			a.systemPersona = m[1]
+		}
+	}
+	a.mu.Unlock()
+	sys := a.systemPrompt()
+	a.mu.Lock()
+	stale := len(a.messages) > 0 && a.messages[0].Role == "system" && a.messages[0].Content != sys
+	if stale {
+		a.messages[0].Content = sys
+	}
+	empty := len(a.messages) == 0
+	a.mu.Unlock()
+	if empty {
+		a.appendMessages(ctx, llm.Message{Role: "system", Content: sys})
+	}
+}
+
+// personaRE finds the role a stored system prompt was written for.
+var personaRE = regexp.MustCompile(`(?m)^## You are working as @([a-z0-9-]+) \(`)
+
+// promptPersona is the role the system prompt carries: the one the session
+// began with, kept when the prompt is rebuilt, so that a role named in a
+// later task stays with that task's request.
+func (a *Agent) promptPersona() *agents.Agent {
+	if !a.promptStarted {
+		return a.persona
+	}
+	p, _ := agents.Get(a.systemPersona)
+	return p
+}
+
 func (a *Agent) run(ctx context.Context, input string) (*Result, error) {
 	res := &Result{}
 	class := router.Classify(input)
@@ -836,9 +881,7 @@ func (a *Agent) run(ctx context.Context, input string) (*Result, error) {
 	if a.parent == nil {
 		a.checkProofs(ctx)
 	}
-	if len(a.messages) == 0 {
-		a.appendMessages(ctx, llm.Message{Role: "system", Content: a.systemPrompt()})
-	}
+	a.refreshSystemPrompt(ctx)
 	brief, used, err := a.mem.Brief(ctx, input)
 	if err == nil {
 		a.usedMemories = used
@@ -1107,9 +1150,9 @@ How to work:
 	// The role of the agent the task is addressed to belongs here, with the
 	// rules, where it is kept for the whole session; the project's own
 	// instructions follow it.
-	if a.persona != nil && !a.opts.Subagent {
-		fmt.Fprintf(&sb, "\n%s\n", a.persona.Brief())
-		a.systemPersona = a.persona.Name
+	if persona := a.promptPersona(); persona != nil && !a.opts.Subagent {
+		fmt.Fprintf(&sb, "\n%s\n", persona.Brief())
+		a.systemPersona = persona.Name
 	}
 	if a.project.Instructions != "" {
 		fmt.Fprintf(&sb, "\nProject instructions (.kite/project.yaml):\n%s\n", a.project.Instructions)

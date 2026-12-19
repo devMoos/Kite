@@ -10,6 +10,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Proof admission: every task whose pair differs, better or worse, is run again and votes only when both pairs agree. Rerunning only the tasks that got worse admitted an artifact that does nothing in 16–30% of tests instead of at most 5%. Admissions now cost a little more (one more pair per improved task); verdicts gain a `better` list of tasks awaiting their second run.
 - Parallel writer subagents work under container isolation: a writer's copy of the workspace is made in `.kite/tmp/` inside the workspace (ignored by git and left out of copies), so the commands it runs in the session's machine see its copy and not the lead's workspace.
 - A subagent reports what its own model calls cost, not the running total of the budget it shares with its parent and siblings.
+- The system prompt is rebuilt at the start of each task and on resume when skills, memory, the proof state or the project changed, so a session no longer keeps a stale list of skills.
 
 ### Security
 
