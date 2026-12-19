@@ -14,6 +14,7 @@ import (
 	"crypto/cipher"
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -352,7 +353,21 @@ func forms(v string) []string {
 	}
 	add(url.QueryEscape(v))
 	add(url.PathEscape(v))
+	add(percentAll(v))
 	add(base64.StdEncoding.EncodeToString([]byte(v)))
+	// inside a longer base64 text the value starts at any of three offsets;
+	// the characters that only its own bytes decide are the same each time
+	for _, enc := range []*base64.Encoding{base64.StdEncoding, base64.URLEncoding} {
+		for k := 0; k < 3; k++ {
+			if mid := base64Inner(enc, v, k); len(mid) >= 8 {
+				out = append(out, mid)
+			}
+		}
+	}
+	add(hex.EncodeToString([]byte(v)))
+	add(strings.ToUpper(hex.EncodeToString([]byte(v))))
+	// Not handled: a value printed with something between its characters
+	// (spaces, newlines, one character per line) or encoded twice.
 	// A multi-line secret (a PEM key) often comes back a few lines at a
 	// time, or re-wrapped. Each line long enough to be unique is hidden on
 	// its own; the BEGIN/END markers are not secret.
@@ -365,6 +380,29 @@ func forms(v string) []string {
 		}
 	}
 	return out
+}
+
+// base64Inner is the part of the base64 of v, placed k bytes into a longer
+// text, that depends on the bytes of v alone: the characters before and
+// after it mix in the bytes around v.
+func base64Inner(enc *base64.Encoding, v string, k int) string {
+	n := len(v)
+	full := enc.EncodeToString(append(make([]byte, k), v...))
+	start := (8*k + 5) / 6
+	end := 8 * (k + n) / 6
+	if end <= start || end > len(full) {
+		return ""
+	}
+	return full[start:end]
+}
+
+// percentAll encodes every byte of v as %XX, as some clients do.
+func percentAll(v string) string {
+	var b strings.Builder
+	for i := 0; i < len(v); i++ {
+		fmt.Fprintf(&b, "%%%02X", v[i])
+	}
+	return b.String()
 }
 
 // TrimPartial is for output that was cut before it could be redacted: head

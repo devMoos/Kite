@@ -40,7 +40,7 @@ The model writes a placeholder, not a value:
 1. The call goes through the normal policy gate with the placeholder still in it. That is what the event log, the audit log and the stored conversation contain.
 2. The first time a run wants a secret for a target (a host, or `shell`), you are asked: *use secret github_token for api.github.com?* Runs with nobody to ask are refused.
 3. Only then is the value put in. `http_request` gets it in the request; `run_shell` gets it as an environment variable, so it is not in the command line.
-4. Output passes a redactor that knows the value and its JSON, URL and base64 forms, so an API that echoes the credential does not leak it back to the model.
+4. Output passes a redactor that knows the value and its JSON, URL (also with every byte as `%XX`), hex (either case) and base64 forms (standard and URL alphabet, also inside a longer base64 text, at any of the three offsets), so an API that echoes the credential does not leak it back to the model.
 5. The use is recorded by name: which run, which tool, which target.
 
 Placeholders work in `http_request` and `run_shell` only. A secret goes over https only (plain http is allowed to localhost). Model provider keys cannot be referenced by tasks.
@@ -54,7 +54,8 @@ Placeholders work in `http_request` and `run_shell` only. A secret goes over htt
 ## Limits
 
 - A command you approve can do what it wants with a secret it receives. The approval names the target for that reason; read it.
-- The redactor matches known encodings of the value. A tool that transforms it another way (a hash, a different encoding) is not caught.
+- The redactor matches known encodings of the value. A tool that transforms it another way (a hash, a different encoding, twice encoded) is not caught, nor a value printed with something between its characters (spaces, newlines, one character per line).
+- Provider keys given in the environment (`DEEPSEEK_API_KEY` and the like) are moved into memory when Kite starts and removed from its environment, so programs Kite starts do not inherit them; `kite app` hands them to the `kite serve` it starts. Commands an agent runs get an environment with credential-like variables removed; on Windows, the low-integrity helper gets the same scrubbed environment.
 - On macOS and Linux the OS keychain is opt-in: `kite secrets keychain on` keeps the master key under a second key stored in the macOS Keychain (through `/usr/bin/security`) or the Secret Service keyring (through `secret-tool`); `kite secrets keychain off` undoes it. After that a copy of the Kite directory does not open the vault without that keychain, and a headless machine where the keyring is locked or not running cannot open it either: use the passphrase lock there. Remove a passphrase before turning the keychain on or off and set it again afterwards. On Windows the key is always bound to the account by DPAPI.
 - Anyone who can run code as your user can read `master.key` unless a passphrase is set.
 - Copies of the database from before an update (`kite.db.before-schema-N`, next to `kite.db`) hold API key records and sessions as they were then. They hold no vault values. Kite keeps the newest two; `kite db prune-backups --keep 0` removes them.

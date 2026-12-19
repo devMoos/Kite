@@ -20,6 +20,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Container isolation honours protected paths: the paths of `no_write` invariants, `.kite/project.yaml`, `.git/hooks` and `.git/config` are mounted read-only over the workspace, and hidden files (`.env` and the like) are replaced by empty mounts.
 - Policy: "always" for a file in `.kite/` covers that exact file, not the directory, and the files that steer later runs (`.kite/project.yaml`, `.kite/skills/**`, `.kite/hooks.yaml`, `.kite/mcp.json`, `.kite/memory.md`, `KITE.md`) always ask, compared without regard to case (`.kite/Project.yaml` is the project file).
 - Agents that work read-only (`@reviewer`, `@verifier`, `@researcher`, `@security`, app agents) run only an allow-list of reading commands instead of everything not on a list of writers; `sh -c`, interpreters, `xargs`, `busybox`, `make`, package managers, `find -delete`, `sed --in-place`, `sort -o`, `git -C . commit` and the like are refused. `go test` needs `-run` (use `-run .` for all).
+- Provider keys from the environment are moved into memory at start and removed from Kite's own environment (`kite app` passes them to the `kite serve` it starts). The Windows low-integrity helper gets a scrubbed environment. The redactor also catches hex (either case), `%XX`-encoded values and base64 at any offset inside a longer text, in the standard and URL alphabets.
 
 ### Changed
 

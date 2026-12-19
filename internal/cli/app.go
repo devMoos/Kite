@@ -14,6 +14,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/devmoos/kite/internal/vault"
 )
 
 func init() {
@@ -155,6 +157,8 @@ func startServer() error {
 	}
 	defer log.Close()
 	cmd := exec.Command(exe, "serve")
+	// the provider keys were taken out of this process's environment
+	cmd.Env = append(os.Environ(), vault.HeldEnv()...)
 	cmd.Stdout, cmd.Stderr = log, log
 	if home, err := os.UserHomeDir(); err == nil {
 		cmd.Dir = home

@@ -153,7 +153,7 @@ func lowRun(name string, args ...string) (string, error) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Token: syscall.Token(tok), CreationFlags: syscall.CREATE_NEW_PROCESS_GROUP | createNoWindow}
 	if tmp, err := lowTemp(); err == nil {
 		cmd.Dir = tmp
-		cmd.Env = append(os.Environ(), "TEMP="+tmp, "TMP="+tmp)
+		cmd.Env = append(ScrubEnv(os.Environ()), "TEMP="+tmp, "TMP="+tmp)
 	}
 	out, err := cmd.CombinedOutput()
 	return string(out), err

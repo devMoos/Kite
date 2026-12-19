@@ -76,6 +76,7 @@ func Main(ctx context.Context, args []string) int {
 	}
 	defer app.Store.Close()
 	defer app.closeTracer()
+	vault.HoldProviderKeys(app.Cfg)
 
 	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
 		// `kite` or `kite --mode smart`: interactive session in the current directory
