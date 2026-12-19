@@ -34,6 +34,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - An app manifest's `isolation: none` now needs `plugins.allow_unisolated: true` in the user configuration; an app also cannot read the workspace's protected files.
 - A project skill's `SKILL.md` is read inside the workspace; a link to a file outside the project is skipped.
 - An operator key may put to sleep, reset or delete only its own sessions; another key's session needs an admin key.
+- An OIDC sign-in no longer puts the session token in the address: the callback hands the page a one-time code (60 s), which it trades for the token with `POST /auth/oidc/exchange`.
 
 ### Changed
 

@@ -143,10 +143,10 @@ func TestSignInWithOIDC(t *testing.T) {
 	}
 	token := func(rec *httptest.ResponseRecorder) string {
 		loc := rec.Header().Get("Location")
-		if rec.Code != 302 || !strings.HasPrefix(loc, "/#signin=kses_") {
+		if rec.Code != 302 || !strings.HasPrefix(loc, "/#signin-code=kcode_") || strings.Contains(loc, "kses_") {
 			t.Fatalf("sign-in: %d %q %s", rec.Code, loc, rec.Body)
 		}
-		return strings.TrimPrefix(loc, "/#signin=")
+		return exchangeCode(t, h, strings.TrimPrefix(loc, "/#signin-code="))
 	}
 	account := func(email string) *store.APIKey {
 		keys, _ := st.ListAPIKeys(ctx)

@@ -3,11 +3,10 @@
 // Untrusted text (model output, tool output, file names, task text) is only ever inserted
 // with textContent via h(). innerHTML is used solely for the constant SVG icon paths below.
 
-// a sign-in with the identity provider comes back in the fragment
-if (location.hash.startsWith("#signin=")) {
-  localStorage.setItem("kite_key", location.hash.slice(8));
-  history.replaceState(null, "", location.pathname);
-}
+// a sign-in with the identity provider comes back with a one-time code in
+// the fragment; the token itself is fetched with a POST, never put in the address
+const signinCode = location.hash.startsWith("#signin-code=") ? location.hash.slice(13) : "";
+if (signinCode) history.replaceState(null, "", location.pathname);
 // an invitation or a reset link: its token leaves the address bar at once
 let pendingLink = null;
 {
@@ -4174,4 +4173,12 @@ document.addEventListener("keydown", (e) => {
 $("#side-search").append(icon("search"), h("span", {}, "Search"), h("kbd", {}, navigator.platform.startsWith("Mac") ? "⌘K" : "Ctrl K"));
 $("#side-search").addEventListener("click", openPalette);
 
-route();
+if (signinCode) {
+  fetch("/auth/oidc/exchange", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code: signinCode }) })
+    .then(r => r.ok ? r.json() : null)
+    .then(r => { if (r && r.token) { state.key = r.token; localStorage.setItem("kite_key", r.token); } })
+    .catch(() => {})
+    .finally(route);
+} else {
+  route();
+}

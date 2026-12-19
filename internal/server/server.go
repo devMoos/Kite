@@ -148,6 +148,7 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /auth/oidc", s.oidcInfo)
 	m.HandleFunc("GET /auth/oidc/login", s.oidcLogin)
 	m.HandleFunc("GET /auth/oidc/callback", s.oidcCallback)
+	m.HandleFunc("POST /auth/oidc/exchange", s.oidcTrade)
 	m.HandleFunc("POST /auth/oidc/signout", s.oidcSignout)
 	m.HandleFunc("GET /auth/password", s.passwordInfo)
 	m.HandleFunc("POST /auth/password/login", s.passwordLogin)

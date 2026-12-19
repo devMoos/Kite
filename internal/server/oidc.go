@@ -69,7 +69,19 @@ type oidcState struct {
 	fetched  time.Time
 	pending  map[string]oidcPending
 	signins  map[string]oidcSignin
+	// codes are one-time codes the callback hands the browser; the token
+	// they stand for is fetched with POST /auth/oidc/exchange
+	codes map[string]oidcCode
 }
+
+// oidcCode stands for a sign-in token for a minute, once.
+type oidcCode struct {
+	token   string
+	expires time.Time
+}
+
+// oidcCodeLife is how long the browser has to exchange the code.
+const oidcCodeLife = 60 * time.Second
 
 var oidcHTTP = &http.Client{
 	Timeout:       10 * time.Second,
@@ -267,9 +279,44 @@ func (s *Server) oidcCallback(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	st.signins[tok] = oidcSignin{keyID: key.ID, expires: now.Add(time.Duration(hours) * time.Hour)}
+	if st.codes == nil {
+		st.codes = map[string]oidcCode{}
+	}
+	for k, v := range st.codes {
+		if now.After(v.expires) {
+			delete(st.codes, k)
+		}
+	}
+	code := "kcode_" + hex.EncodeToString([]byte(randomToken(24)))
+	st.codes[code] = oidcCode{token: tok, expires: now.Add(oidcCodeLife)}
 	st.mu.Unlock()
-	// the token travels in the fragment, which no server and no log sees
-	http.Redirect(w, r, "/#signin="+tok, http.StatusFound)
+	// The address carries a code good once for a minute, not the token: an
+	// address ends up in the history, in extensions and in screenshots. The
+	// page trades the code for the token with a POST.
+	http.Redirect(w, r, "/#signin-code="+code, http.StatusFound)
+}
+
+// oidcTrade answers POST /auth/oidc/exchange {"code"}: the sign-in token the
+// code stands for, once.
+func (s *Server) oidcTrade(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Code string `json:"code"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&req); err != nil || req.Code == "" {
+		writeErr(w, 400, `send {"code": "..."}`)
+		return
+	}
+	st := &s.oidc
+	st.mu.Lock()
+	c, ok := st.codes[req.Code]
+	delete(st.codes, req.Code) // good once, even when late
+	st.mu.Unlock()
+	if !ok || time.Now().After(c.expires) {
+		s.failed.allow("ip:" + s.clientIP(r))
+		writeErr(w, 400, "this sign-in code is not valid any more; sign in again")
+		return
+	}
+	writeJSON(w, 200, map[string]any{"token": c.token})
 }
 
 // oidcExchange trades the code for an ID token and returns the address in it.
