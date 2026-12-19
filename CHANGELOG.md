@@ -65,6 +65,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - CI: staticcheck (`staticcheck.conf`), the upgrade test retries downloads, and the two flaky Windows tests are fixed.
 - Android: `lintDebug` fails on a lint error (with a baseline for known ones).
 - Dependabot also watches `scripts/box/Dockerfile` and the Android Gradle build.
+- golang.org/x/sys 0.51, golang.org/x/term 0.49; the image builds with Go 1.27.
 
 ### Added
 
