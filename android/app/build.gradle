@@ -31,8 +31,12 @@ android {
     buildFeatures {
         buildConfig true
     }
+    // lintDebug in CI fails on an error (not on a warning). An error that is
+    // there on purpose goes into lint-baseline.xml (gradle updateLintBaseline).
     lint {
-        abortOnError false
+        abortOnError true
+        warningsAsErrors false
         checkReleaseBuilds false
+        baseline = file('lint-baseline.xml')
     }
 }

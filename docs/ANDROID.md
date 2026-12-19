@@ -62,6 +62,7 @@ The server's address, the dashboard's sign-in and the identifiers of notificatio
 
 ```sh
 gradle -p android assembleDebug        # Gradle 8.11, JDK 17, the Android SDK with platform 35
+gradle -p android lintDebug           # fails on a lint error; known ones are in app/lint-baseline.xml
 ```
 
 The app is plain Java against the Android framework: no third-party library, no Google Play services. `.github/workflows/android.yml` builds it on every change, installs it on an emulator, connects it to a Kite server started in the same job and keeps screenshots of each step.
