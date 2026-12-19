@@ -87,3 +87,19 @@ func TestUnlockForgetsWrongPasswords(t *testing.T) {
 		t.Fatalf("after kite users unlock: %d %s", rec.Code, rec.Body)
 	}
 }
+
+// A valid key is let in from an address that is locked out for bad keys;
+// the bad keys from there are still refused with 429.
+func TestValidKeyPassesAnAddressLockout(t *testing.T) {
+	s, st := accessServer(t)
+	_, key, _ := st.CreateAPIKey(context.Background(), "a")
+	for i := 0; i < 40; i++ {
+		request(s, "GET", "/sessions", "kite_wrong", nil)
+	}
+	if got := request(s, "GET", "/sessions", "kite_wrong", nil).Code; got != 429 {
+		t.Fatalf("a bad key from a locked address: %d", got)
+	}
+	if got := request(s, "GET", "/sessions", key, nil).Code; got != 200 {
+		t.Fatalf("a valid key from a locked address: %d", got)
+	}
+}

@@ -19,6 +19,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Changed
 
 - Proof: a skill is hashed and tested by its whole `SKILL.md`, front matter included, so a changed description sets an admitted skill aside (skills admitted before are set aside once and need to be admitted again). A remembered baseline is used for at most three admissions before the task is measured again. `kite proof admit --model X` is refused when X is not the model runs check against (the first of the standard tier).
+- A valid API key or sign-in token is served from an address that is locked out for bad keys; only invalid attempts get `429`.
 
 ## [0.3.56] - 2026-12-17
 

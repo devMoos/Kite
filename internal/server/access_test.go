@@ -153,9 +153,9 @@ func TestBadKeysAreRateLimitedByAddress(t *testing.T) {
 	if !limited {
 		t.Fatal("sixty wrong keys from one address were all answered")
 	}
-	// while that address is locked out, even a valid key waits
-	if got := request(s, "GET", "/sessions", key, nil).Code; got != 429 {
-		t.Errorf("locked-out address was served: %d", got)
+	// a valid key is not a guess: it is served (TestValidKeyPassesAnAddressLockout)
+	if got := request(s, "GET", "/sessions", key, nil).Code; got != 200 {
+		t.Errorf("a valid key from a locked-out address: %d", got)
 	}
 }
 

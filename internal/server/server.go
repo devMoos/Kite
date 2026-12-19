@@ -209,13 +209,19 @@ func (s *Server) auth(next http.HandlerFunc) http.Handler {
 		// The request is counted as a failure first and uncounted once its
 		// key proves good, so requests sent at once cannot all slip past a
 		// check made before any of them was counted.
+		// An address past the limit is still let in with a key that is
+		// good: the lockout is for guessing, and a valid key is not a guess
+		// (an office behind one NAT would otherwise lose its dashboard to a
+		// single bad client).
 		ip := "ip:" + s.clientIP(r)
-		if !s.failed.allow(ip) {
-			w.Header().Set("Retry-After", "30")
-			writeErr(w, 429, "too many requests without a valid API key; wait and try again")
-			return
+		locked := !s.failed.allow(ip)
+		fail := func(code int, msg string) {
+			if locked {
+				w.Header().Set("Retry-After", "30")
+				code, msg = 429, "too many requests without a valid API key; wait and try again"
+			}
+			writeErr(w, code, msg)
 		}
-		fail := func(code int, msg string) { writeErr(w, code, msg) }
 		token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 		var k *store.APIKey
 		if token == "" && r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/events") {
@@ -250,7 +256,9 @@ func (s *Server) auth(next http.HandlerFunc) http.Handler {
 				return
 			}
 		}
-		s.failed.refund(ip)
+		if !locked {
+			s.failed.refund(ip)
+		}
 		if !s.limiter.allow(k.ID) {
 			w.Header().Set("Retry-After", "10")
 			writeErr(w, 429, "rate limit exceeded")
