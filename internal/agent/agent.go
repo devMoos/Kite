@@ -216,6 +216,11 @@ type Agent struct {
 	clients  map[string]ModelClient
 	messages []llm.Message
 	budget   *sharedBudget
+	// own is what this agent's own model calls cost, without its
+	// subagents': the budget is shared, so its total would also count
+	// siblings running at the same time
+	own      sharedBudget
+	ownStart float64
 
 	// per-run state
 	fsm             *FSM
@@ -710,8 +715,7 @@ func (a *Agent) Run(ctx context.Context, input string) (*Result, error) {
 	res.Repairs = a.fsm.Repairs
 	res.Changes = a.env.Changes.Changes()
 	res.Spec = a.spec
-	b := a.budget.snapshot()
-	res.CostUSD = b.SpentTask
+	res.CostUSD = a.runCost()
 	if runErr != nil {
 		res.Error = runErr.Error()
 	}
@@ -765,7 +769,19 @@ func (a *Agent) Run(ctx context.Context, input string) (*Result, error) {
 	return res, runErr
 }
 
+// runCost is what the current task cost. A subagent reports only its own
+// calls, so a parent that adds its subagents' costs does not count the
+// shared total twice; the lead agent reports the task's total, its
+// subagents included.
+func (a *Agent) runCost() float64 {
+	if a.opts.Subagent {
+		return a.own.snapshot().SpentTask - a.ownStart
+	}
+	return a.budget.snapshot().SpentTask
+}
+
 func (a *Agent) resetRunState(ctx context.Context) {
+	a.ownStart = a.own.snapshot().SpentTask
 	maxSteps := a.opts.MaxSteps
 	if maxSteps <= 0 {
 		maxSteps = a.cfg.Agent.MaxSteps

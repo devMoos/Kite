@@ -218,6 +218,7 @@ func (a *Agent) recordUsage(ctx context.Context, alias string, m config.Model, u
 	usd := cost.Compute(m.Price, u, now)
 	_, _, _, offPeak := cost.Rates(m.Price, now)
 	a.budget.add(usd)
+	a.own.add(usd)
 	usageErr := a.deps.Store.RecordUsage(ctx, store.UsageRecord{
 		SessionID: a.sess.ID, Time: now, Model: alias, Provider: m.Provider, PromptTokens: u.PromptTokens,
 		CachedTokens: u.CachedTokens, CompletionTokens: u.CompletionTokens, CostUSD: usd, Latency: latency,
